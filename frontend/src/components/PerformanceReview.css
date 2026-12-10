@@ -1,0 +1,110 @@
+.performance-review {
+  padding: 2rem;
+}
+
+.performance-review h2 {
+  margin-bottom: 1.5rem;
+  font-size: 1.5rem;
+}
+
+.period-selector {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 2rem;
+}
+
+.period-btn {
+  padding: 0.5rem 1.5rem;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.period-btn:hover {
+  border-color: var(--primary);
+  background: var(--accent);
+}
+
+.period-btn.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.metric-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.5rem;
+}
+
+.metric-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.metric-name {
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.metric-trend {
+  font-size: 1.2rem;
+  font-weight: bold;
+}
+
+.trend-up {
+  color: var(--success);
+}
+
+.trend-down {
+  color: var(--destructive);
+}
+
+.trend-stable {
+  color: var(--muted-foreground);
+}
+
+.metric-value {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+
+.metric-value .value {
+  font-size: 2rem;
+  font-weight: bold;
+}
+
+.metric-value .unit {
+  font-size: 1rem;
+  color: var(--muted-foreground);
+}
+
+.review-panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.5rem;
+}
+
+.review-panel h3 {
+  margin-bottom: 0.5rem;
+  font-size: 1.2rem;
+}
+
+.review-panel p {
+  color: var(--muted-foreground);
+}
