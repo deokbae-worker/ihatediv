@@ -3,10 +3,12 @@ ihatediv Agent Server - FastAPI Application
 GitHub 웹훅을 받아서 에이전트를 트리거하는 오케스트레이터
 """
 
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 import os
+import json
 from dotenv import load_dotenv
+from websocket import manager
 
 load_dotenv()
 
@@ -66,6 +68,31 @@ async def github_webhook(request: Request):
 async def health():
     """헬스 체크"""
     return {"status": "healthy"}
+
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    """WebSocket 연결 (실시간 업데이트)"""
+    await manager.connect(websocket)
+    try:
+        while True:
+            # 클라이언트로부터 메시지 수신 (양방향 통신)
+            data = await websocket.receive_text()
+            # TODO: 받은 메시지 처리 (예: 상태 요청)
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+
+
+@app.websocket("/ws/updates")
+async def websocket_updates(websocket: WebSocket):
+    """실시간 업데이트 전용 WebSocket"""
+    await manager.connect(websocket)
+    try:
+        # 연결 유지 (클라이언트는 메시지发送하지 않음, 수신만)
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
 
 
 if __name__ == "__main__":
