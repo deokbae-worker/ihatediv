@@ -1,6 +1,6 @@
 """
 ihatediv QA Agent
-코드 리뷰 및 테스트 실행
+代码리뷰及测试, 이슈에 코멘트追加, 다음 단계로 라벨変更
 """
 
 from .base import BaseAgent
@@ -38,6 +38,17 @@ Always respond in your target language.
         
         response = await self.llm.chat(prompt, model=self.model)
         
+        # 리뷰结果를 이슈에 코멘트로追加
+        await self.github.add_comment(
+            repo,
+            issue_number,
+            f"## ✅ QA 리뷰\n\n{response}"
+        )
+        
+        # 다음 단계로 라벨変更 (qa → deploy)
+        await self.github.add_labels(repo, issue_number, ['stage/deploy'])
+        await self.github.remove_label(repo, issue_number, 'stage/qa')
+        
         return {
             "stage": "qa",
             "issue_number": issue_number,
@@ -45,6 +56,6 @@ Always respond in your target language.
         }
     
     async def validate_output(self, task: Dict[str, Any], result: Dict[str, Any]) -> bool:
-        """출력 검증"""
+        """출력验证"""
         required_keys = ["review"]
         return all(key in result for key in required_keys)

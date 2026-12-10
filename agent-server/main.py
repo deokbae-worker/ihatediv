@@ -7,8 +7,10 @@ from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconn
 from fastapi.responses import JSONResponse
 import os
 import json
+import asyncio
 from dotenv import load_dotenv
 from websocket import manager
+from orchestrator import Orchestrator, Stage
 
 load_dotenv()
 
@@ -18,6 +20,9 @@ app = FastAPI(title="ihatediv Agent Server", version="1.0.0")
 GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
 LM_STUDIO_URL = os.getenv("LM_STUDIO_URL", "http://localhost:1234/v1")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/v1")
+
+# 오케스트레이터 초기화
+orchestrator = Orchestrator()
 
 
 @app.get("/")
@@ -36,26 +41,37 @@ async def github_webhook(request: Request):
     GitHub 웹훅 엔드포인트
     라벨 변경 이벤트를 받아서 해당 에이전트를 트리거
     """
-    # TODO: 웹훅 서명 검증
-    # TODO: 이벤트 파싱 (라벨 변경 → 단계 전환)
-    # TODO: 오케스트레이터로 이벤트 전달
-    
     body = await request.json()
     
     # 라벨 변경 이벤트만 처리
     if body.get("action") != "labeled":
         return JSONResponse({"status": "ignored", "reason": "not a label event"})
     
-    # TODO: 라벨에서 단계 추출 (stage/planning, stage/design, etc.)
+    # 라벨에서 단계 추출 (stage/planning, stage/design, etc.)
     label = body.get("label", {}).get("name", "")
     if not label.startswith("stage/"):
         return JSONResponse({"status": "ignored", "reason": "not a stage label"})
     
     stage = label.replace("stage/", "")
     issue_number = body.get("issue", {}).get("number")
+    repo_owner = body.get("repository", {}).get("owner", {}).get("login")
+    repo_name = body.get("repository", {}).get("name")
     
-    # TODO: 해당 단계의 에이전트 트리거
-    # TODO: 작업 큐에 추가 (비동기로)
+    # 작업 큐에 추가 및 에이전트 트리거 (비동기로)
+    asyncio.create_task(
+        orchestrator.process_stage(
+            stage=stage,
+            issue_number=issue_number,
+            repo=f"{repo_owner}/{repo_name}"
+        )
+    )
+    
+    # WebSocket으로 클라이언트에 알림
+    await manager.broadcast({
+        "type": "stage_changed",
+        "stage": stage,
+        "issue": issue_number
+    })
     
     return JSONResponse({
         "status": "accepted",

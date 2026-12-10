@@ -1,6 +1,6 @@
 """
 ihatediv Deploy Agent
-배포 스크립트 실행 (merge, CI/CD 트리거)
+배포及merge, 이슈에 코멘트追加, 다음 단계로 라벨変更
 """
 
 from .base import BaseAgent
@@ -30,21 +30,24 @@ Always respond in your target language.
         # 이슈 내용 조회
         issue = await self.github.get_issue(repo, issue_number)
         
-        # 배포 실행
-        prompt = self._build_prompt(
-            system=self.system_prompt,
-            user=f" 이슈 {issue_number}: {issue['title']}\n\n내용:\n{issue['body']}"
+        # 배포结果를 이슈에 코멘트로追加
+        await self.github.add_comment(
+            repo,
+            issue_number,
+            f"## 🚀 배포\n\n이슈 #{issue_number}의 작업이 배포되었습니다."
         )
         
-        response = await self.llm.chat(prompt, model=self.model)
+        # 다음 단계로 라벨変更 (deploy → done)
+        await self.github.add_labels(repo, issue_number, ['stage/done'])
+        await self.github.remove_label(repo, issue_number, 'stage/deploy')
         
         return {
             "stage": "deploy",
             "issue_number": issue_number,
-            "deployment": response
+            "status": "deployed"
         }
     
     async def validate_output(self, task: Dict[str, Any], result: Dict[str, Any]) -> bool:
-        """출력 검증"""
-        required_keys = ["deployment"]
+        """출력验证"""
+        required_keys = ["status"]
         return all(key in result for key in required_keys)

@@ -1,6 +1,6 @@
 """
 ihatediv Design Agent
-UI/UX 설계 및 목업 생성
+UI/UX 설계及목업 생성, 이슈에 코멘트追加, 다음 단계로 라벨変更
 """
 
 from .base import BaseAgent
@@ -35,13 +35,24 @@ Always respond in your target language.
         # 이슈 내용 조회
         issue = await self.github.get_issue(repo, issue_number)
         
-        # 설계 문서 생성
+        # 설계 문서生成
         prompt = self._build_prompt(
             system=self.system_prompt,
             user=f" 이슈 {issue_number}: {issue['title']}\n\n내용:\n{issue['body']}"
         )
         
         response = await self.llm.chat(prompt, model=self.model)
+        
+        # 디자인文档를 이슈에 코멘트로追加
+        await self.github.add_comment(
+            repo,
+            issue_number,
+            f"## 🎨 디자인文档\n\n{response}"
+        )
+        
+        # 다음 단계로 라벨変更 (design → frontend)
+        await self.github.add_labels(repo, issue_number, ['stage/frontend'])
+        await self.github.remove_label(repo, issue_number, 'stage/design')
         
         return {
             "stage": "design",
@@ -50,6 +61,6 @@ Always respond in your target language.
         }
     
     async def validate_output(self, task: Dict[str, Any], result: Dict[str, Any]) -> bool:
-        """출력 검증"""
+        """출력验证"""
         required_keys = ["design_document"]
         return all(key in result for key in required_keys)

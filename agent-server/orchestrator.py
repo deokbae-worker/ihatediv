@@ -1,12 +1,14 @@
 """
 ihatediv Agent Orchestrator
-라벨 변경 → 에이전트 매핑, 작업 큐 관리
+라벨 변경 → 에이전트 매핑, 작업 큐 관리, 실제 에이전트 실행
 """
 
 import asyncio
 from typing import Dict, Any, Optional
 from dataclasses import dataclass
 from enum import Enum
+from llm.client import LLMClient
+from git_client.client import GitHubClient
 
 
 class Stage(str, Enum):
@@ -34,29 +36,82 @@ class Orchestrator:
     def __init__(self):
         self.task_queue: asyncio.Queue[Task] = asyncio.Queue()
         self.running = False
+        self.llm = LLMClient()
+        self.github = GitHubClient()
     
     async def start(self):
         """오케스트레이터 시작"""
         self.running = True
-        # TODO: 작업 큐에서 작업을 가져와서 에이전트 실행
-        pass
+        # 작업 큐에서 작업을 가져와서 에이전트 실행
+        asyncio.create_task(self._worker())
     
     async def stop(self):
         """오케스트레이터 중지"""
         self.running = False
     
-    async def enqueue_task(self, task: Task):
-        """작업 큐에 추가"""
-        await self.task_queue.put(task)
+    async def _worker(self):
+        """작업 큐를 처리하는 워커"""
+        while self.running:
+            try:
+                task = await asyncio.wait_for(self.task_queue.get(), timeout=1.0)
+                await self._execute_task(task)
+                self.task_queue.task_done()
+            except asyncio.TimeoutError:
+                continue
+            except Exception as e:
+                print(f"작업 처리 중 오류: {e}")
     
-    async def process_next_task(self) -> Optional[Task]:
-        """다음 작업 처리"""
-        try:
-            task = await asyncio.wait_for(self.task_queue.get(), timeout=1.0)
-            # TODO: 해당 단계의 에이전트 실행
-            return task
-        except asyncio.TimeoutError:
-            return None
+    async def _execute_task(self, task: Task):
+        """작업을 실행"""
+        agent = self.get_agent(task.stage)
+        
+        if not agent:
+            print(f"">{task.stage}에 대한 에이전트를 찾을 수 없습니다.")
+            return
+        
+        # 에이전트 실행
+        result = await agent.execute({
+            'stage': task.stage.value,
+            'issue_number': task.issue_number,
+            'repo': f"{task.repo_owner}/{task.repo_name}"
+        })
+        
+        # 결과를 다음 단계로 전달
+        if result.get('success'):
+            print(f"작업 완료: {task.stage}")
+    
+    def get_agent(self, stage: Stage):
+        """단계에 해당하는 에이전트 반환"""
+        from agents.planning import PlanningAgent
+        from agents.design import DesignAgent
+        from agents.frontend import FrontendAgent
+        from agents.backend import BackendAgent
+        from agents.qa import QAAgent
+        from agents.deploy import DeployAgent
+        
+        agent_map = {
+            Stage.PLANNING: PlanningAgent(self.llm, self.github),
+            Stage.DESIGN: DesignAgent(self.llm, self.github),
+            Stage.FRONTEND: FrontendAgent(self.llm, self.github),
+            Stage.BACKEND: BackendAgent(self.llm, self.github),
+            Stage.QA: QAAgent(self.llm, self.github),
+            Stage.DEPLOY: DeployAgent(self.llm, self.github),
+        }
+        
+        return agent_map.get(stage)
+    
+    async def process_stage(self, stage: str, issue_number: int, repo: str):
+        """단계 처리 (메인 API에서 호출)"""
+        task = Task(
+            stage=Stage(stage),
+            issue_number=issue_number,
+            repo_owner=repo.split('/')[0],
+            repo_name=repo.split('/')[1]
+        )
+        
+        # 작업 큐에 추가
+        await self.task_queue.put(task)
+        print(f"">{stage} 단계 작업이 큐에 추가되었습니다. 이슈 번호: #{issue_number}")
     
     def get_stage_agent(self, stage: Stage) -> str:
         """단계별 에이전트 이름 반환"""
