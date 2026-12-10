@@ -9,7 +9,7 @@ interface PerformanceMetric {
   trend: 'up' | 'down' | 'stable'
 }
 
-const metrics: PerformanceMetric[] = [
+const defaultMetrics: PerformanceMetric[] = [
   { id: 'task-completion', name: '작업 완료율', value: 85, unit: '%', trend: 'up' },
   { id: 'issue-response', name: '이슈 응답 시간', value: 2, unit: '시간', trend: 'stable' },
   { id: 'deploy-frequency', name: '배포 빈도', value: 3, unit: '회/주', trend: 'up' },
@@ -18,11 +18,11 @@ const metrics: PerformanceMetric[] = [
 
 export function PerformanceReview() {
   const [selectedPeriod, setSelectedPeriod] = useState('week')
-  const [metrics, setMetrics] = useState<PerformanceMetric[]>([])
+  const [metrics, setMetrics] = useState<PerformanceMetric[]>(defaultMetrics)
 
   useEffect(() => {
-    // 성과 지표 데이터 가져오기
-    setMetrics(metrics)
+    // 성과 지표 데이터 가져오기 (실제로는 API 호출)
+    setMetrics(defaultMetrics)
   }, [selectedPeriod])
 
   return (

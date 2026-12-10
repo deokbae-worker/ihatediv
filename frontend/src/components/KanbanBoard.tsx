@@ -20,11 +20,9 @@ const stages: Array<{ id: Issue['stage']; label: string }> = [
 export function KanbanBoard() {
   const [issues, setIssues] = useState<Issue[]>([])
   const [selectedStage, setSelectedStage] = useState<string>('all')
-  const [loading, setLoading] = useState(false)
 
   // GitHub API에서 이슈 가져오기 (실제로는 에이전트 서버를 통해)
   const fetchIssues = async () => {
-    setLoading(true)
     try {
       // TODO: 실제 GitHub API 또는 에이전트 서버에서 이슈 가져오기
       // const response = await fetch('/api/issues')
@@ -40,8 +38,6 @@ export function KanbanBoard() {
       setIssues(demoIssues)
     } catch (error) {
       console.error('이슈를 가져오는 중 오류 발생:', error)
-    } finally {
-      setLoading(false)
     }
   }
 
