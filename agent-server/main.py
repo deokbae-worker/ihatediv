@@ -1,0 +1,73 @@
+"""
+ihatediv Agent Server - FastAPI Application
+GitHub 웹훅을 받아서 에이전트를 트리거하는 오케스트레이터
+"""
+
+from fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import JSONResponse
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+app = FastAPI(title="ihatediv Agent Server", version="1.0.0")
+
+# 환경 변수
+GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
+LM_STUDIO_URL = os.getenv("LM_STUDIO_URL", "http://localhost:1234/v1")
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/v1")
+
+
+@app.get("/")
+async def root():
+    """서버 상태 확인"""
+    return {
+        "status": "ok",
+        "service": "ihatediv Agent Server",
+        "version": "1.0.0"
+    }
+
+
+@app.post("/webhook/github")
+async def github_webhook(request: Request):
+    """
+    GitHub 웹훅 엔드포인트
+    라벨 변경 이벤트를 받아서 해당 에이전트를 트리거
+    """
+    # TODO: 웹훅 서명 검증
+    # TODO: 이벤트 파싱 (라벨 변경 → 단계 전환)
+    # TODO: 오케스트레이터로 이벤트 전달
+    
+    body = await request.json()
+    
+    # 라벨 변경 이벤트만 처리
+    if body.get("action") != "labeled":
+        return JSONResponse({"status": "ignored", "reason": "not a label event"})
+    
+    # TODO: 라벨에서 단계 추출 (stage/planning, stage/design, etc.)
+    label = body.get("label", {}).get("name", "")
+    if not label.startswith("stage/"):
+        return JSONResponse({"status": "ignored", "reason": "not a stage label"})
+    
+    stage = label.replace("stage/", "")
+    issue_number = body.get("issue", {}).get("number")
+    
+    # TODO: 해당 단계의 에이전트 트리거
+    # TODO: 작업 큐에 추가 (비동기로)
+    
+    return JSONResponse({
+        "status": "accepted",
+        "stage": stage,
+        "issue": issue_number
+    })
+
+
+@app.get("/health")
+async def health():
+    """헬스 체크"""
+    return {"status": "healthy"}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)

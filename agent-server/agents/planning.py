@@ -1,0 +1,54 @@
+"""
+ihatediv Planning Agent
+요구사항 분석 및 설계 문서 생성
+"""
+
+from .base import BaseAgent
+from typing import Dict, Any
+
+
+class PlanningAgent(BaseAgent):
+    """기획 에이전트"""
+    
+    def __init__(self, llm_client, github_client):
+        super().__init__(llm_client, github_client)
+        self.system_prompt = """
+You are a product planning agent. Your role is to:
+1. Analyze issue requests and understand what the user wants
+2. Create a structured design document with:
+   - Problem statement
+   - Proposed solution
+   - User stories (As a... I want... So that...)
+   - Acceptance criteria
+   - Technical approach notes
+
+Always respond in your target language.
+"""
+    
+    async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
+        """작업 실행"""
+        issue_number = task.get("issue_number")
+        repo = task.get("repo", "")
+        
+        # 이슈 내용 조회
+        issue = await self.github.get_issue(repo, issue_number)
+        
+        # 설계 문서 생성
+        prompt = self._build_prompt(
+            system=self.system_prompt,
+            user=f" 이슈 {issue_number}: {issue['title']}\n\n내용:\n{issue['body']}"
+        )
+        
+        response = await self.llm.chat(prompt, model=self.model)
+        
+        return {
+            "stage": "planning",
+            "issue_number": issue_number,
+            "design_document": response
+        }
+    
+    async def validate_output(self, task: Dict[str, Any], result: Dict[str, Any]) -> bool:
+        """출력 검증"""
+        # 설계 문서가 생성되었는지 확인
+        required_keys = ["design_document"]
+        return all(key in result for key in required_keys)

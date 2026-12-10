@@ -1,0 +1,121 @@
+"""
+ihatediv GitHub Client
+GitHub API 클라이언트 (이슈, 라벨, PR)
+"""
+
+import os
+from github import Github, GithubException
+from typing import List, Dict, Any, Optional
+
+
+class GitHubClient:
+    """GitHub API 클라이언트"""
+    
+    def __init__(self):
+        self.token = os.getenv("GITHUB_TOKEN", "")
+        self.client = Github(self.token) if self.token else None
+    
+    def get_issue(self, repo: str, issue_number: int) -> Dict[str, Any]:
+        """이슈 조회"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            issue = repo_obj.get_issue(issue_number)
+            return {
+                "number": issue.number,
+                "title": issue.title,
+                "body": issue.body or "",
+                "state": issue.state,
+                "labels": [label.name for label in issue.labels]
+            }
+        except GithubException as e:
+            raise Exception(f"이슈 조회 실패: {e}")
+    
+    def get_issues(self, repo: str, state: str = "open", labels: List[str] = None) -> List[Dict[str, Any]]:
+        """이슈 목록 조회"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            issues = repo_obj.get_issues(state=state, labels=labels)
+            
+            return [
+                {
+                    "number": issue.number,
+                    "title": issue.title,
+                    "body": issue.body or "",
+                    "state": issue.state,
+                    "labels": [label.name for label in issue.labels]
+                }
+                for issue in issues
+            ]
+        except GithubException as e:
+            raise Exception(f"이슈 목록 조회 실패: {e}")
+    
+    def create_issue(self, repo: str, title: str, body: str, labels: List[str] = None) -> Dict[str, Any]:
+        """이슈 생성"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            issue = repo_obj.create_issue(title=title, body=body, labels=labels)
+            return {
+                "number": issue.number,
+                "title": issue.title,
+                "body": issue.body or ""
+            }
+        except GithubException as e:
+            raise Exception(f"이슈 생성 실패: {e}")
+    
+    def add_labels(self, repo: str, issue_number: int, labels: List[str]) -> bool:
+        """이슈에 라벨 추가"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            issue = repo_obj.get_issue(issue_number)
+            issue.add_to_labels(*labels)
+            return True
+        except GithubException as e:
+            raise Exception(f"라벨 추가 실패: {e}")
+    
+    def remove_label(self, repo: str, issue_number: int, label_name: str) -> bool:
+        """이슈에서 라벨 제거"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            issue = repo_obj.get_issue(issue_number)
+            issue.remove_from_labels(label_name)
+            return True
+        except GithubException as e:
+            raise Exception(f"라벨 제거 실패: {e}")
+    
+    def update_label(self, repo: str, issue_number: int, old_name: str, new_name: str) -> bool:
+        """라벨 이름 변경"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            issue = repo_obj.get_issue(issue_number)
+            # 라벨 변경은 실제로는 제거 + 추가
+            issue.remove_from_labels(old_name)
+            issue.add_to_labels(new_name)
+            return True
+        except GithubException as e:
+            raise Exception(f"라벨 변경 실패: {e}")
+    
+    def create_branch(self, repo: str, base: str, new_branch: str) -> bool:
+        """브랜치 생성"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            base_branch = repo_obj.get_branch(base)
+            repo_obj.create_git_ref(
+                ref=f"refs/heads/{new_branch}",
+                sha=base_branch.commit.sha
+            )
+            return True
+        except GithubException as e:
+            raise Exception(f"브랜치 생성 실패: {e}")
+    
+    def create_pr(self, repo: str, title: str, body: str, head: str, base: str) -> Dict[str, Any]:
+        """PR 생성"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            pr = repo_obj.create_pull(title=title, body=body, head=head, base=base)
+            return {
+                "number": pr.number,
+                "title": pr.title,
+                "url": pr.html_url
+            }
+        except GithubException as e:
+            raise Exception(f"PR 생성 실패: {e}")
