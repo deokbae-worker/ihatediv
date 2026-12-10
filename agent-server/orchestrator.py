@@ -66,7 +66,7 @@ class Orchestrator:
         agent = self.get_agent(task.stage)
         
         if not agent:
-            print(f"">{task.stage}에 대한 에이전트를 찾을 수 없습니다.")
+            print(f"{task.stage}에 대한 에이전트를 찾을 수 없습니다.")
             return
         
         # 에이전트 실행
@@ -111,7 +111,7 @@ class Orchestrator:
         
         # 작업 큐에 추가
         await self.task_queue.put(task)
-        print(f"">{stage} 단계 작업이 큐에 추가되었습니다. 이슈 번호: #{issue_number}")
+        print(f"{stage} 단계 작업이 큐에 추가되었습니다. 이슈 번호: #{issue_number}")
     
     def get_stage_agent(self, stage: Stage) -> str:
         """단계별 에이전트 이름 반환"""
