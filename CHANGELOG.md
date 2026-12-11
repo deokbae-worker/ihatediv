@@ -7,6 +7,22 @@
 
 ---
 
+## [0.3.0] - 2026-12-12
+
+### Added
+- **CI 파이프라인**: GitHub Actions 워크플로우 (oxlint, Vitest, pytest, build)
+- **E2E 테스트**: Playwright 기반 기본 흐름 테스트 (작업보드, 흐름도, 성과 지표 탭)
+- **WebSocket 자동 재연결**: 지수 백오프 기반 재연결 로직 (최대 10회)
+- **ErrorBoundary**: 전역 및 국소 에러 바운더리 컴포넌트
+- **접근성 자동 검사**: vitest-axe 기반 접근성 위반 테스트
+- **코드 스플리팅**: React.lazy 기반 동적_import, 수동 청크 분리
+
+### Changed
+- App.tsx: 코드 스플리팅 및 ErrorBoundary 적용
+- vite.config.ts: 수동 청크 설정 추가
+
+---
+
 ## [0.2.0] - 2026-12-11
 
 ### Added
