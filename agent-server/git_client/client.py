@@ -1,23 +1,69 @@
 """
 ihatediv GitHub Client
 GitHub API 클라이언트 (이슈, 라벨, PR)
+Rate limit 및 토큰 만료 감지 로직 포함
 """
 
 import os
-from github import Github, GithubException
+import time
+from github import Github, GithubException, RateLimitExceededException
 from typing import List, Dict, Any, Optional
 
 
 class GitHubClient:
-    """GitHub API 클라이언트"""
+    """GitHub API 클라이언트 (에러 핸들링 포함)"""
     
     def __init__(self):
         self.token = os.getenv("GITHUB_TOKEN", "")
         self.client = Github(self.token) if self.token else None
+        self._rate_limit_remaining = None
+        self._rate_limit_reset = None
+    
+    def _check_rate_limit(self):
+        """Rate limit 상태 확인 및 대기"""
+        if self._rate_limit_remaining is not None and self._rate_limit_remaining < 10:
+            # Rate limit 임박: 재설정 시간까지 대기
+            if self._rate_limit_reset:
+                wait_time = max(0, self._rate_limit_reset - time.time()) + 1
+                if wait_time > 0:
+                    print(f"GitHub API rate limit 대기: {wait_time}초")
+                    time.sleep(wait_time)
+    
+    def _handle_github_error(self, e: GithubException, operation: str) -> None:
+        """GitHub API 오류 핸들링"""
+        if isinstance(e, RateLimitExceededException):
+            # Rate limit 초과: 재설정 시간 until 대기
+            reset_time = e.headers.get('X-RateLimit-Reset') if hasattr(e, 'headers') else None
+            if reset_time:
+                wait_time = max(0, int(reset_time) - time.time()) + 1
+                print(f"GitHub API rate limit 초과. {wait_time}초 대기")
+                time.sleep(wait_time)
+            else:
+                # 기본 60초 대기
+                print("GitHub API rate limit 초과. 60초 대기")
+                time.sleep(60)
+            raise Exception(f"Rate limit 초과로 {operation} 실패")
+        
+        elif e.status == 401:
+            # 토큰 만료 또는 무효
+            raise Exception(f"GitHub 인증 실패. 토큰을 확인하세요: {operation}")
+        
+        elif e.status == 403:
+            # 권한 부족 (token scopes 문제)
+            raise Exception(f"GitHub 권한 부족: {operation}")
+        
+        elif e.status == 404:
+            # 리소스 없음
+            raise Exception(f"GitHub 리소스 없음: {operation}")
+        
+        else:
+            # 기타 오류
+            raise Exception(f"GitHub API 오류 ({operation}): {e}")
     
     def get_issue(self, repo: str, issue_number: int) -> Dict[str, Any]:
         """이슈 조회"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             issue = repo_obj.get_issue(issue_number)
             return {
@@ -28,11 +74,13 @@ class GitHubClient:
                 "labels": [label.name for label in issue.labels]
             }
         except GithubException as e:
-            raise Exception(f"이슈 조회 실패: {e}")
+            self._handle_github_error(e, "이슈 조회")
+            raise
     
     def get_issues(self, repo: str, state: str = "open", labels: List[str] = None) -> List[Dict[str, Any]]:
         """이슈 목록 조회"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             issues = repo_obj.get_issues(state=state, labels=labels)
             
@@ -47,11 +95,13 @@ class GitHubClient:
                 for issue in issues
             ]
         except GithubException as e:
-            raise Exception(f"이슈 목록 조회 실패: {e}")
+            self._handle_github_error(e, "이슈 목록 조회")
+            raise
     
     def create_issue(self, repo: str, title: str, body: str, labels: List[str] = None) -> Dict[str, Any]:
         """이슈 생성"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             issue = repo_obj.create_issue(title=title, body=body, labels=labels)
             return {
@@ -60,31 +110,37 @@ class GitHubClient:
                 "body": issue.body or ""
             }
         except GithubException as e:
-            raise Exception(f"이슈 생성 실패: {e}")
+            self._handle_github_error(e, "이슈 생성")
+            raise
     
     def add_labels(self, repo: str, issue_number: int, labels: List[str]) -> bool:
         """이슈에 라벨 추가"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             issue = repo_obj.get_issue(issue_number)
             issue.add_to_labels(*labels)
             return True
         except GithubException as e:
-            raise Exception(f"라벨 추가 실패: {e}")
+            self._handle_github_error(e, "라벨 추가")
+            raise
     
     def remove_label(self, repo: str, issue_number: int, label_name: str) -> bool:
         """이슈에서 라벨 제거"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             issue = repo_obj.get_issue(issue_number)
             issue.remove_from_labels(label_name)
             return True
         except GithubException as e:
-            raise Exception(f"라벨 제거 실패: {e}")
+            self._handle_github_error(e, "라벨 제거")
+            raise
     
     def update_label(self, repo: str, issue_number: int, old_name: str, new_name: str) -> bool:
         """라벨 이름 변경"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             issue = repo_obj.get_issue(issue_number)
             # 라벨 변경은 실제로는 제거 + 추가
@@ -92,11 +148,13 @@ class GitHubClient:
             issue.add_to_labels(new_name)
             return True
         except GithubException as e:
-            raise Exception(f"라벨 변경 실패: {e}")
+            self._handle_github_error(e, "라벨 변경")
+            raise
     
     def create_branch(self, repo: str, base: str, new_branch: str) -> bool:
         """브랜치 생성"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             base_branch = repo_obj.get_branch(base)
             repo_obj.create_git_ref(
@@ -105,11 +163,13 @@ class GitHubClient:
             )
             return True
         except GithubException as e:
-            raise Exception(f"브랜치 생성 실패: {e}")
+            self._handle_github_error(e, "브랜치 생성")
+            raise
     
     def create_pr(self, repo: str, title: str, body: str, head: str, base: str) -> Dict[str, Any]:
         """PR 생성"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             pr = repo_obj.create_pull(title=title, body=body, head=head, base=base)
             return {
@@ -118,11 +178,13 @@ class GitHubClient:
                 "url": pr.html_url
             }
         except GithubException as e:
-            raise Exception(f"PR 생성 실패: {e}")
+            self._handle_github_error(e, "PR 생성")
+            raise
     
     def get_pr_diff(self, repo: str, pr_number: int) -> str:
         """PR의 diff 조회 (코드 리뷰용)"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             pr = repo_obj.get_pull(pr_number)
             
@@ -144,11 +206,13 @@ class GitHubClient:
             
             return "\n".join(diff_text)
         except GithubException as e:
-            raise Exception(f"PR diff 조회 실패: {e}")
+            self._handle_github_error(e, "PR diff 조회")
+            raise
     
     def get_pr_files(self, repo: str, pr_number: int) -> List[Dict[str, Any]]:
         """PR의 변경된 파일목록를 반환"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             pr = repo_obj.get_pull(pr_number)
             
@@ -165,11 +229,13 @@ class GitHubClient:
             
             return files
         except GithubException as e:
-            raise Exception(f"PR 파일목록 조회 실패: {e}")
+            self._handle_github_error(e, "PR 파일목록 조회")
+            raise
     
     def get_commit_diff(self, repo: str, commit_sha: str) -> str:
         """특정 커밋의 diff 조회"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             commit = repo_obj.get_commit(commit_sha)
             
@@ -186,11 +252,13 @@ class GitHubClient:
             
             return "\n".join(diff_text)
         except GithubException as e:
-            raise Exception(f"커밋 diff 조회 실패: {e}")
+            self._handle_github_error(e, "커밋 diff 조회")
+            raise
 
     def get_pulls(self, repo: str, state: str = "open") -> List[Dict[str, Any]]:
         """PR 목록 조회"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             pulls = repo_obj.get_pulls(state=state, sort="created", direction="desc")
             
@@ -208,11 +276,13 @@ class GitHubClient:
                 for pr in pulls
             ]
         except GithubException as e:
-            raise Exception(f"PR 목록 조회 실패: {e}")
+            self._handle_github_error(e, "PR 목록 조회")
+            raise
 
     def merge_pr(self, repo: str, pr_number: int, commit_message: str = None) -> Dict[str, Any]:
         """PR merge"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             pr = repo_obj.get_pull(pr_number)
             
@@ -230,11 +300,13 @@ class GitHubClient:
                 "sha": pr.head.sha if hasattr(pr, 'head') else None
             }
         except GithubException as e:
-            raise Exception(f"PR merge 실패: {e}")
+            self._handle_github_error(e, "PR merge")
+            raise
 
     def get_pr(self, repo: str, pr_number: int) -> Dict[str, Any]:
         """PR 조회"""
         try:
+            self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
             pr = repo_obj.get_pull(pr_number)
             
@@ -246,4 +318,21 @@ class GitHubClient:
                 "mergeable": pr.mergeable if hasattr(pr, 'mergeable') else None
             }
         except GithubException as e:
-            raise Exception(f"PR 조회 실패: {e}")
+            self._handle_github_error(e, "PR 조회")
+            raise
+    
+    def get_rate_limit_status(self) -> Dict[str, Any]:
+        """현재 rate limit 상태 반환"""
+        try:
+            if not self.client:
+                return {"error": "GitHub 클라이언트가 초기화되지 않았습니다"}
+            
+            # PyGithub는 rate limit 정보를 직접 제공하지 않으므로
+            # 실제 API 호출을 통해 확인
+            core_limit = self.client.get_rate_limit().core
+            return {
+                "remaining": core_limit.remaining,
+                "reset": int(core_limit.reset.timestamp()) if hasattr(core_limit.reset, 'timestamp') else None
+            }
+        except Exception as e:
+            return {"error": f"rate limit 상태 조회 실패: {e}"}

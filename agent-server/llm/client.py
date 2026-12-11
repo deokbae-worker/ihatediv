@@ -1,37 +1,68 @@
 """
 ihatediv LLM Client
 OpenAI 호환 API 클라이언트 (LM Studio / Ollama)
+지수 백오프 재시도 로직 포함
 """
 
 import os
-from openai import OpenAI
+import time
+import asyncio
+from openai import OpenAI, APIError, APITimeoutError, RateLimitError
 from typing import List, Dict, Any
 
 
 class LLMClient:
-    """LLM API 클라이언트"""
+    """LLM API 클라이언트 (재시도 로직 포함)"""
     
-    def __init__(self):
+    def __init__(self, max_retries: int = 3, base_delay: float = 1.0):
         self.base_url = os.getenv(
             "LLM_BASE_URL",
             "http://localhost:1234/v1"  # LM Studio 기본값
         )
         self.api_key = os.getenv("LLM_API_KEY", "lm-studio")  # 로컬이므로 더미
         self.client = OpenAI(base_url=self.base_url, api_key=self.api_key)
+        self.max_retries = max_retries
+        self.base_delay = base_delay
     
     async def chat(self, messages: List[Dict[str, str]], model: str = None) -> str:
-        """채팅 완료"""
+        """채팅 완료 (지수 백오프 재시도)"""
         if model is None:
             model = os.getenv("DEFAULT_MODEL", "qwen2.5-coder-32b")
         
-        response = self.client.chat.completions.create(
-            model=model,
-            messages=messages,
-            temperature=0.7,
-            max_tokens=4096
-        )
+        last_error = None
         
-        return response.choices[0].message.content
+        for attempt in range(self.max_retries):
+            try:
+                response = self.client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    temperature=0.7,
+                    max_tokens=4096,
+                    timeout=30.0  # 30초 타임아웃
+                )
+                
+                return response.choices[0].message.content
+                
+            except RateLimitError as e:
+                # Rate limit 오류: 지수 백오프로 재시도
+                last_error = e
+                delay = self.base_delay * (2 ** attempt)
+                print(f"Rate limit 초과. {delay}초 후 재시도 ({attempt + 1}/{self.max_retries})...")
+                await asyncio.sleep(delay)
+                
+            except APITimeoutError as e:
+                # 타임아웃 오류: 재시도
+                last_error = e
+                delay = self.base_delay * (2 ** attempt)
+                print(f"타임아웃 발생. {delay}초 후 재시도 ({attempt + 1}/{self.max_retries})...")
+                await asyncio.sleep(delay)
+                
+            except APIError as e:
+                # 다른 API 오류: 즉시 실패 (재시도 불가)
+                raise Exception(f"LLM API 오류: {e}")
+        
+        # 모든 재시도 실패
+        raise Exception(f"LLM API 호출 실패 ({self.max_retries}회 시도): {last_error}")
     
     async def chat_with_system(self, system: str, user: str, model: str = None) -> str:
         """시스템 프롬프트 포함 채팅"""
