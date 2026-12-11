@@ -1,0 +1,142 @@
+"""
+ihatediv 구조화된 로깅
+JSON 형식 로그, 에이전트 실행 결과 추적
+"""
+
+import os
+import json
+import time
+from datetime import datetime
+from typing import Dict, Any, Optional
+from enum import Enum
+
+
+class LogLevel(str, Enum):
+    """로그 레벨"""
+    DEBUG = "DEBUG"
+    INFO = "INFO"
+    WARNING = "WARNING"
+    ERROR = "ERROR"
+    CRITICAL = "CRITICAL"
+
+
+class StructuredLogger:
+    """구조화된 로거 (JSON 형식)"""
+    
+    def __init__(self, name: str):
+        self.name = name
+        self.log_file = os.getenv("LOG_FILE", "logs/agent_server.log")
+        
+        # 로그 디렉토리 생성
+        os.makedirs(os.path.dirname(self.log_file), exist_ok=True)
+    
+    def _log(self, level: LogLevel, message: str, **kwargs):
+        """내부 로깅 메서드"""
+        log_entry = {
+            "timestamp": datetime.utcnow().isoformat(),
+            "level": level.value,
+            "logger": self.name,
+            "message": message,
+            **kwargs
+        }
+        
+        # JSON 형식으로 파일에 저장
+        with open(self.log_file, 'a', encoding='utf-8') as f:
+            f.write(json.dumps(log_entry, ensure_ascii=False) + '\n')
+        
+        # 콘솔에도 출력 (개발용)
+        print(f"[{level.value}] {message}", **kwargs)
+    
+    def debug(self, message: str, **kwargs):
+        """DEBUG 레벨 로깅"""
+        self._log(LogLevel.DEBUG, message, **kwargs)
+    
+    def info(self, message: str, **kwargs):
+        """INFO 레벨 로깅"""
+        self._log(LogLevel.INFO, message, **kwargs)
+    
+    def warning(self, message: str, **kwargs):
+        """WARNING 레벨 로깅"""
+        self._log(LogLevel.WARNING, message, **kwargs)
+    
+    def error(self, message: str, **kwargs):
+        """ERROR 레벨 로깅"""
+        self._log(LogLevel.ERROR, message, **kwargs)
+    
+    def critical(self, message: str, **kwargs):
+        """CRITICAL 레벨 로깅"""
+        self._log(LogLevel.CRITICAL, message, **kwargs)
+    
+    def log_agent_action(self, agent_name: str, action: str, status: str, **kwargs):
+        """에이전트 작업 로깅"""
+        self._log(
+            LogLevel.INFO,
+            f"Agent {agent_name} {action}",
+            agent=agent_name,
+            action=action,
+            status=status,
+            **kwargs
+        )
+    
+    def log_agent_error(self, agent_name: str, error: str, **kwargs):
+        """에이전트 오류 로깅"""
+        self._log(
+            LogLevel.ERROR,
+            f"Agent {agent_name} 오류: {error}",
+            agent=agent_name,
+            error=error,
+            **kwargs
+        )
+    
+    def log_agent_result(self, agent_name: str, result: Dict[str, Any], success: bool, **kwargs):
+        """에이전트 실행 결과 로깅"""
+        level = LogLevel.INFO if success else LogLevel.ERROR
+        self._log(
+            level,
+            f"Agent {agent_name} 실행 {'성공' if success else '실패'}",
+            agent=agent_name,
+            result=result,
+            success=success,
+            **kwargs
+        )
+    
+    def log_task_created(self, task_id: str, agent_name: str, **kwargs):
+        """작업 생성 로깅"""
+        self._log(
+            LogLevel.INFO,
+            f"작업 생성: {task_id}",
+            task_id=task_id,
+            agent=agent_name,
+            **kwargs
+        )
+    
+    def log_task_completed(self, task_id: str, agent_name: str, result: Any, **kwargs):
+        """작업 완료 로깅"""
+        self._log(
+            LogLevel.INFO,
+            f"작업 완료: {task_id}",
+            task_id=task_id,
+            agent=agent_name,
+            result=result,
+            **kwargs
+        )
+    
+    def log_error(self, error: Exception, context: Dict[str, Any], **kwargs):
+        """예외 로깅"""
+        self._log(
+            LogLevel.ERROR,
+            f"예외 발생: {str(error)}",
+            error_type=type(error).__name__,
+            error_message=str(error),
+            context=context,
+            **kwargs
+        )
+
+
+# 전역 로거 인스턴스
+logger = StructuredLogger("ihatediv.agent_server")
+
+
+def get_logger(name: str) -> StructuredLogger:
+    """로거 인스턴스 반환"""
+    return StructuredLogger(name)
