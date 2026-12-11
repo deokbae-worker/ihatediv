@@ -1,64 +1,80 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 
 interface UseWebSocketReturn {
   isConnected: boolean;
-  connect: (options?: any) => void;
+  connect: () => void;
   disconnect: () => void;
 }
+
+const MAX_RECONNECT_ATTEMPTS = 10;
+const BASE_RECONNECT_DELAY = 1000;
 
 export function useWebSocket(url: string = 'ws://localhost:8000/ws'): UseWebSocketReturn {
   const [isConnected, setIsConnected] = useState(false);
   const ws = useRef<WebSocket | null>(null);
+  const reconnectAttempts = useRef(0);
+  const reconnectTimeout = useRef<NodeJS.Timeout | null>(null);
 
-  const connect = (options?: any) => {
+  const connect = useCallback(() => {
     if (ws.current?.readyState === WebSocket.OPEN) return;
 
     ws.current = new WebSocket(url);
 
     ws.current.onopen = () => {
       setIsConnected(true);
-      console.log('WebSocket connected');
-
-      // 옵션을 받아서 메시지 전송 (예: 구독 요청)
-      if (options) {
-        ws.current?.send(JSON.stringify(options));
-      }
+      reconnectAttempts.current = 0;
     };
 
     ws.current.onclose = () => {
       setIsConnected(false);
-      console.log('WebSocket disconnected');
+      scheduleReconnect();
     };
 
     ws.current.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-
-        // 전역 이벤트로_dispatch (컴포넌트에서 수신)
         window.dispatchEvent(new CustomEvent('ws-message', { detail: data }));
       } catch (error) {
         console.error('WebSocket message parse error:', error);
       }
     };
 
-    ws.current.onerror = (error) => {
-      console.error('WebSocket error:', error);
+    ws.current.onerror = () => {
       setIsConnected(false);
     };
-  };
+  }, [url]);
 
-  const disconnect = () => {
+  const scheduleReconnect = useCallback(() => {
+    if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
+      console.error('[ws] 최대 재연결 시도 횟수 초과');
+      return;
+    }
+
+    const delay = BASE_RECONNECT_DELAY * Math.pow(2, reconnectAttempts.current);
+    reconnectAttempts.current += 1;
+
+    console.log(`[ws] ${delay}ms 후 재연결 시도 (${reconnectAttempts.current}/${MAX_RECONNECT_ATTEMPTS})`);
+
+    reconnectTimeout.current = setTimeout(() => {
+      connect();
+    }, delay);
+  }, [connect]);
+
+  const disconnect = useCallback(() => {
+    if (reconnectTimeout.current) {
+      clearTimeout(reconnectTimeout.current);
+    }
     if (ws.current) {
       ws.current.close();
       ws.current = null;
     }
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
       disconnect();
     };
-  }, []);
+  }, [disconnect]);
 
   return { isConnected, connect, disconnect };
 }
