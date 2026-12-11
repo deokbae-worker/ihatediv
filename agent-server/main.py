@@ -1,9 +1,10 @@
 """
 ihatediv Agent Server - FastAPI Application
 GitHub 웹훅을 받아서 에이전트를 트리거하는 오케스트레이터
+구조화된 로깅, 헬스 체크, 외부 알림 포함
 """
 
-from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect, Header
 from fastapi.responses import JSONResponse
 import os
 import json
@@ -11,6 +12,10 @@ import asyncio
 from dotenv import load_dotenv
 from websocket import manager
 from orchestrator import Orchestrator, Stage
+from webhook import verify_github_signature
+from logger import get_logger
+from health import get_health_status
+from notification import get_notification_manager
 
 load_dotenv()
 
@@ -22,6 +27,10 @@ GITHUB_REPO = os.getenv("GITHUB_REPO", "deokbae-worker/ihatediv")
 LM_STUDIO_URL = os.getenv("LM_STUDIO_URL", "http://localhost:1234/v1")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/v1")
 
+# 로거 및 알림 관리자
+logger = get_logger("agent_server")
+notification_manager = get_notification_manager()
+
 # 오케스트레이터 초기화 및 시작
 orchestrator = Orchestrator()
 
@@ -29,14 +38,18 @@ orchestrator = Orchestrator()
 @app.on_event("startup")
 async def startup_event():
     """서버 시작 시 오케스트레이터 초기화"""
+    logger.info("Agent Server 시작", version="1.0.0")
     await orchestrator.start()
-
+    
+    # 헬스 체크 및 알림 전송 (서버 시작)
+    health = get_health_status()
+    logger.info("시작 헬스 체크", **health)
 
 @app.on_event("shutdown")
 async def shutdown_event():
     """서버 종료 시 오케스트레이터 중지"""
+    logger.info("Agent Server 종료")
     await orchestrator.stop()
-
 
 @app.get("/")
 async def root():
@@ -47,28 +60,64 @@ async def root():
         "version": "1.0.0"
     }
 
-
 @app.post("/webhook/github")
 async def github_webhook(request: Request):
     """
     GitHub 웹훅 엔드포인트
     라벨 변경 이벤트를 받아서 해당 에이전트를 트리거
+    서명 검증 및 로깅 포함
     """
-    body = await request.json()
+    # 서명 검증 (X-Hub-Signature-256)
+    signature = request.headers.get("X-Hub-Signature-256", "")
+    
+    # 원본 본문 읽기 (서명 검증을 위해)
+    body = await request.body()
+    
+    # 서명 검증
+    if GITHUB_WEBHOOK_SECRET:
+        if not verify_github_signature(body, signature, GITHUB_WEBHOOK_SECRET):
+            logger.warning("웹훅 서명 검증 실패")
+            raise HTTPException(status_code=401, detail="Invalid signature")
+    
+    # 본문 파싱
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        logger.error("잘못된 JSON 요청")
+        raise HTTPException(status_code=400, detail="Invalid JSON")
     
     # 라벨 변경 이벤트만 처리
-    if body.get("action") != "labeled":
+    action = payload.get("action")
+    if action != "labeled":
         return JSONResponse({"status": "ignored", "reason": "not a label event"})
     
     # 라벨에서 단계 추출 (stage/planning, stage/design, etc.)
-    label = body.get("label", {}).get("name", "")
+    label = payload.get("label", {}).get("name", "")
     if not label.startswith("stage/"):
         return JSONResponse({"status": "ignored", "reason": "not a stage label"})
     
+    # 이슈 정보 추출
+    issue = payload.get("issue", {})
+    issue_number = issue.get("number")
+    issue_title = issue.get("title", "")
+    
+    # 저장소 정보 추출
+    repository = payload.get("repository", {})
+    repo_owner = repository.get("owner", {}).get("login")
+    repo_name = repository.get("name")
+    repo_full_name = f"{repo_owner}/{repo_name}"
+    
+    # 단계 추출
     stage = label.replace("stage/", "")
-    issue_number = body.get("issue", {}).get("number")
-    repo_owner = body.get("repository", {}).get("owner", {}).get("login")
-    repo_name = body.get("repository", {}).get("name")
+    
+    logger.info(
+        "웹훅 수신",
+        action=action,
+        stage=stage,
+        issue_number=issue_number,
+        repo=repo_full_name,
+        sender=payload.get("sender", {}).get("login")
+    )
     
     # 작업 큐에 추가 및 에이전트 트리거 (비동기로)
     asyncio.create_task(
@@ -86,16 +135,20 @@ async def github_webhook(request: Request):
         "issue": issue_number
     })
     
+    # 알림 전송 (단계 변경)
+    await notification_manager.send_stage_update(stage, issue_number, True)
+    
     return JSONResponse({
         "status": "accepted",
         "stage": stage,
         "issue": issue_number
     })
 
-
 @app.get("/api/issues")
 async def get_issues():
     """이슈 목록 조회 (대시보드용)"""
+    logger.info("이슈 목록 조회 요청")
+    
     try:
         issues = orchestrator.github.get_issues(GITHUB_REPO, state="open")
         
@@ -116,10 +169,12 @@ async def get_issues():
                 "labels": issue.get("labels", [])
             })
         
+        logger.info("이슈 목록 조회 완료", count=len(result))
         return JSONResponse({"issues": result})
+    
     except Exception as e:
+        logger.error("이슈 목록 조회 실패", error=str(e))
         raise HTTPException(status_code=500, detail=f"이슈 조회 실패: {str(e)}")
-
 
 @app.post("/api/update-stage")
 async def update_stage(request: Request):
@@ -136,6 +191,8 @@ async def update_stage(request: Request):
     valid_stage = new_stage in ["planning", "design", "development", "qa", "deploy"]
     if not valid_stage:
         raise HTTPException(status_code=400, detail="유효하지 않은 단계입니다")
+    
+    logger.info("단계 변경 요청", issue_id=issue_id, new_stage=new_stage)
     
     try:
         # GitHub에서 이슈 조회 (확인용)
@@ -162,6 +219,8 @@ async def update_stage(request: Request):
             "new_stage": new_stage
         })
         
+        logger.info("단계 변경 완료", issue_id=issue_id, new_stage=new_stage)
+        
         return JSONResponse({
             "status": "success",
             "issue_id": issue_id,
@@ -170,36 +229,139 @@ async def update_stage(request: Request):
         })
         
     except Exception as e:
+        logger.error("단계 변경 실패", issue_id=issue_id, error=str(e))
         raise HTTPException(status_code=500, detail=f"단계 변경 실패: {str(e)}")
-
 
 @app.get("/health")
 async def health():
-    """헬스 체크"""
-    return {"status": "healthy"}
+    """전체 헬스 체크 (컴포넌트 상태 및 외부 API 연결 확인)"""
+    logger.info("헬스 체크 요청")
+    
+    health_status = get_health_status()
+    status_code = 200 if health_status["status"] == "healthy" else 503
+    
+    return JSONResponse(
+        status_code=status_code,
+        content=health_status
+    )
 
+@app.get("/health/llm")
+async def health_llm():
+    """LLM 서비스 헬스 체크"""
+    from health import check_llm_connection
+    
+    llm_status = check_llm_connection()
+    status_code = 200 if llm_status["status"] == "healthy" else 503
+    
+    return JSONResponse(
+        status_code=status_code,
+        content=llm_status
+    )
+
+@app.get("/health/github")
+async def health_github():
+    """GitHub API 헬스 체크 (Rate limit 정보 포함)"""
+    from health import check_github_connection
+    
+    github_status = check_github_connection()
+    
+    # Rate limit 정보 포함
+    response = {
+        "status": github_status["status"],
+        "timestamp": github_status["timestamp"],
+    }
+    
+    if github_status.get("rate_limit"):
+        response["rate_limit"] = github_status["rate_limit"]
+    else:
+        response["rate_limit"] = {}
+    
+    if github_status.get("user"):
+        response["user"] = github_status["user"]
+    
+    # 전체health getStatus
+    overall_health = get_health_status()
+    response["overall"] = overall_health["status"]
+    response["components"] = {
+        "llm": overall_health["components"]["llm"]["status"],
+        "github": overall_health["components"]["github"]["status"]
+    }
+    
+    return response
+
+@app.get("/health/notifications")
+async def health_notifications():
+    """알림 시스템 헬스 체크"""
+    from notification import get_notification_manager
+    
+    manager = get_notification_manager()
+    
+    if not manager.providers:
+        return JSONResponse({
+            "status": "disabled",
+            "message": "알림 제공자가 설정되지 않았습니다",
+            "providers": []
+        })
+    
+    # 각 제공자 상태 확인
+    provider_status = {}
+    for name, provider in manager.providers.items():
+        try:
+            # 테스트 메시지 전송 (실제 전송은 X)
+            is_connected = await provider.test_connection()
+            provider_status[name] = {
+                "status": "connected" if is_connected else "disconnected",
+                "enabled": True
+            }
+        except Exception as e:
+            provider_status[name] = {
+                "status": "error",
+                "message": str(e),
+                "enabled": True
+            }
+    
+    return JSONResponse({
+        "status": "active" if any(p["status"] == "connected" for p in provider_status.values()) else "inactive",
+        "providers": provider_status,
+        "config_file": ".env (SLACK_WEBHOOK_URL, WEBHOOK_URL)"
+    })
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     """WebSocket 연결 (실시간 업데이트)"""
     await manager.connect(websocket)
+    logger.info("WebSocket 클라이언트 연결됨")
+    
     try:
         while True:
             # 클라이언트로부터 메시지 수신 (양방향 통신)
             data = await websocket.receive_text()
-            # TODO: 받은 메시지 처리 (예: 상태 요청)
+            
+            # 받은 메시지 처리 (예: 상태 요청)
+            try:
+                message = json.loads(data)
+                
+                #ping 응답
+                if message.get("type") == "ping":
+                    await websocket.send_text(json.dumps({"type": "pong"}))
+            
+            except json.JSONDecodeError:
+                logger.warning("잘못된 JSON 메시지 수신", message=data)
+    
     except WebSocketDisconnect:
         manager.disconnect(websocket)
-
+        logger.info("WebSocket 클라이언트 연결 해제")
 
 @app.websocket("/ws/updates")
 async def websocket_updates(websocket: WebSocket):
     """실시간 업데이트 전용 WebSocket"""
     await manager.connect(websocket)
+    
     try:
-        # 연결 유지 (클라이언트는 메시지전송하지 않음, 수신만)
+        # 연결 유지 (클라이언트는 메시지 전송하지 않음, 수신만)
         while True:
             await websocket.receive_text()
+    
     except WebSocketDisconnect:
         manager.disconnect(websocket)
 
