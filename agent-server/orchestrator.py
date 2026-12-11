@@ -37,6 +37,8 @@ class Orchestrator:
         self.running = False
         self.llm = LLMClient()
         self.github = GitHubClient()
+        # 이슈별 에이전트 결과 저장 (이전 단계의 출력물을 다음 에이전트에 전달)
+        self.issue_results: Dict[int, Dict[str, Any]] = {}
     
     async def start(self):
         """오케스트레이터 시작"""
@@ -68,14 +70,23 @@ class Orchestrator:
             print(f"{task.stage}에 대한 에이전트를 찾을 수 없습니다.")
             return
         
-        # 에이전트 실행
+        # 이전 단계의 결과 조회 (에이전트 간 데이터 흐름)
+        previous_results = self.issue_results.get(task.issue_number, {})
+        
+        # 에이전트 실행 (이전 결과를 컨텍스트로 전달)
         result = await agent.execute({
             'stage': task.stage.value,
             'issue_number': task.issue_number,
-            'repo': f"{task.repo_owner}/{task.repo_name}"
+            'repo': f"{task.repo_owner}/{task.repo_name}",
+            'previous_results': previous_results
         })
         
-        # 결과를 다음 단계로 전달
+        # 결과 저장 (다음 단계를 위해)
+        if task.issue_number not in self.issue_results:
+            self.issue_results[task.issue_number] = {}
+        self.issue_results[task.issue_number][task.stage.value] = result
+        
+        # 다음 단계로 전달
         if result.get('success'):
             print(f"작업 완료: {task.stage}")
     

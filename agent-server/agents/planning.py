@@ -29,14 +29,16 @@ Always respond in your target language.
         """작업 실행"""
         issue_number = task.get("issue_number")
         repo = task.get("repo", "")
+        previous_results = task.get('previous_results', {})
         
         # 이슈 내용 조회
         issue = await self.github.get_issue(repo, issue_number)
         
-        # 설계 문서 생성
+        # 설계 문서 생성 (이전 단계 결과가 있으면 컨텍스트로 전달)
         prompt = self._build_prompt(
             system=self.system_prompt,
-            user=f" 이슈 {issue_number}: {issue['title']}\n\n내용:\n{issue['body']}"
+            user=f" 이슈 {issue_number}: {issue['title']}\n\n내용:\n{issue['body']}",
+            previous_results=previous_results
         )
         
         response = await self.llm.chat(prompt, model=self.model)

@@ -26,6 +26,7 @@ Always respond in your target language.
         """작업 실행"""
         issue_number = task.get("issue_number")
         repo = task.get("repo", "")
+        previous_results = task.get('previous_results', {})
         
         # 이슈 내용 조회
         issue = await self.github.get_issue(repo, issue_number)
