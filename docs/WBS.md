@@ -76,14 +76,15 @@
 ### 완료된 작업
 - ✅ 에이전트 구조 리팩토링 (frontend + backend → development 통합)
 - ✅ 오케스트레이터 업데이트
-- ✅ KanbanBoard 기본 구조
+- ✅ KanbanBoard 기본 구조及에이전트 서버 연동
 - ✅ 불필요한 컴포넌트 삭제 (MultiChannel, ReportingPath)
 - ✅ QA 피드백 루프 구현 (자동 테스트 실행 + pass/fail 판단)
 - ✅ 에이전트 간 데이터 흐름 완성 (이전 단계 결과를 컨텍스트로 전달)
 - ✅ 각 에이전트별 직무 설명서 작성 (docs/agents/)
+- ✅ GitHub API客户端에 PR diff查询方法追加
 
 ### 진행 중인 작업
-- 🔄 대시보드 구조 재설계 (미완)
+- 🔄 배포 파이프라인 구현 (미완)
 
 ---
 
