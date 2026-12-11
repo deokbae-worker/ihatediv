@@ -133,5 +133,5 @@ class Orchestrator:
         return agent_map.get(stage, "unknown-agent")
 
 
-# глобальный 인스턴스
+# 전역 인스턴스
 orchestrator = Orchestrator()

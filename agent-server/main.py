@@ -116,7 +116,7 @@ async def websocket_updates(websocket: WebSocket):
     """실시간 업데이트 전용 WebSocket"""
     await manager.connect(websocket)
     try:
-        # 연결 유지 (클라이언트는 메시지发送하지 않음, 수신만)
+        # 연결 유지 (클라이언트는 메시지전송하지 않음, 수신만)
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:

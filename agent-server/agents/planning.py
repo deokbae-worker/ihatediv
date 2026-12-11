@@ -43,14 +43,14 @@ Always respond in your target language.
         
         response = await self.llm.chat(prompt, model=self.model)
         
-        #_design 문서를 이슈에 코멘트로追加
+        #_design 문서를 이슈에 코멘트로추가
         await self.github.add_comment(
             repo,
             issue_number,
             f"## 📋 설계 문서\n\n{response}"
         )
         
-        # 다음 단계로 라벨変更 (planning → design)
+        # 다음 단계로 라벨변경 (planning → design)
         await self.github.add_labels(repo, issue_number, ['stage/design'])
         await self.github.remove_label(repo, issue_number, 'stage/planning')
         

@@ -76,12 +76,12 @@
 ### 완료된 작업
 - ✅ 에이전트 구조 리팩토링 (frontend + backend → development 통합)
 - ✅ 오케스트레이터 업데이트
-- ✅ KanbanBoard 기본 구조及에이전트 서버 연동
+- ✅ KanbanBoard 기본 구조 및 에이전트 서버 연동
 - ✅ 불필요한 컴포넌트 삭제 (MultiChannel, ReportingPath)
 - ✅ QA 피드백 루프 구현 (자동 테스트 실행 + pass/fail 판단)
 - ✅ 에이전트 간 데이터 흐름 완성 (이전 단계 결과를 컨텍스트로 전달)
 - ✅ 각 에이전트별 직무 설명서 작성 (docs/agents/)
-- ✅ GitHub API客户端에 PR diff查询方法追加
+- ✅ GitHub API 클라이언트에 PR diff 조회 방법 추가
 
 ### 진행 중인 작업
 - 🔄 배포 파이프라인 구현 (미완)
@@ -120,7 +120,7 @@
 - ~~MultiChannel.tsx~~: 유튜브, 네이버 블로그 등 (ihatediv와 무관)
 - ~~ReportingPath.tsx~~: "팀장 → 콘텐츠 운영팀" (이전 프로젝트 잔재)
 
-###保留된 컴포넌트
+### 유지된 컴포넌트
 - **FlowDiagram.tsx**: 선 기반 흐름도 (나중에 ihatediv에 맞게 재설계)
 - **PerformanceReview.tsx**: 성과 지표 (나중에 ihatediv에 맞게 재설계)
 

@@ -126,18 +126,18 @@ class GitHubClient:
             repo_obj = self.client.get_repo(repo)
             pr = repo_obj.get_pull(pr_number)
             
-            # PR의 변경된 파일列表를 가져오기
+            # PR의 변경된 파일목록를 가져오기
             files = pr.get_files()
             
             diff_text = []
             for file in files:
                 diff_text.append(f"### {file.filename}\n")
-                diff_text.append(f"변경类型: {file.status}\n")
-                diff_text.append(f"추가: +{file.additions}, 删除: -{file.deletions}\n")
+                diff_text.append(f"변경유형: {file.status}\n")
+                diff_text.append(f"추가: +{file.additions}, 삭제: -{file.deletions}\n")
                 diff_text.append(f"변경된 lines: {file.changes}개\n\n")
                 
                 if file.patch:
-                    # patch内容 (diff)
+                    # patch내용 (diff)
                     diff_text.append("```diff\n")
                     diff_text.append(file.patch)
                     diff_text.append("\n```\n")
@@ -147,7 +147,7 @@ class GitHubClient:
             raise Exception(f"PR diff 조회 실패: {e}")
     
     def get_pr_files(self, repo: str, pr_number: int) -> List[Dict[str, Any]]:
-        """PR의 변경된 파일列表를 반환"""
+        """PR의 변경된 파일목록를 반환"""
         try:
             repo_obj = self.client.get_repo(repo)
             pr = repo_obj.get_pull(pr_number)
@@ -165,10 +165,10 @@ class GitHubClient:
             
             return files
         except GithubException as e:
-            raise Exception(f"PR 파일列表 조회 실패: {e}")
+            raise Exception(f"PR 파일목록 조회 실패: {e}")
     
     def get_commit_diff(self, repo: str, commit_sha: str) -> str:
-        """特定 커밋의 diff 조회"""
+        """특정 커밋의 diff 조회"""
         try:
             repo_obj = self.client.get_repo(repo)
             commit = repo_obj.get_commit(commit_sha)
@@ -176,8 +176,8 @@ class GitHubClient:
             diff_text = []
             for file in commit.files:
                 diff_text.append(f"### {file.filename}\n")
-                diff_text.append(f"변경类型: {file.status}\n")
-                diff_text.append(f"추가: +{file.additions}, 删除: -{file.deletions}\n\n")
+                diff_text.append(f"변경유형: {file.status}\n")
+                diff_text.append(f"추가: +{file.additions}, 삭제: -{file.deletions}\n\n")
                 
                 if file.patch:
                     diff_text.append("```diff\n")

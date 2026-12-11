@@ -19,7 +19,7 @@ export function FlowDiagram() {
 
   return (
     <div className="flow-diagram">
-      <h2>선(線) 기반 흐름도</h2>
+      <h2>선(선) 기반 흐름도</h2>
       
       <div className="line-styles">
         {flowLines.map((line) => (
@@ -83,11 +83,11 @@ export function FlowDiagram() {
         </div>
         <div className="info-card">
           <h4>🔢 작업 수</h4>
-          <p>현재 흐름에 있는 작업의数を 표시합니다.</p>
+          <p>현재 흐름에 있는 작업의수を 표시합니다.</p>
         </div>
         <div className="info-card">
           <h4>⏱️ 체류 시간</h4>
-          <p>각 단계에서 얼마나 걸렸는지平均 시간을 표시합니다.</p>
+          <p>각 단계에서 얼마나 걸렸는지평균 시간을 표시합니다.</p>
         </div>
       </div>
     </div>

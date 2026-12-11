@@ -184,7 +184,7 @@ Always respond in your target language.
             if "FAIL" in stripped and "PASS" not in stripped:
                 return "FAIL"
         
-        #明的한 패턴이 없으면 마지막 단어로 판단
+        #명확한 패턴이 없으면 마지막 단어로 판단
         last_word = response.strip().split()[-1].upper() if response.strip() else ""
         if "PASS" in last_word or "SUCCESS" in last_word:
             return "PASS"

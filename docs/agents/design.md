@@ -6,52 +6,52 @@
 
 ## 주요 업무
 
-### 1. 와이어프레임及목업
-- React + Vite + HTML 기반的设计文档生成
-- 사용자 flow定义及交互说明
+### 1. 와이어프레임 및 목업
+- React + Vite + HTML 기반디자인 문서 생성
+- 사용자 flow 정의 및 인터랙션 설명
 
 ### 2. 디자인 specification
 - 색상 (colors)
-- typography (字体,字号,行高)
-- spacing (余白,网格,정렬)
+- typography (글꼴,글자 크기,줄 간격)
+- spacing (여백,그리드,정렬)
 
 ## 입력 (Input)
 
-- **이슈**: 요구사항及문제 설명
+- **이슈**: 요구사항 및 문제 설명
 - **이전 단계 결과** (컨텍스트):
-  - `planning`: 기획 에이전트의分析及user story
+  - `planning`: 기획 에이전트의분석 및 user story
 
 ## 출력 (Output)
 
-- **디자인 문서**: 이슈에 코멘트로追加
-  - 와이어프레임 (HTML及CSS)
-  - interaction state说明
-  - accessibility考虑
+- **디자인 문서**: 이슈에 코멘트로추가
+  - 와이어프레임 (HTML 및 CSS)
+  - interaction state 설명
+  - accessibility 고려
 
 ## 다음 단계
 
-设计文档가完成되면:
-- **개발 에이전트**: 设计文档를 바탕으로 actual code实现
+디자인문서가완료되면:
+- **개발 에이전트**: 디자인문서를 바탕으로 actual code 구현
 
 ## 예시
 
 **입력:**
 ```
-이슈: "뷰에 표시되는 동적 개수及层级을 표현하는 방법"
+이슈: "뷰에 표시되는 동적 개수 및 레벨을 표현하는 방법"
 
 이전 단계 결과:
-- planning: 요구사항分析及user story定义
+- planning: 요구사항분석 및 user story 정의
 
 출력 (디자인 문서):
-## 🎨 디자인文档
+## 🎨 디자인문서
 
-### 컴포넌트结构及状态管理
+### 컴포넌트구조 및 상태관리
 
 1. **View**
-   - 动态成分列表及层级表示
-   - 各组件的显示/隐藏状态
+   - 동적 컴포넌트목록 및 레벨 표시
+   - 각 컴포넌트의 표시/숨김상태
 
-###_interaction说明
+###_interaction 설명
 
 1. **Components**
    - ...
@@ -60,5 +60,5 @@
 
 - **Colors**: #2563eb (Primary)
 - **Typography**: Font, Size, Weight
-- **Spacing**: Margin及Grid系统
+- **Spacing**: Margin 및 Grid 시스템
 ```
