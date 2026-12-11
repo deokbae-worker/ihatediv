@@ -45,7 +45,8 @@ class StructuredLogger:
             f.write(json.dumps(log_entry, ensure_ascii=False) + '\n')
         
         # 콘솔에도 출력 (개발용)
-        print(f"[{level.value}] {message}", **kwargs)
+        context = " ".join(f"{k}={v}" for k, v in kwargs.items())
+        print(f"[{level.value}] {message} {context}".rstrip())
     
     def debug(self, message: str, **kwargs):
         """DEBUG 레벨 로깅"""
