@@ -1,12 +1,27 @@
-import { useState } from 'react';
-import { KanbanBoard } from './components/KanbanBoard';
-import { FlowDiagram } from './components/FlowDiagram';
-import { PerformanceReview } from './components/PerformanceReview';
+import { useState, lazy, Suspense } from 'react';
 import { ThemeToggle } from './components/ThemeToggle';
 import { ErrorBoundary } from './components/error/ErrorBoundary';
 import './styles/global.css';
 
+const KanbanBoard = lazy(() =>
+  import('./components/KanbanBoard').then((m) => ({ default: m.KanbanBoard }))
+);
+const FlowDiagram = lazy(() =>
+  import('./components/FlowDiagram').then((m) => ({ default: m.FlowDiagram }))
+);
+const PerformanceReview = lazy(() =>
+  import('./components/PerformanceReview').then((m) => ({ default: m.PerformanceReview }))
+);
+
 type Tab = 'kanban' | 'flow' | 'performance';
+
+function LoadingFallback() {
+  return (
+    <div className="loading-fallback" role="status">
+      로딩 중...
+    </div>
+  );
+}
 
 function App() {
   const [activeTab, setActiveTab] = useState<Tab>('kanban');
@@ -41,21 +56,13 @@ function App() {
           </nav>
         </header>
         <main className="app-content">
-          {activeTab === 'kanban' && (
-            <ErrorBoundary>
-              <KanbanBoard />
-            </ErrorBoundary>
-          )}
-          {activeTab === 'flow' && (
-            <ErrorBoundary>
-              <FlowDiagram />
-            </ErrorBoundary>
-          )}
-          {activeTab === 'performance' && (
-            <ErrorBoundary>
-              <PerformanceReview />
-            </ErrorBoundary>
-          )}
+          <ErrorBoundary>
+            <Suspense fallback={<LoadingFallback />}>
+              {activeTab === 'kanban' && <KanbanBoard />}
+              {activeTab === 'flow' && <FlowDiagram />}
+              {activeTab === 'performance' && <PerformanceReview />}
+            </Suspense>
+          </ErrorBoundary>
         </main>
         <ThemeToggle />
       </div>
