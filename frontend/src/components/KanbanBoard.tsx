@@ -1,188 +1,187 @@
-import { useState, useEffect } from 'react'
-import './KanbanBoard.css'
+import { useState, useEffect } from 'react';
+import { useWebSocket } from '../hooks/useWebSocket';
 
 interface Issue {
-  id: number
-  title: string
-  stage: 'planning' | 'design' | 'development' | 'qa' | 'deploy'
-  labels: string[]
+  id: number;
+  title: string;
+  stage: string;
+  labels: string[];
 }
 
-const stages: Array<{ id: Issue['stage']; label: string }> = [
-  { id: 'planning', label: '기획' },
-  { id: 'design', label: '디자인' },
-  { id: 'development', label: '개발' },
-  { id: 'qa', label: 'QA' },
-  { id: 'deploy', label: '배포' },
-]
+interface KanbanBoardProps {
+  onIssueClick?: (issue: Issue) => void;
+}
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
+export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const [draggedIssue, setDraggedIssue] = useState<Issue | null>(null);
+  const [isConnected, connect, disconnect] = useWebSocket();
 
-export function KanbanBoard() {
-  const [issues, setIssues] = useState<Issue[]>([])
-  const [selectedStage, setSelectedStage] = useState<string>('all')
-
-  // 에이전트 서버에서 이슈 가져오기
-  const fetchIssues = async () => {
-    try {
-      const response = await fetch(`${API_BASE}/api/issues`)
-      if (response.ok) {
-        const data = await response.json()
-        setIssues(data.issues || [])
-      } else {
-        // API가 없으면 데모 데이터 사용
-        const demoIssues: Issue[] = [
-          { id: 1, title: '로그인 화면 개편', stage: 'planning', labels: ['stage/planning'] },
-          { id: 2, title: '대시보드 구현', stage: 'development', labels: ['stage/development'] },
-          { id: 3, title: 'API 엔드포인트 추가', stage: 'development', labels: ['stage/development'] },
-        ]
-        setIssues(demoIssues)
-      }
-    } catch (error) {
-      console.error('이슈를 가져오는 중 오류 발생:', error)
-      // API 연결 실패 시 데모 데이터 사용
-      const demoIssues: Issue[] = [
-        { id: 1, title: '로그인 화면 개편', stage: 'planning', labels: ['stage/planning'] },
-        { id: 2, title: '대시보드 구현', stage: 'development', labels: ['stage/development'] },
-        { id: 3, title: 'API 엔드포인트 추가', stage: 'development', labels: ['stage/development'] },
-      ]
-      setIssues(demoIssues)
-    }
-  }
-
-  // 컴포넌트 마운트 시 이슈 가져오기
+  // WebSocket으로 이슈 데이터 수신
   useEffect(() => {
-    fetchIssues()
-    
-    // WebSocket 연결 (실시간 업데이트)
-    let ws: WebSocket | null = null
-    
-    try {
-      const wsUrl = API_BASE.replace('http://', 'ws://').replace('https://', 'wss://') + '/ws'
-      ws = new WebSocket(wsUrl)
-      
-      ws.onmessage = (event) => {
-        try {
-          const update = JSON.parse(event.data)
-          // 이슈 상태 업데이트
-          setIssues((prev) => 
-            prev.map((issue) => 
-              issue.id === update.issue_id 
-                ? { ...issue, stage: update.stage }
-                : issue
-            )
-          )
-        } catch (e) {
-          console.error('WebSocket 메시지 파싱 오류:', e)
-        }
+    if (!isConnected) return;
+
+    // 초기 데이터 요청
+    connect({ type: 'subscribe', resource: 'issues' });
+
+    // 메시지 핸들러
+    const handleMessage = (data: any) => {
+      if (data.type === 'issues' && Array.isArray(data.data)) {
+        setIssues(data.data);
       }
-      
-      ws.onerror = (error) => {
-        console.error('WebSocket 오류:', error)
-      }
-    } catch (e) {
-      console.error('WebSocket 연결 실패:', e)
-    }
-    
+    };
+
+    // WebSocket 메시지 리스너 (globally handled)
+    window.addEventListener('ws-message', (event) => {
+      handleMessage((event as CustomMessage).detail);
+    });
+
     return () => {
-      if (ws) {
-        ws.close()
-      }
-    }
-  }, [])
+      disconnect();
+    };
+  }, [isConnected, connect, disconnect]);
 
-  // 드래그 앤 드롭 처리
-  const handleDragStart = (e: React.DragEvent, issueId: number) => {
-    e.dataTransfer.setData('issueId', issueId.toString())
-  }
+  // 단계별 이슈 그룹화
+  const issuesByStage = {
+    planning: [],
+    design: [],
+    development: [],
+    qa: [],
+    deploy: []
+  } as Record<string, Issue[]>;
 
-  const handleDrop = async (e: React.DragEvent, newStage: Issue['stage']) => {
-    e.preventDefault()
-    const issueId = parseInt(e.dataTransfer.getData('issueId'))
-    
-    // 에이전트 서버에 단계 변경 요청
-    try {
-      await fetch(`${API_BASE}/api/update-stage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ issue_id: issueId, stage: newStage })
-      })
-      
-      // 로컬 상태 업데이트
-      setIssues((prev) =>
-        prev.map((issue) =>
-          issue.id === issueId
-            ? { ...issue, stage: newStage }
-            : issue
-        )
-      )
-    } catch (error) {
-      console.error('단계 변경 요청 실패:', error)
+  issues.forEach(issue => {
+    const stage = issue.stage?.toLowerCase() || 'planning';
+    if (issuesByStage[stage]) {
+      issuesByStage[stage].push(issue);
     }
-  }
+  });
+
+  const columns = [
+    { id: 'planning', name: '기획', emoji: '📋' },
+    { id: 'design', name: '디자인', emoji: '🎨' },
+    { id: 'development', name: '개발', emoji: '💻' },
+    { id: 'qa', name: 'QA', emoji: '⚙️' },
+    { id: 'deploy', name: '배포', emoji: '🚀' }
+  ];
+
+  const handleDragStart = (issue: Issue) => {
+    setDraggedIssue(issue);
+  };
 
   const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault()
-  }
+    e.preventDefault();
+  };
 
-  // 필터링된 이슈
-  const filteredIssues = selectedStage === 'all' 
-    ? issues 
-    : issues.filter((issue) => issue.stage === selectedStage)
+  const handleDrop = async (newStage: string) => {
+    if (!draggedIssue) return;
+
+    const issueId = draggedIssue.id;
+
+    // 낙관적 업데이트 ( immediately UI update )
+    setIssues(prev =>
+      prev.map(issue =>
+        issue.id === issueId ? { ...issue, stage: newStage } : issue
+      )
+    );
+
+    // 백엔드에 단계 변경 요청
+    try {
+        await fetch(`/api/issues/${issueId}/stage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ stage: newStage })
+        });
+
+        // WebSocket으로 업데이트 알림
+        {
+            type: 'issue_moved',
+            issue: { ...draggedIssue, stage: newStage }
+        });
+
+        // 3초 후 "이제 deployment 단계" 메시지
+            {
+                type: 'notification',
+                message: `이제 ${newStage} 단계입니다`,
+                level: 'info'
+            });
+        }
+
+        setDraggedIssue(null);
+    };
 
   return (
-    <div className="kanban-board">
-      <div className="board-header">
-        <h1>ihatediv 작업 현황판</h1>
-        <div className="filter-bar">
-          <button 
-            className={`filter-btn ${selectedStage === 'all' ? 'active' : ''}`}
-            onClick={() => setSelectedStage('all')}
-          >
-            전체
-          </button>
-          {stages.map((stage) => (
-            <button 
-              key={stage.id} 
-              className={`filter-btn ${selectedStage === stage.id ? 'active' : ''}`}
-              onClick={() => setSelectedStage(stage.id)}
-            >
-              {stage.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="board-columns">
-        {stages.map((stage) => (
-          <div 
-            key={stage.id} 
-            className="column"
-            onDragOver={handleDragOver}
-            onDrop={(e) => handleDrop(e, stage.id)}
-          >
-            <div className="column-header">
-              <h3>{stage.label}</h3>
-              <span className="count">{filteredIssues.filter((i) => i.stage === stage.id).length}</span>
-            </div>
-            <div className="column-content">
-              {filteredIssues
-                .filter((issue) => issue.stage === stage.id)
-                .map((issue) => (
-                  <div 
-                    key={issue.id} 
-                    className="issue-card"
-                    draggable
-                    onDragStart={(e) => handleDragStart(e, issue.id)}
-                  >
-                    <h4>#{issue.id}</h4>
-                    <p>{issue.title}</p>
-                  </div>
-                ))}
-            </div>
+    <div className="kanban-board" role="application" aria-label="칸반 보드">
+      {columns.map(column => (
+        <div
+          key={column.id}
+          className="kanban-column"
+          data-stage={column.id}
+          onDragOver={handleDragOver}
+          onDrop={() => handleDrop(column.id)}
+        >
+          <div className="kanban-column-header">
+            <span className="kanban-column-title">
+              {column.emoji} {column.name}
+            </span>
+            <span className="kanban-count">
+              {issuesByStage[column.id].length}
+            </span>
           </div>
-        ))}
-      </div>
+
+          <div className="kanban-cards" data-stage={column.id}>
+            {issuesByStage[column.id].length === 0 ? (
+              <div className="kanban-empty">
+                <p>이슈가 없습니다</p>
+              </div>
+            ) : (
+              issuesByStage[column.id].map(issue => (
+                <div
+                  key={issue.id}
+                  className="kanban-card"
+                  draggable
+                  onDragStart={() => handleDragStart(issue)}
+                  onClick={() => onIssueClick?.(issue)}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`이슈 ${issue.id}: ${issue.title}`}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      onIssueClick?.(issue);
+                    }
+                  }}
+                >
+                  <div className="kanban-card-header">
+                    <span className="kanban-id">#{issue.id}</span>
+                    {issue.labels && issue.labels.length > 0 && (
+                      <div className="kanban-labels">
+                        {issue.labels.slice(0, 2).map((label: string) => (
+                          <span key={label} className="kanban-label">
+                            {label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <h4 className="kanban-title">{issue.title}</h4>
+                </div>
+              ))
+            )}
+
+            {issuesByStage[column.id].length > 0 && (
+                <div className="notification success">
+                    "이제 {column.name} 단계입니다"
+                </div>
+            )}
+          </div>
+        </div>
+      ))}
+
+      {draggedIssue && (
+        <div className="kanban-drag-overlay">
+          🔄 "{draggedIssue.title}" 이동 중
+        </div>
+      )}
     </div>
-  )
+  );
 }

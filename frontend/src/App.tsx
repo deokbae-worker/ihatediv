@@ -1,13 +1,14 @@
-import { useState } from 'react'
-import { KanbanBoard } from './components/KanbanBoard'
-import { FlowDiagram } from './components/FlowDiagram'
-import { PerformanceReview } from './components/PerformanceReview'
-import './styles/global.css'
+import { useState } from 'react';
+import { KanbanBoard } from './components/KanbanBoard';
+import { FlowDiagram } from './components/FlowDiagram';
+import { PerformanceReview } from './components/PerformanceReview';
+import { ThemeToggle } from './components/ThemeToggle';
+import './styles/global.css';
 
-type Tab = 'kanban' | 'flow' | 'performance'
+type Tab = 'kanban' | 'flow' | 'performance';
 
 function App() {
-  const [activeTab, setActiveTab] = useState<Tab>('kanban')
+  const [activeTab, setActiveTab] = useState<Tab>('kanban');
 
   return (
     <div className="app">
@@ -39,8 +40,9 @@ function App() {
         {activeTab === 'flow' && <FlowDiagram />}
         {activeTab === 'performance' && <PerformanceReview />}
       </main>
+      <ThemeToggle />
     </div>
-  )
+  );
 }
 
-export default App
+export default App;
