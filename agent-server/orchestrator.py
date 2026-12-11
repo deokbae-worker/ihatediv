@@ -15,8 +15,7 @@ class Stage(str, Enum):
     """작업 단계"""
     PLANNING = "planning"
     DESIGN = "design"
-    FRONTEND = "frontend"
-    BACKEND = "backend"
+    DEVELOPMENT = "development"
     QA = "qa"
     DEPLOY = "deploy"
 
@@ -84,16 +83,14 @@ class Orchestrator:
         """단계에 해당하는 에이전트 반환"""
         from agents.planning import PlanningAgent
         from agents.design import DesignAgent
-        from agents.frontend import FrontendAgent
-        from agents.backend import BackendAgent
+        from agents.development import DevelopmentAgent
         from agents.qa import QAAgent
         from agents.deploy import DeployAgent
         
         agent_map = {
             Stage.PLANNING: PlanningAgent(self.llm, self.github),
             Stage.DESIGN: DesignAgent(self.llm, self.github),
-            Stage.FRONTEND: FrontendAgent(self.llm, self.github),
-            Stage.BACKEND: BackendAgent(self.llm, self.github),
+            Stage.DEVELOPMENT: DevelopmentAgent(self.llm, self.github),
             Stage.QA: QAAgent(self.llm, self.github),
             Stage.DEPLOY: DeployAgent(self.llm, self.github),
         }
@@ -118,8 +115,7 @@ class Orchestrator:
         agent_map = {
             Stage.PLANNING: "planning-agent",
             Stage.DESIGN: "design-agent",
-            Stage.FRONTEND: "frontend-agent",
-            Stage.BACKEND: "backend-agent",
+            Stage.DEVELOPMENT: "development-agent",
             Stage.QA: "qa-agent",
             Stage.DEPLOY: "deploy-agent",
         }

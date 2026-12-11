@@ -4,15 +4,14 @@ import './KanbanBoard.css'
 interface Issue {
   id: number
   title: string
-  stage: 'planning' | 'design' | 'frontend' | 'backend' | 'qa' | 'deploy'
+  stage: 'planning' | 'design' | 'development' | 'qa' | 'deploy'
   labels: string[]
 }
 
 const stages: Array<{ id: Issue['stage']; label: string }> = [
   { id: 'planning', label: '기획' },
   { id: 'design', label: '디자인' },
-  { id: 'frontend', label: '프론트엔드' },
-  { id: 'backend', label: '백엔드' },
+  { id: 'development', label: '개발' },
   { id: 'qa', label: 'QA' },
   { id: 'deploy', label: '배포' },
 ]
@@ -28,12 +27,12 @@ export function KanbanBoard() {
       // const response = await fetch('/api/issues')
       // const data = await response.json()
       
-      // 데모용 더미 데이터
-      const demoIssues: Issue[] = [
-        { id: 1, title: '로그인 화면 개편', stage: 'planning', labels: ['stage/planning'] },
-        { id: 2, title: '대시보드 구현', stage: 'frontend', labels: ['stage/frontend'] },
-        { id: 3, title: 'API 엔드포인트 추가', stage: 'backend', labels: ['stage/backend'] },
-      ]
+  // 데모용 더미 데이터
+  const demoIssues: Issue[] = [
+    { id: 1, title: '로그인 화면 개편', stage: 'planning', labels: ['stage/planning'] },
+    { id: 2, title: '대시보드 구현', stage: 'development', labels: ['stage/development'] },
+    { id: 3, title: 'API 엔드포인트 추가', stage: 'development', labels: ['stage/development'] },
+  ]
       
       setIssues(demoIssues)
     } catch (error) {

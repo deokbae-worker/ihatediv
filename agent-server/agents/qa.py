@@ -38,14 +38,15 @@ Always respond in your target language.
         
         response = await self.llm.chat(prompt, model=self.model)
         
-        # 리뷰结果를 이슈에 코멘트로追加
+        # 리뷰 결과를 이슈에 코멘트로 추가
         await self.github.add_comment(
             repo,
             issue_number,
             f"## ✅ QA 리뷰\n\n{response}"
         )
         
-        # 다음 단계로 라벨変更 (qa → deploy)
+        # 다음 단계로 라벨 변경 (qa → deploy 또는 qa → development)
+        # QA 통과 시: deploy, 실패 시: development로 피드백
         await self.github.add_labels(repo, issue_number, ['stage/deploy'])
         await self.github.remove_label(repo, issue_number, 'stage/qa')
         

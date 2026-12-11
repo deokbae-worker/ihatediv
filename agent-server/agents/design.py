@@ -50,8 +50,8 @@ Always respond in your target language.
             f"## 🎨 디자인文档\n\n{response}"
         )
         
-        # 다음 단계로 라벨変更 (design → frontend)
-        await self.github.add_labels(repo, issue_number, ['stage/frontend'])
+        # 다음 단계로 라벨 변경 (design → development)
+        await self.github.add_labels(repo, issue_number, ['stage/development'])
         await self.github.remove_label(repo, issue_number, 'stage/design')
         
         return {
