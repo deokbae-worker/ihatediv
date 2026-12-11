@@ -18,6 +18,7 @@ app = FastAPI(title="ihatediv Agent Server", version="1.0.0")
 
 # 환경 변수
 GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
+GITHUB_REPO = os.getenv("GITHUB_REPO", "deokbae-worker/ihatediv")
 LM_STUDIO_URL = os.getenv("LM_STUDIO_URL", "http://localhost:1234/v1")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/v1")
 
@@ -90,6 +91,86 @@ async def github_webhook(request: Request):
         "stage": stage,
         "issue": issue_number
     })
+
+
+@app.get("/api/issues")
+async def get_issues():
+    """이슈 목록 조회 (대시보드용)"""
+    try:
+        issues = orchestrator.github.get_issues(GITHUB_REPO, state="open")
+        
+        # 각 이슈를 단계별 카드로 변환
+        result = []
+        for issue in issues:
+            # stage/* 라벨에서 단계 추출
+            stage = "planning"  # 기본값
+            for label in issue.get("labels", []):
+                if label.startswith("stage/"):
+                    stage = label.replace("stage/", "")
+                    break
+            
+            result.append({
+                "id": issue["number"],
+                "title": issue["title"],
+                "stage": stage,
+                "labels": issue.get("labels", [])
+            })
+        
+        return JSONResponse({"issues": result})
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"이슈 조회 실패: {str(e)}")
+
+
+@app.post("/api/update-stage")
+async def update_stage(request: Request):
+    """이슈 단계 변경 (드래그 앤 드롭)"""
+    body = await request.json()
+    
+    issue_id = body.get("issue_id")
+    new_stage = body.get("stage")  # planning, design, development, qa, deploy
+    
+    if not issue_id or not new_stage:
+        raise HTTPException(status_code=400, detail="issue_id와 stage는 필수입니다")
+    
+    # 유효한 단계인지 확인
+    valid_stage = new_stage in ["planning", "design", "development", "qa", "deploy"]
+    if not valid_stage:
+        raise HTTPException(status_code=400, detail="유효하지 않은 단계입니다")
+    
+    try:
+        # GitHub에서 이슈 조회 (확인용)
+        issue = orchestrator.github.get_issue(GITHUB_REPO, issue_id)
+        
+        # 라벨에서 기존 stage/* 제거, 새 stage/* 추가
+        current_labels = issue.get("labels", [])
+        # 'stage'로 시작하는 모든 라벨 제거
+        new_labels = [l for l in current_labels if not l.startswith("stage/")]
+        # 새 단계 라벨 추가
+        new_labels.append(f"stage/{new_stage}")
+        
+        # 라벨 업데이트 (제거 + 추가)
+        for label in current_labels:
+            if label.startswith("stage/"):
+                orchestrator.github.remove_label(GITHUB_REPO, issue_id, label)
+        
+        orchestrator.github.add_labels(GITHUB_REPO, issue_id, new_labels)
+        
+        # WebSocket으로 업데이트 알림
+        await manager.broadcast({
+            "type": "issue_updated",
+            "issue_id": issue_id,
+            "new_stage": new_stage
+        })
+        
+        return JSONResponse({
+            "status": "success",
+            "issue_id": issue_id,
+            "new_stage": new_stage,
+            "message": f"이슈 #{issue_id}의 단계가 {new_stage}(으)로 변경되었습니다"
+        })
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"단계 변경 실패: {str(e)}")
 
 
 @app.get("/health")

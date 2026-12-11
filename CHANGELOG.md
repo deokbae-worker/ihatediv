@@ -5,14 +5,18 @@
 
 ## [Unreleased]
 
+---
+
+## [0.2.0] - 2026-12-11
+
 ### Added
-- (추가 예정)
+- 대시보드 REST API: `GET /api/issues` (이슈 목록 + 단계 라벨 매핑), `POST /api/update-stage` (단계 변경)
+- WebSocket 실시간 업데이트 브로드캐스트 (`issue_updated` 이벤트)
+- 탭 내비게이션 통합 (작업보드 · 흐름도 · 성과 지표 3개 뷰)
+- `GITHUB_REPO` 환경 변수 (대시보드에서 조회할 저장소, 기본값 `deokbae-worker/ihatediv`)
 
 ### Changed
-- (변경 예정)
-
-### Fixed
-- (수정 예정)
+- 앱 레이아웃 스타일 추가 (헤더, 탭 내비게이션, 콘텐츠 영역)
 
 ---
 
