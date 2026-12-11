@@ -15,8 +15,7 @@ class Stage(str, Enum):
     """작업 단계"""
     PLANNING = "planning"
     DESIGN = "design"
-    FRONTEND = "frontend"
-    BACKEND = "backend"
+    DEVELOPMENT = "development"
     QA = "qa"
     DEPLOY = "deploy"
 
@@ -38,6 +37,8 @@ class Orchestrator:
         self.running = False
         self.llm = LLMClient()
         self.github = GitHubClient()
+        # 이슈별 에이전트 결과 저장 (이전 단계의 출력물을 다음 에이전트에 전달)
+        self.issue_results: Dict[int, Dict[str, Any]] = {}
     
     async def start(self):
         """오케스트레이터 시작"""
@@ -69,14 +70,23 @@ class Orchestrator:
             print(f"{task.stage}에 대한 에이전트를 찾을 수 없습니다.")
             return
         
-        # 에이전트 실행
+        # 이전 단계의 결과 조회 (에이전트 간 데이터 흐름)
+        previous_results = self.issue_results.get(task.issue_number, {})
+        
+        # 에이전트 실행 (이전 결과를 컨텍스트로 전달)
         result = await agent.execute({
             'stage': task.stage.value,
             'issue_number': task.issue_number,
-            'repo': f"{task.repo_owner}/{task.repo_name}"
+            'repo': f"{task.repo_owner}/{task.repo_name}",
+            'previous_results': previous_results
         })
         
-        # 결과를 다음 단계로 전달
+        # 결과 저장 (다음 단계를 위해)
+        if task.issue_number not in self.issue_results:
+            self.issue_results[task.issue_number] = {}
+        self.issue_results[task.issue_number][task.stage.value] = result
+        
+        # 다음 단계로 전달
         if result.get('success'):
             print(f"작업 완료: {task.stage}")
     
@@ -84,16 +94,14 @@ class Orchestrator:
         """단계에 해당하는 에이전트 반환"""
         from agents.planning import PlanningAgent
         from agents.design import DesignAgent
-        from agents.frontend import FrontendAgent
-        from agents.backend import BackendAgent
+        from agents.development import DevelopmentAgent
         from agents.qa import QAAgent
         from agents.deploy import DeployAgent
         
         agent_map = {
             Stage.PLANNING: PlanningAgent(self.llm, self.github),
             Stage.DESIGN: DesignAgent(self.llm, self.github),
-            Stage.FRONTEND: FrontendAgent(self.llm, self.github),
-            Stage.BACKEND: BackendAgent(self.llm, self.github),
+            Stage.DEVELOPMENT: DevelopmentAgent(self.llm, self.github),
             Stage.QA: QAAgent(self.llm, self.github),
             Stage.DEPLOY: DeployAgent(self.llm, self.github),
         }
@@ -118,13 +126,12 @@ class Orchestrator:
         agent_map = {
             Stage.PLANNING: "planning-agent",
             Stage.DESIGN: "design-agent",
-            Stage.FRONTEND: "frontend-agent",
-            Stage.BACKEND: "backend-agent",
+            Stage.DEVELOPMENT: "development-agent",
             Stage.QA: "qa-agent",
             Stage.DEPLOY: "deploy-agent",
         }
         return agent_map.get(stage, "unknown-agent")
 
 
-# глобальный 인스턴스
+# 전역 인스턴스
 orchestrator = Orchestrator()

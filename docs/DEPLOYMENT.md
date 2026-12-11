@@ -1,0 +1,73 @@
+# DEPLOYMENT.md
+
+> 배포 구성, 실행 스크립트, 환경 변수 관리 및 롤백 절차입니다.
+
+## 1. 배포 환경 구성
+
+| 환경 | 실행 위치 | 용도 | 비고 |
+| :--- | :--- | :--- | :--- |
+| **Local** | 개발 머신 | 기능 개발 및 QA 검증 | `npm run dev`, `uvicorn --reload` |
+| **Production** | Mac Mini | 실서비스 운영 환경 | launchd 서비스로 상시 실행 |
+
+## 2. 배포 스크립트 (`deploy.sh`)
+
+Mac Mini에서 실행하기 위한 자동화된 배포 스크립트입니다.
+
+### 실행 단계
+1. **환경 확인:** Python3, Node.js 설치 여부 점검
+2. **프론트엔드 빌드:** `npm install` → `npm run build` (dist/)
+3. **의존성 설치:** `python3 -m venv venv` → `pip install -r requirements.txt`
+4. **환경 변수 확인:** `.env` 파일 존재 여부 점검
+5. **실행 스크립트 생성:** `start_server.sh` (uvicorn 실행)
+6. **서비스 파일 생성:**
+   - Linux: `ihatediv-agent.service` (systemd)
+   - macOS: `com.ihatediv.agent-server.plist` (launchd)
+
+### 실행 방법
+```bash
+./deploy.sh
+```
+
+## 3. 서버 실행 및 관리
+
+### 수동 실행
+```bash
+./start_agent_server.sh
+```
+
+### 로그 확인
+```bash
+tail -f logs/agent-server.log
+```
+
+### 서버 중단
+```bash
+pkill -f 'uvicorn main:app'
+```
+
+### launchd 서비스 등록 (macOS)
+```bash
+cp com.ihatediv.agent-server.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.ihatediv.agent-server.plist
+```
+
+## 4. 환경 변수 관리 기준
+
+### 서버 전용 변수 (절대 노출 금지)
+- `GITHUB_TOKEN`: GitHub API 접근 토큰
+- `GITHUB_WEBHOOK_SECRET`: 웹훅 검증 시크릿
+- `LLM_API_KEY`: LLM 서버 API 키 (로컬이므로 더미 값 사용 가능)
+
+### 설정 파일 위치
+- `agent-server/.env`: 환경 변수 (git 추적 제외)
+- `.env.example`: 템플릿 파일
+
+## 5. 배포 전 최종 체크리스트
+- [ ] 신규 추가된 환경 변수가 `.env`에 등록되었는가?
+- [ ] `CHANGELOG.md`에 주요 변경 사항이 기록되었는가?
+
+## 6. 긴급 롤백(Rollback) 절차
+1. 배포 직후 치명적 오류(서버 시작 실패, 핵심 기능 불가) 감지 시 즉시 롤백을 결정합니다.
+2. **Git 기반 롤백:** 문제가 된 커밋을 `git revert <commit-hash>`로 되돌린 뒤 `main`에 병합하여 재배포합니다.
+3. **서비스 재시작:** `./start_agent_server.sh`로 서버를 재시작합니다.
+4. 롤백 완료 후 장애 원인을 기록합니다.

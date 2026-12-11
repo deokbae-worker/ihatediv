@@ -35,9 +35,23 @@ class BaseAgent(ABC):
         
         return result
     
-    def _build_prompt(self, system: str, user: str) -> list:
-        """프롬프트 구성"""
+    def _build_prompt(self, system: str, user: str, previous_results: Dict[str, Any] = None) -> list:
+        """프롬프트 구성 (이전 단계 결과 포함)"""
+        context = ""
+        if previous_results:
+            # 이전 단계의 결과를 컨텍스트로 추가
+            context += "\n\n[이전 단계 결과]\n"
+            for stage, result in previous_results.items():
+                if stage != "design":  # design 단계는 riêngly 처리
+                    context += f"\n[{stage} 단계 결과]\n"
+                    if isinstance(result, dict):
+                        # review 또는 code 필드가 있으면 사용
+                        content = result.get('review', '') or result.get('code', '') or str(result)
+                        context += f"{content[:500]}\n"
+                    else:
+                        context += f"{str(result)[:500]}\n"
+        
         return [
             {"role": "system", "content": system},
-            {"role": "user", "content": user}
+            {"role": "user", "content": user + context}
         ]
