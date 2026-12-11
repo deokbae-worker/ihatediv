@@ -21,8 +21,20 @@ GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
 LM_STUDIO_URL = os.getenv("LM_STUDIO_URL", "http://localhost:1234/v1")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/v1")
 
-# 오케스트레이터 초기화
+# 오케스트레이터 초기화 및 시작
 orchestrator = Orchestrator()
+
+
+@app.on_event("startup")
+async def startup_event():
+    """서버 시작 시 오케스트레이터 초기화"""
+    await orchestrator.start()
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """서버 종료 시 오케스트레이터 중지"""
+    await orchestrator.stop()
 
 
 @app.get("/")
