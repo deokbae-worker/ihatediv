@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 
 interface FlowNode {
   id: string;
@@ -38,7 +38,7 @@ export function FlowDiagram() {
     <div className="flow-diagram" role="img" aria-label="워크플로우 다이어그램">
       <svg width="100%" height="400" viewBox="0 0 1000 400">
         {/* 노드 렌더링 */}
-        {nodes.map((node, index) => (
+        {nodes.map((node) => (
           <g key={node.id}>
             {node.type === 'decision' ? (
               // 다이아몬드 형태 (decision)
@@ -100,7 +100,7 @@ export function FlowDiagram() {
           </marker>
         </defs>
 
-        {edges.map((edge, index) => {
+        {edges.map((edge) => {
           const fromNode = nodes.find(n => n.id === edge.from);
           const toNode = nodes.find(n => n.id === edge.to);
 
