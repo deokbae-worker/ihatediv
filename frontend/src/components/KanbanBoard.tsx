@@ -16,27 +16,37 @@ const stages: Array<{ id: Issue['stage']; label: string }> = [
   { id: 'deploy', label: '배포' },
 ]
 
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
+
 export function KanbanBoard() {
   const [issues, setIssues] = useState<Issue[]>([])
   const [selectedStage, setSelectedStage] = useState<string>('all')
 
-  // GitHub API에서 이슈 가져오기 (실제로는 에이전트 서버를 통해)
+  // 에이전트 서버에서 이슈 가져오기
   const fetchIssues = async () => {
     try {
-      // TODO: 실제 GitHub API 또는 에이전트 서버에서 이슈 가져오기
-      // const response = await fetch('/api/issues')
-      // const data = await response.json()
-      
-  // 데모용 더미 데이터
-  const demoIssues: Issue[] = [
-    { id: 1, title: '로그인 화면 개편', stage: 'planning', labels: ['stage/planning'] },
-    { id: 2, title: '대시보드 구현', stage: 'development', labels: ['stage/development'] },
-    { id: 3, title: 'API 엔드포인트 추가', stage: 'development', labels: ['stage/development'] },
-  ]
-      
-      setIssues(demoIssues)
+      const response = await fetch(`${API_BASE}/api/issues`)
+      if (response.ok) {
+        const data = await response.json()
+        setIssues(data.issues || [])
+      } else {
+        // API가 없으면 데모 데이터 사용
+        const demoIssues: Issue[] = [
+          { id: 1, title: '로그인 화면 개편', stage: 'planning', labels: ['stage/planning'] },
+          { id: 2, title: '대시보드 구현', stage: 'development', labels: ['stage/development'] },
+          { id: 3, title: 'API 엔드포인트 추가', stage: 'development', labels: ['stage/development'] },
+        ]
+        setIssues(demoIssues)
+      }
     } catch (error) {
       console.error('이슈를 가져오는 중 오류 발생:', error)
+      // API 연결 실패 시 데모 데이터 사용
+      const demoIssues: Issue[] = [
+        { id: 1, title: '로그인 화면 개편', stage: 'planning', labels: ['stage/planning'] },
+        { id: 2, title: '대시보드 구현', stage: 'development', labels: ['stage/development'] },
+        { id: 3, title: 'API 엔드포인트 추가', stage: 'development', labels: ['stage/development'] },
+      ]
+      setIssues(demoIssues)
     }
   }
 
@@ -45,23 +55,39 @@ export function KanbanBoard() {
     fetchIssues()
     
     // WebSocket 연결 (실시간 업데이트)
-    // TODO: 실제 WebSocket 서버에 연결
-    const ws = new WebSocket('ws://localhost:8000/ws')
+    let ws: WebSocket | null = null
     
-    ws.onmessage = (event) => {
-      const update = JSON.parse(event.data)
-      // 이슈 상태 업데이트
-      setIssues((prev) => 
-        prev.map((issue) => 
-          issue.id === update.issue_id 
-            ? { ...issue, stage: update.stage }
-            : issue
-        )
-      )
+    try {
+      const wsUrl = API_BASE.replace('http://', 'ws://').replace('https://', 'wss://') + '/ws'
+      ws = new WebSocket(wsUrl)
+      
+      ws.onmessage = (event) => {
+        try {
+          const update = JSON.parse(event.data)
+          // 이슈 상태 업데이트
+          setIssues((prev) => 
+            prev.map((issue) => 
+              issue.id === update.issue_id 
+                ? { ...issue, stage: update.stage }
+                : issue
+            )
+          )
+        } catch (e) {
+          console.error('WebSocket 메시지 파싱 오류:', e)
+        }
+      }
+      
+      ws.onerror = (error) => {
+        console.error('WebSocket 오류:', error)
+      }
+    } catch (e) {
+      console.error('WebSocket 연결 실패:', e)
     }
     
     return () => {
-      ws.close()
+      if (ws) {
+        ws.close()
+      }
     }
   }, [])
 
@@ -70,25 +96,29 @@ export function KanbanBoard() {
     e.dataTransfer.setData('issueId', issueId.toString())
   }
 
-  const handleDrop = (e: React.DragEvent, newStage: Issue['stage']) => {
+  const handleDrop = async (e: React.DragEvent, newStage: Issue['stage']) => {
     e.preventDefault()
     const issueId = parseInt(e.dataTransfer.getData('issueId'))
     
-    // 이슈 단계 변경 (실제로는 GitHub API를 통해 라벨 변경)
-    setIssues((prev) =>
-      prev.map((issue) =>
-        issue.id === issueId
-          ? { ...issue, stage: newStage }
-          : issue
+    // 에이전트 서버에 단계 변경 요청
+    try {
+      await fetch(`${API_BASE}/api/update-stage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issue_id: issueId, stage: newStage })
+      })
+      
+      // 로컬 상태 업데이트
+      setIssues((prev) =>
+        prev.map((issue) =>
+          issue.id === issueId
+            ? { ...issue, stage: newStage }
+            : issue
+        )
       )
-    )
-    
-    // TODO: 에이전트 서버에 단계 변경 요청
-    // fetch('/api/update-stage', {
-    //   method: 'POST',
-    //   headers: { 'Content-Type': 'application/json' },
-    //   body: JSON.stringify({ issue_id: issueId, stage: newStage })
-    // })
+    } catch (error) {
+      console.error('단계 변경 요청 실패:', error)
+    }
   }
 
   const handleDragOver = (e: React.DragEvent) => {
