@@ -119,3 +119,71 @@ class GitHubClient:
             }
         except GithubException as e:
             raise Exception(f"PR 생성 실패: {e}")
+    
+    def get_pr_diff(self, repo: str, pr_number: int) -> str:
+        """PR의 diff 조회 (코드 리뷰용)"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            pr = repo_obj.get_pull(pr_number)
+            
+            # PR의 변경된 파일列表를 가져오기
+            files = pr.get_files()
+            
+            diff_text = []
+            for file in files:
+                diff_text.append(f"### {file.filename}\n")
+                diff_text.append(f"변경类型: {file.status}\n")
+                diff_text.append(f"추가: +{file.additions}, 删除: -{file.deletions}\n")
+                diff_text.append(f"변경된 lines: {file.changes}개\n\n")
+                
+                if file.patch:
+                    # patch内容 (diff)
+                    diff_text.append("```diff\n")
+                    diff_text.append(file.patch)
+                    diff_text.append("\n```\n")
+            
+            return "\n".join(diff_text)
+        except GithubException as e:
+            raise Exception(f"PR diff 조회 실패: {e}")
+    
+    def get_pr_files(self, repo: str, pr_number: int) -> List[Dict[str, Any]]:
+        """PR의 변경된 파일列表를 반환"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            pr = repo_obj.get_pull(pr_number)
+            
+            files = []
+            for file in pr.get_files():
+                files.append({
+                    "filename": file.filename,
+                    "status": file.status,  # added, removed, modified, renamed
+                    "additions": file.additions,
+                    "deletions": file.deletions,
+                    "changes": file.changes,
+                    "patch": file.patch if hasattr(file, 'patch') and file.patch else None
+                })
+            
+            return files
+        except GithubException as e:
+            raise Exception(f"PR 파일列表 조회 실패: {e}")
+    
+    def get_commit_diff(self, repo: str, commit_sha: str) -> str:
+        """特定 커밋의 diff 조회"""
+        try:
+            repo_obj = self.client.get_repo(repo)
+            commit = repo_obj.get_commit(commit_sha)
+            
+            diff_text = []
+            for file in commit.files:
+                diff_text.append(f"### {file.filename}\n")
+                diff_text.append(f"변경类型: {file.status}\n")
+                diff_text.append(f"추가: +{file.additions}, 删除: -{file.deletions}\n\n")
+                
+                if file.patch:
+                    diff_text.append("```diff\n")
+                    diff_text.append(file.patch)
+                    diff_text.append("\n```\n\n")
+            
+            return "\n".join(diff_text)
+        except GithubException as e:
+            raise Exception(f"커밋 diff 조회 실패: {e}")
