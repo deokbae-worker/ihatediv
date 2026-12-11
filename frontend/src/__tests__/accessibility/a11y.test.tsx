@@ -1,15 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
-import { axe, toHaveNoViolations } from 'vitest-axe';
+import { axe } from 'vitest-axe';
 import App from '../../App';
-
-expect.extend(toHaveNoViolations);
 
 describe('접근성 테스트', () => {
   it('App 컴포넌트에 접근성 위반이 없어야 한다', async () => {
     const { container } = render(<App />);
     const results = await axe(container);
-    expect(results).toHaveNoViolations();
+    expect(results.violations).toHaveLength(0);
   });
 
   it('모든 버튼에 aria-label 또는 텍스트가 있어야 한다', () => {

@@ -2,6 +2,7 @@
 FastAPI 엔드포인트 테스트
 """
 import pytest
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from main import app
 
@@ -10,6 +11,16 @@ from main import app
 def client():
     """테스트 클라이언트 픽스처"""
     return TestClient(app)
+
+
+MOCK_HEALTHY_STATUS = {
+    "status": "healthy",
+    "timestamp": 0,
+    "components": {
+        "llm": {"status": "healthy"},
+        "github": {"status": "healthy"},
+    },
+}
 
 
 def test_root_endpoint(client):
@@ -22,11 +33,27 @@ def test_root_endpoint(client):
 
 
 def test_health_endpoint(client):
-    """헬스 체크 엔드포인트 테스트"""
-    response = client.get("/health")
+    """헬스 체크 엔드포인트 테스트 (외부 의존성은 목킹)"""
+    with patch("main.get_health_status", return_value=MOCK_HEALTHY_STATUS):
+        response = client.get("/health")
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "healthy"
+
+
+def test_health_endpoint_degraded(client):
+    """일부 컴포넌트 실패 시 503 반환"""
+    degraded = {
+        "status": "degraded",
+        "timestamp": 0,
+        "components": {
+            "llm": {"status": "healthy"},
+            "github": {"status": "unhealthy"},
+        },
+    }
+    with patch("main.get_health_status", return_value=degraded):
+        response = client.get("/health")
+    assert response.status_code == 503
 
 
 def test_update_stage_invalid_input(client):

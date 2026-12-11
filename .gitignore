@@ -39,4 +39,5 @@ htmlcov/
 
 # Environment variables (secrets)
 .env.local
-.env.*.local
+.env.*.localtest-results/
+frontend/test-results/

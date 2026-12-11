@@ -1,4 +1,5 @@
-import { Component, ReactNode } from 'react';
+import { Component } from 'react';
+import type { ErrorInfo, ReactNode } from 'react';
 
 interface Props {
   children: ReactNode;
@@ -20,7 +21,7 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('[ErrorBoundary]', error, errorInfo);
   }
 
@@ -33,13 +34,13 @@ export class ErrorBoundary extends Component<Props, State> {
       const { error } = this.state;
 
       if (this.props.fallback) {
-        return this.props.fallback(error, this.handleRetry);
+        return this.props.fallback(error ?? new Error('알 수 없는 오류'), this.handleRetry);
       }
 
       return (
         <div className="error-boundary" role="alert">
           <h2>문제가 발생했습니다</h2>
-          <p>{error.message}</p>
+          <p>{error?.message ?? '알 수 없는 오류가 발생했습니다'}</p>
           <button type="button" onClick={this.handleRetry}>
             다시 시도
           </button>

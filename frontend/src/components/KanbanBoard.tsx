@@ -15,40 +15,46 @@ interface KanbanBoardProps {
 export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [draggedIssue, setDraggedIssue] = useState<Issue | null>(null);
-  const [isConnected, connect, disconnect] = useWebSocket();
+  const { isConnected, connect, disconnect } = useWebSocket();
 
   // WebSocket으로 이슈 데이터 수신
   useEffect(() => {
     if (!isConnected) return;
 
     // 초기 데이터 요청
-    connect({ type: 'subscribe', resource: 'issues' });
+    connect();
 
     // 메시지 핸들러
-    const handleMessage = (data: any) => {
-      if (data.type === 'issues' && Array.isArray(data.data)) {
-        setIssues(data.data);
+    const handleMessage = (data: unknown) => {
+      if (typeof data === 'object' && data !== null && 'type' in data) {
+        const msg = data as { type: string; data?: Issue[] };
+        if (msg.type === 'issues' && Array.isArray(msg.data)) {
+          setIssues(msg.data);
+        }
       }
     };
 
-    // WebSocket 메시지 리스너 (globally handled)
-    window.addEventListener('ws-message', (event) => {
-      handleMessage((event as CustomMessage).detail);
-    });
+    // WebSocket 메시지 리스너 (전역 이벤트)
+    const listener = (event: Event) => {
+      handleMessage((event as CustomEvent).detail);
+    };
+
+    window.addEventListener('ws-message', listener);
 
     return () => {
+      window.removeEventListener('ws-message', listener);
       disconnect();
     };
   }, [isConnected, connect, disconnect]);
 
   // 단계별 이슈 그룹화
-  const issuesByStage = {
+  const issuesByStage: Record<string, Issue[]> = {
     planning: [],
     design: [],
     development: [],
     qa: [],
     deploy: []
-  } as Record<string, Issue[]>;
+  };
 
   issues.forEach(issue => {
     const stage = issue.stage?.toLowerCase() || 'planning';
@@ -78,37 +84,26 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
 
     const issueId = draggedIssue.id;
 
-    // 낙관적 업데이트 ( immediately UI update )
+    // 낙관적 업데이트 (optimistic update)
     setIssues(prev =>
       prev.map(issue =>
         issue.id === issueId ? { ...issue, stage: newStage } : issue
       )
     );
 
-    // 백엔드에 단계 변경 요청
     try {
-        await fetch(`/api/issues/${issueId}/stage`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ stage: newStage })
-        });
-
-        // WebSocket으로 업데이트 알림
-        {
-            type: 'issue_moved',
-            issue: { ...draggedIssue, stage: newStage }
-        });
-
-        // 3초 후 "이제 deployment 단계" 메시지
-            {
-                type: 'notification',
-                message: `이제 ${newStage} 단계입니다`,
-                level: 'info'
-            });
-        }
-
-        setDraggedIssue(null);
-    };
+      // 백엔드에 단계 변경 요청
+      await fetch(`/api/issues/${issueId}/stage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stage: newStage })
+      });
+    } catch (error) {
+      console.error('단계 변경 실패:', error);
+    } finally {
+      setDraggedIssue(null);
+    }
+  };
 
   return (
     <div className="kanban-board" role="application" aria-label="칸반 보드">
@@ -166,12 +161,6 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
                   <h4 className="kanban-title">{issue.title}</h4>
                 </div>
               ))
-            )}
-
-            {issuesByStage[column.id].length > 0 && (
-                <div className="notification success">
-                    "이제 {column.name} 단계입니다"
-                </div>
             )}
           </div>
         </div>
