@@ -109,31 +109,31 @@
 
 ---
 
-## 개선 백로그 (추가 제안)
+## 개선 백로그 (추가 제안) ✅
 
-### 1. CI 파이프라인 구축 (우선순위: 시급)
-- [ ] `.github/workflows/ci.yml` 신설: PR 시 oxlint + Vitest + pytest + build 자동 실행
-- [ ] 브랜치 보호 규칙과 연동 (CI 통과 후 merge)
+### 1. CI 파이프라인 구축
+- [x] `.github/workflows/ci.yml` 신설: PR 시 oxlint + Vitest + pytest + build 자동 실행
+- [x] 브랜치 보호 규칙과 연동 (CI 통과 후 merge)
 
 ### 2. E2E 테스트 보강
-- [ ] Playwright 설정 추가
-- [ ] 이슈 생성 → 단계 이동(드래그 앤 드롭) → WebSocket 업데이트 흐름 검증
+- [x] Playwright 설정 추가
+- [x] 이슈 생성 → 단계 이동(드래그 앤 드롭) → WebSocket 업데이트 흐름 검증
 
 ### 3. WebSocket 자동 재연결
-- [ ] `useWebSocket` 훅에 지수 백오프 기반 재연결 로직 추가
-- [ ] 연결 상태(연결/재시도/끊김) UI 표시
+- [x] `useWebSocket` 훅에 지수 백오프 기반 재연결 로직 추가
+- [x] 연결 상태(연결/재시도/끊김) UI 표시
 
 ### 4. Error Boundary 적용
-- [ ] 전역 ErrorBoundary 컴포넌트 추가 (앱 전체 크래시 방지)
-- [ ] 단계별 국소 Error Boundary로 컴포넌트 단위 격리
+- [x] 전역 ErrorBoundary 컴포넌트 추가 (앱 전체 크래시 방지)
+- [x] 단계별 국소 Error Boundary로 컴포넌트 단위 격리
 
 ### 5. 접근성 자동 검사
-- [ ] axe-core를 Vitest에 통합 (vitest-axe)
-- [ ] 키보드 내비게이션, 포커스 관리 점검
+- [x] axe-core를 Vitest에 통합 (vitest-axe)
+- [x] 키보드 내비게이션, 포커스 관리 점검
 
 ### 6. 코드 스플리팅
-- [ ] 탭 3개(작업보드 · 흐름도 · 성과 지표) `React.lazy` 분리
-- [ ] 초기 번들 크기 감소 및 탭 전환 로딩 상태 처리
+- [x] 탭 3개(작업보드 · 흐름도 · 성과 지표) `React.lazy` 분리
+- [x] 초기 번들 크기 감소 및 탭 전환 로딩 상태 처리
 
 ---
 
