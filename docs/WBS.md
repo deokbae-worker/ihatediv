@@ -46,6 +46,9 @@
 ### 2.2 프론트엔드-백엔드 연동
 - [x] 에이전트 서버 API 호출 (이슈 조회, 상태 업데이트)
 - [x] WebSocket 연결 (실시간 업데이트)
+  - [x] Caddy 프록시 설정 수정 (2026-12-13)
+  - [x] WebSocket 연결 안정화 (Upgrade 헤더 명시적 전달)
+  - [x] ConnectionStatus 컴포넌트 개선
 
 ---
 

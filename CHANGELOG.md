@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### Fixed
+- **WebSocket 실시간 갱신**: Caddy 프록시 설정 수정으로 WebSocket 연결 안정화
+  - `Connection: Upgrade`, `Upgrade: websocket` 헤더 명시적 전달
+  - `/ws` 및 `/ws/*` 경로에 대한 WebSocket 프록시 설정 강화
+
+### Changed
+- **연결 상태 표시**: `ConnectionStatus` 컴포넌트를 WebSocket 연결 상태로 변경
+  - 연결됨: 초록 점 + "실시간"
+  - 재연결 중: 노란색 점 + 시도 횟수/남은 시간
+  - 끊김: 빨간색 점 + "연결 끊김"
+
 ## [0.8.0] - 2026-12-12
 
 ### Added
