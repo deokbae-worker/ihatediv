@@ -49,8 +49,8 @@ export function AgentSummary({ issues }: AgentSummaryProps) {
         {/* 상단: 총 이슈 수 */}
         <div className="flex items-center justify-between mb-4">
           <div>
-            <span className="text-3xl font-bold">{activeIssues.length}</span>
-            <span className="ml-2 text-sm text-crt-dim">Total</span>
+            <span className="text-sm text-crt-dim">Total</span>
+            <span className="ml-2 text-3xl font-bold">{activeIssues.length}</span>
           </div>
         </div>
 
