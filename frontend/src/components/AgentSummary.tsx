@@ -88,7 +88,7 @@ function getAgentStages(agentId: string): string[] {
       // 대표: 대기, 확인, 종료 단계
       return ['pending', 'confirm', 'closed'];
     case 'planner':
-      // 기획: 착수, 기획, 재검토
+      // 기획: 착수, 기획, 재고
       return ['kickoff', 'planning', 'review'];
     case 'designer':
       // 디자인: 디자인만

@@ -14,7 +14,7 @@ vi.mock('../hooks/useWebSocket', () => ({
 describe('StageBoard', () => {
   it('10개의 단계별 컬럼이 표시된다', () => {
     render(<StageBoard />);
-    // 10단계 시스템: 대기, 착수, 기획, 디자인, 개발, QA, 배포, 확인, 재검토, 종료
+    // 10단계 시스템: 대기, 착수, 기획, 디자인, 개발, QA, 배포, 확인, 재고, 종료
     expect(screen.getByText('대기')).toBeInTheDocument();
     expect(screen.getByText('착수')).toBeInTheDocument();
     expect(screen.getByText('기획')).toBeInTheDocument();
@@ -23,7 +23,7 @@ describe('StageBoard', () => {
     expect(screen.getByText('QA')).toBeInTheDocument();
     expect(screen.getByText('배포')).toBeInTheDocument();
     expect(screen.getByText('확인')).toBeInTheDocument();
-    expect(screen.getByText('재검토')).toBeInTheDocument();
+    expect(screen.getByText('재고')).toBeInTheDocument();
     expect(screen.getByText('종료')).toBeInTheDocument();
   });
 
