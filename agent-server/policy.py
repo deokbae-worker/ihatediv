@@ -5,6 +5,7 @@ ihatediv 변경 정책
 
 import fnmatch
 from typing import List, Tuple
+from pathlib import Path
 
 
 # 수정 금지 경로 (글로브 패턴) — 에이전트가 건드릴 수 없는 핵심 설정
@@ -119,3 +120,98 @@ def validate_changes(files: List[dict]) -> Tuple[bool, str]:
             return False, f"보호된 경로 '{path}' 수정 시도"
 
     return True, ""
+
+# 파일 확장자 제한 (보안 강화)
+ALLOWED_EXTENSIONS = {
+    ".py", ".md", ".txt", ".yml", ".yaml", ".json",
+    ".tsx", ".js", ".jsx", ".ts", ".css", ".scss",
+    ".html", ".xml", ".sh", ".bash", ".gitignore",
+}
+
+# 차단할危险的 확장자 (실행 파일 등)
+DANGEROUS_EXTENSIONS = {
+    ".exe", ".bat", ".cmd", ".sh", ".bin",
+    ".dll", ".so", ".dylib", ".app", ".deb",
+}
+
+# 코드 실행 방지: eval, exec() 등 동적 코드 실행 함수 금지
+FORBIDDEN_CODE_PATTERNS = [
+    r"\beval\s*\(",
+    r"\bexec\s*\(",
+    r"\bcompile\s*\(",
+    r"__import__\s*\(",
+    r"subprocess\.call\s*\(\s*shell\s*=\s*True",
+    r"os\.system\s*\(",
+]
+
+
+def validate_extension(file_path: str) -> None:
+    """파일 확장자 보안 검사"""
+    path = Path(file_path)
+    extension = path.suffix.lower()
+
+    # 허용된 확장자만 커밋
+    if extension and extension not in ALLOWED_EXTENSIONS:
+        raise PolicyError(
+            f"허용되지 않는 파일 형식입니다: {extension}. "
+            f"허용 확장자: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
+        )
+
+    # 위험한 확장자 사용 차단 (실행 파일 등)
+    if extension in DANGEROUS_EXTENSIONS:
+        raise PolicyError(
+            f"위험한 확장자 사용이 차단됩니다: {extension}. "
+            f"실행 파일은 커밋할 수 없습니다."
+        )
+
+
+def validate_code_content(content: str) -> None:
+    """코드 내용 보안 검사 (위험한 패턴 체크)"""
+    import re
+
+    for pattern in FORBIDDEN_CODE_PATTERNS:
+        if re.search(pattern, content, re.IGNORECASE):
+            raise PolicyError(
+                "コード에 위험한 패턴이 감지되었습니다. "
+                "subprocess, eval, exec 등의 동적 코드 실행"
+            )
+
+
+def validate_file_content(file_path: str, content: str) -> None:
+    """파일 내용 종합 보안 검사 (확장자 + 코드 패턴)"""
+    # 1. 확장자 검사
+    validate_extension(file_path)
+
+    # 2. 코드 내용 검사 (危险한 함수 사용)
+    validate_code_content(content)
+
+    # 3. 인증 파일 접근 차단 (이름에 'secret', 'token' 등 포함)
+    dangerous_names = ['.env', '.credentials', 'secrets', 'token']
+    path_name = Path(file_path).name.lower()
+
+    for dangerous in dangerous_names:
+        if dangerous in path_name:
+            raise PolicyError(f"认证 파일에 대한 접근이 차단됩니다: {file_path}")
+
+
+def validate_command(command: str) -> None:
+    """명령어 보안 검사 (shell injection 방지)"""
+    import shlex
+
+    # 명령어 길이 제한
+    if len(command) > MAX_COMMAND_LENGTH:
+        raise PolicyError(
+            f"명령어가 너무 깁니다: {len(command)}자 (상한 {MAX_COMMAND_LENGTH}자)"
+        )
+
+    # 위험한 shell 메타문자 체크
+    dangerous_chars = [';', '&', '|', '>', '<', '$', '`', '\\']
+    for char in dangerous_chars:
+        if char in command:
+            raise PolicyError(
+                f"위험한 shell 문자가 포함되어 있습니다: {char}"
+            )
+
+
+# 전역 인스턴스 (재정의)
+manager = WorkspaceManager()
