@@ -95,9 +95,9 @@
 - [x] **병합**: PR #50 (chore/project-inspection → main, merge commit 7477ce9)
 
 ### 잔여 작업 (2026-12-12 기준)
-- [ ] **이슈 생성 API 부재**: 모달 "등록" 버튼은 `POST /api/issues`를 호출하지만 백엔드에 해당 엔드포인트가 없어(GET만 존재) 실패함. 저장소 선택 값(owner/repo)을 받아 이슈를 생성하는 엔드포인트 구현 필요
-- [ ] **단계 변경 요청 경로 불일치**: KanbanBoard는 `POST /api/issues/{id}/stage`를 호출하지만 백엔드는 `POST /api/update-stage`(본문 `{issue_id, stage}`)만 제공. 경로·형식 통일 필요
-- [ ] **미사용 레거시 정리**: `src/App.css`는 어디에서도 import되지 않는 잔여 파일 (삭제 후보, 승인 필요)
+- [x] **이슈 생성 API 부재** → 해결됨 (PR #52): `GET /api/repos`, `POST /api/issues` 엔드포인트 추가
+- [x] **단계 변경 요청 경로 불일치** → 해결됨 (PR #52): KanbanBoard가 `POST /api/update-stage` 호출하도록 수정
+- [x] **미사용 레거시 정리** → 해결됨 (PR #52): `src/App.css` 삭제
 - [ ] **Phase 4 백로그**: GitHub API 통계 조회, WebSocket 실시간 통계 갱신, SQLite 기반 결과 캐시 (아래 백로그 참조)
 
 ---
