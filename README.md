@@ -28,7 +28,7 @@
     ▼           ▼           ▼           ▼
 기획/디자인   개발         QA          배포
 에이전트    에이전트     에이전트    에이전트
-(Qwen4)    (Qwen4)      (Qwen4)    (Qwen4)
+(Gemma4)   (Qwen4)      (Qwen4)    (Qwen4)
 ```
 
 ## 프로젝트 구조
@@ -158,7 +158,9 @@ QA 담당자가 대표님께 보고드린 후, 승인이 있으면 배포까지 
 
 - **프론트엔드**: React + Vite (SPA, PWA)
 - **에이전트 서버**: Python + FastAPI (Mac Mini 로컬 실행)
-- **LLM 모델**: Qwen4 35B A3B (LM Studio → Ollama 전환 예정)
+- **LLM 모델**: 
+  - 기획/디자인: gemma-4-26b-a4b (4-bit)
+  - 개발/QA: qwen4-35b-a3b (4-bit)
 - **데이터 출처**: GitHub Issues/PR 연동
 
 ## 기여

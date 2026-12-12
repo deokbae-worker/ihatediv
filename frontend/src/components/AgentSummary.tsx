@@ -85,11 +85,11 @@ export function AgentSummary({ issues }: AgentSummaryProps) {
 function getAgentStages(agentId: string): string[] {
   switch (agentId) {
     case 'representative':
-      // 대표: 대기, 확인, 종료 단계
-      return ['pending', 'confirm', 'closed'];
+      // 대표: 대기, 확인 단계
+      return ['pending', 'confirm'];
     case 'planner':
-      // 기획: 착수, 기획, 재고
-      return ['kickoff', 'planning', 'review'];
+      // 기획: 착수, 기획 단계
+      return ['kickoff', 'planning'];
     case 'designer':
       // 디자인: 디자인만
       return ['design'];
@@ -97,8 +97,8 @@ function getAgentStages(agentId: string): string[] {
       // 개발: 개발, 배포
       return ['development', 'deploy'];
     case 'qa':
-      // QA: QA만
-      return ['qa'];
+      // QA: QA, 재고 단계
+      return ['qa', 'review'];
     default:
       return [];
   }

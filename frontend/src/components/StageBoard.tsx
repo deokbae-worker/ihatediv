@@ -79,8 +79,8 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
     { id: 'qa', name: 'QA', image: '/images/qa.png' },
     { id: 'deploy', name: '배포', image: '/images/developer.png' },
     { id: 'confirm', name: '확인', image: '/images/representative.png' },
-    { id: 'review', name: '재고', image: '/images/planner.png' },
-    { id: 'closed', name: '종료', image: '/images/representative.png' }
+    { id: 'review', name: '재고', image: '/images/qa.png' },
+    { id: 'closed', name: '종료', image: '/images/check.png' }
   ];
 
   const handleDragStart = (e: React.DragEvent, issue: Issue) => {
