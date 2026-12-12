@@ -16,8 +16,9 @@
 		# 정적 파일 (프론트엔드 빌드) → frontend/dist
 		handle {
 			root * /Users/ryushin0/Documents/Archive/Workspace/ihatediv/frontend/dist
-			file_server
+			# route 안에서는 쓴 순서대로 실행되므로 try_files(SPA 폴백)가 file_server보다 먼저 와야 한다
 			try_files {path} /index.html
+			file_server
 		}
 	}
 }

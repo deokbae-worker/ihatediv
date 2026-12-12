@@ -7,7 +7,7 @@ OpenAI 호환 API 클라이언트 (LM Studio / Ollama)
 import os
 import time
 import asyncio
-from openai import OpenAI, APIError, APITimeoutError, RateLimitError
+from openai import AsyncOpenAI, APIError, APITimeoutError, RateLimitError
 from typing import List, Dict, Any
 
 
@@ -20,7 +20,7 @@ class LLMClient:
             "http://localhost:1234/v1"  # LM Studio 기본값
         )
         self.api_key = os.getenv("LLM_API_KEY", "lm-studio")  # 로컬이므로 더미
-        self.client = OpenAI(base_url=self.base_url, api_key=self.api_key)
+        self.client = AsyncOpenAI(base_url=self.base_url, api_key=self.api_key)
         self.max_retries = max_retries
         self.base_delay = base_delay
     
@@ -33,7 +33,8 @@ class LLMClient:
         
         for attempt in range(self.max_retries):
             try:
-                response = self.client.chat.completions.create(
+                # 비동기 클라이언트로 호출해 응답 대기 중에도 이벤트 루프(WebSocket·API)가 멈추지 않게 한다
+                response = await self.client.chat.completions.create(
                     model=model,
                     messages=messages,
                     temperature=0.7,

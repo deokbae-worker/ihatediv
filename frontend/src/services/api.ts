@@ -10,7 +10,8 @@ export interface RepoInfo {
   private: boolean;
 }
 
-export type IssuePriority = '높음' | '보통' | '낮음';
+export const PRIORITIES = ['높음', '보통', '낮음'] as const;
+export type IssuePriority = (typeof PRIORITIES)[number];
 
 export interface ApiIssue {
   id: number;
@@ -39,7 +40,9 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new Error(`API 요청 실패: ${response.status} ${response.statusText}`);
+    // 서버가 보낸 detail 사유가 있으면 함께 보여 준다
+    const detail = await response.json().then((b: { detail?: unknown }) => (typeof b.detail === 'string' ? b.detail : '')).catch(() => '');
+    throw new Error(`API 요청 실패: ${response.status} ${detail || response.statusText}`);
   }
 
   return response.json();
@@ -67,11 +70,19 @@ export const api = {
     return data.issue;
   },
 
-  /** 단계 변경 (드래그 앤 드롭) */
-  async updateStage(issueId: number, newStage: string): Promise<void> {
+  /** 단계 변경 (드래그 앤 드롭). 이슈 번호는 저장소마다 겹치므로 repo를 함께 보낸다 */
+  async updateStage(repo: string, issueId: number, newStage: string): Promise<void> {
     await request('/update-stage', {
       method: 'POST',
-      body: JSON.stringify({ issue_id: issueId, stage: newStage })
+      body: JSON.stringify({ repo, issue_id: issueId, stage: newStage })
+    });
+  },
+
+  /** 우선순위 변경 */
+  async updatePriority(repo: string, issueId: number, priority: IssuePriority): Promise<void> {
+    await request('/update-priority', {
+      method: 'POST',
+      body: JSON.stringify({ repo, issue_id: issueId, priority })
     });
   }
 };

@@ -3,7 +3,31 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.8.0 - 2026-12-13
+
+### 추가
+- **우선순위 변경**: `POST /api/update-priority`(저장소 필수)와 카드의 우선순위 선택 상자 추가, 같은 칸 안에서 우선순위 순 정렬
+- **키보드·터치용 이동**: 카드의 단계 선택 상자(드래그 대안)
+- `GitHubClient.add_comment`, `replace_label_group` 추가
+- 하트비트(ping/pong), 탭 복귀·네트워크 복구 시 즉시 재연결
+
+### 수정
+- 이슈 등록 시 고른 우선순위가 저장되지 않던 문제(`priority/*` 라벨로 저장)
+- LLM 호출(`AsyncOpenAI`)과 GitHub 호출(`asyncio.to_thread`)이 이벤트 루프를 막아 WebSocket이 멈추던 문제
+- 탭당 WebSocket 3개 연결과 이슈 재조회 중복(연결·상태를 App 한 곳으로 통합, 재조회 합치기)
+- 의도적으로 끊어도 재연결하던 문제, 죽은 연결이 방송 목록에 쌓이던 문제
+- `python main.py` 실행 시 승인 API가 등록되지 않던 문제, 오케스트레이터 인스턴스 중복
+- 단계 변경이 항상 첫 저장소를 대상으로 하던 문제(`repo` 전달), 에이전트가 없는 단계 이동 시 작업이 조용히 죽던 문제
+- `POST /api/approval/request` 인증 누락
+- 기동 스크립트 로그 리다이렉션 오류, Caddy SPA 폴백 순서
+- 드래그 고스트의 `innerHTML` 사용(이슈 제목 삽입)
+
+### 변경
+- 개발 서버(`npm run dev`)에서 `/api`, `/ws`를 백엔드로 프록시
+- 속도 제한 시 `sleep`으로 대기하지 않고 즉시 실패 처리
+
 ## [Unreleased]
+<!-- 0.8.0 이전에 쌓인 미분류 항목 (다음 정리 때 버전별로 옮길 것) -->
 
 ### Fixed
 - **WebSocket 실시간 갱신**: Caddy 프록시 설정 수정으로 WebSocket 연결 안정화

@@ -15,13 +15,13 @@ case "${1:-start}" in
     # 1. 백엔드 (FastAPI, 포트 8000)
     echo "  → 백엔드 시작 (포트 8000)..."
     cd "$PROJECT_DIR/agent-server"
-    nohup venv/bin/python main.py > "$LOG_DIR/backend.log 2>&1" &
+    nohup venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8000 > "$LOG_DIR/backend.log" 2>&1 &
     echo $! > "$LOG_DIR/backend.pid"
 
     # 2. 프론트엔드 빌드 (정적 파일 서빙용)
     echo "  → 프론트엔드 빌드 중..."
     cd "$PROJECT_DIR/frontend"
-    npm run build > "$LOG_DIR/build.log 2>&1"
+    npm run build > "$LOG_DIR/build.log" 2>&1
 
     # 3. Caddy (리버스 프록시, 포트 8080)
     # Caddy가 /api/* 요청에 주입할 API Key를 .env에서 읽는다 (브라우저 미노출)
@@ -34,12 +34,12 @@ case "${1:-start}" in
     fi
 
     echo "  → Caddy 시작 (포트 8080)..."
-    caddy start --config "$PROJECT_DIR/scripts/Caddyfile" > "$LOG_DIR/caddy.log 2>&1" &
+    caddy start --config "$PROJECT_DIR/scripts/Caddyfile" > "$LOG_DIR/caddy.log" 2>&1 &
     echo $! > "$LOG_DIR/caddy.pid"
 
     # 4. Tailscale Funnel (포트 8080 노출)
     echo "  → Tailscale Funnel 설정 중..."
-    tailscale funnel --bg 8080 > "$LOG_DIR/funnel.log 2>&1" || true
+    tailscale funnel --bg 8080 > "$LOG_DIR/funnel.log" 2>&1 || true
 
     echo "✅ 모든 서버가 시작되었습니다."
     echo "  → https://ryushin0-macbookpro.tail82a564.ts.net/"

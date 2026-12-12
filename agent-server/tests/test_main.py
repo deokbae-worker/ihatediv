@@ -131,10 +131,8 @@ def test_create_issue_missing_title(client, auth_headers):
 
 def test_update_stage_success(client, auth_headers):
     """단계 변경 성공 — GitHubClient 메서드 목킹"""
-    mock_issue = {"number": 1, "labels": ["stage/planning"]}
-    with patch("main.orchestrator.github.get_issue", return_value=mock_issue), \
-         patch("main.orchestrator.github.remove_label", return_value=True), \
-         patch("main.orchestrator.github.add_labels", return_value=True):
+    with patch("main.orchestrator.github.replace_label_group", return_value=["stage/development"]), \
+         patch("main._start_agent"):
         response = client.post("/api/update-stage", json={
             "issue_id": 1,
             "stage": "development"
@@ -144,3 +142,64 @@ def test_update_stage_success(client, auth_headers):
     assert data["status"] == "success"
     assert data["new_stage"] == "development"
     assert data["issue_id"] == 1
+
+
+def test_create_issue_saves_priority_label(client, auth_headers):
+    """등록 시 고른 우선순위가 priority/* 라벨로 GitHub에 전달된다"""
+    mock_issue = {"number": 2, "title": "t", "body": ""}
+    with patch("main.orchestrator.github.create_issue", return_value=mock_issue) as mock_create:
+        response = client.post("/api/issues", json={
+            "repo": "owner/repo", "title": "t", "priority": "높음"
+        }, headers=auth_headers)
+    assert response.status_code == 200
+    assert mock_create.call_args.args[3] == ["priority/높음"]
+
+
+def test_create_issue_invalid_priority(client, auth_headers):
+    """허용되지 않은 우선순위는 400"""
+    response = client.post("/api/issues", json={
+        "repo": "owner/repo", "title": "t", "priority": "긴급"
+    }, headers=auth_headers)
+    assert response.status_code == 400
+
+
+def test_update_priority_success(client, auth_headers):
+    """우선순위 변경은 priority/ 라벨 그룹을 교체한다"""
+    with patch("main.orchestrator.github.replace_label_group", return_value=[]) as mock_replace:
+        response = client.post("/api/update-priority", json={
+            "issue_id": 3, "repo": "owner/repo", "priority": "낮음"
+        }, headers=auth_headers)
+    assert response.status_code == 200
+    mock_replace.assert_called_once_with("owner/repo", 3, "priority/", "priority/낮음")
+
+
+def test_update_priority_requires_repo_and_valid_value(client, auth_headers):
+    """repo 누락, 잘못된 값은 400"""
+    r1 = client.post("/api/update-priority", json={"issue_id": 3, "priority": "높음"}, headers=auth_headers)
+    r2 = client.post("/api/update-priority", json={"issue_id": 3, "repo": "o/r", "priority": "x"}, headers=auth_headers)
+    assert r1.status_code == 400
+    assert r2.status_code == 400
+
+
+def test_update_priority_requires_auth(client):
+    """API 키 없이는 거부"""
+    response = client.post("/api/update-priority", json={"issue_id": 3, "repo": "o/r", "priority": "높음"})
+    assert response.status_code == 403
+
+
+def test_websocket_receives_priority_broadcast_and_pong(client, auth_headers):
+    """WebSocket 연결 후 ping에는 pong, 우선순위 변경 시 방송을 받는다"""
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text('{"type": "ping"}')
+        assert ws.receive_json() == {"type": "pong"}
+        with patch("main.orchestrator.github.replace_label_group", return_value=[]):
+            client.post("/api/update-priority", json={
+                "issue_id": 5, "repo": "o/r", "priority": "높음"
+            }, headers=auth_headers)
+        assert ws.receive_json()["type"] == "priority_updated"
+
+
+def test_github_client_has_add_comment():
+    """에이전트가 호출하는 add_comment가 실제 GitHubClient에 존재한다"""
+    from git_client.client import GitHubClient
+    assert callable(getattr(GitHubClient, "add_comment", None))

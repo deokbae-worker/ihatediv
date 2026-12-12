@@ -32,17 +32,10 @@ class GitHubClient:
     def _handle_github_error(self, e: GithubException, operation: str) -> None:
         """GitHub API 오류 핸들링"""
         if isinstance(e, RateLimitExceededException):
-            # Rate limit 초과: 재설정 시간 until 대기
-            reset_time = e.headers.get('X-RateLimit-Reset') if hasattr(e, 'headers') else None
-            if reset_time:
-                wait_time = max(0, int(reset_time) - time.time()) + 1
-                print(f"GitHub API rate limit 초과. {wait_time}초 대기")
-                time.sleep(wait_time)
-            else:
-                # 기본 60초 대기
-                print("GitHub API rate limit 초과. 60초 대기")
-                time.sleep(60)
-            raise Exception(f"Rate limit 초과로 {operation} 실패")
+            # sleep으로 대기하면 서버 전체가 멈추므로, 재설정 시각만 알리고 즉시 실패시킨다
+            reset_time = e.headers.get('X-RateLimit-Reset') if hasattr(e, 'headers') and e.headers else None
+            wait_hint = f" (약 {max(0, int(reset_time) - int(time.time()))}초 후 재설정)" if reset_time else ""
+            raise Exception(f"Rate limit 초과로 {operation} 실패{wait_hint}")
         
         elif e.status == 401:
             # 토큰 만료 또는 무효
@@ -164,6 +157,34 @@ class GitHubClient:
             self._handle_github_error(e, "라벨 제거")
             raise
     
+    def add_comment(self, repo: str, issue_number: int, body: str) -> bool:
+        """이슈에 코멘트 추가 (에이전트 결과·승인 요청 기록용)"""
+        try:
+            self._check_rate_limit()
+            issue = self.client.get_repo(repo).get_issue(issue_number)
+            issue.create_comment(body)
+            return True
+        except GithubException as e:
+            self._handle_github_error(e, "코멘트 추가")
+            raise
+
+    def replace_label_group(self, repo: str, issue_number: int, prefix: str, new_label: str) -> List[str]:
+        """prefix로 시작하는 라벨(stage/, priority/ 등)을 모두 지우고 new_label 하나만 남긴다.
+
+        이슈를 한 번만 조회하고, 전체 라벨을 한 번에 덮어써 중간 실패로 라벨이 사라지는 일을 막는다.
+        변경 후 전체 라벨 목록을 반환한다.
+        """
+        try:
+            self._check_rate_limit()
+            issue = self.client.get_repo(repo).get_issue(issue_number)
+            kept = [label.name for label in issue.labels if not label.name.startswith(prefix)]
+            new_labels = kept + [new_label]
+            issue.set_labels(*new_labels)
+            return new_labels
+        except GithubException as e:
+            self._handle_github_error(e, "라벨 교체")
+            raise
+
     def update_label(self, repo: str, issue_number: int, old_name: str, new_name: str) -> bool:
         """라벨 이름 변경"""
         try:

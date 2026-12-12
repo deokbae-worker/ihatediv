@@ -36,7 +36,8 @@ class Task:
 
     def key(self) -> str:
         """작업 식별 키 (중복 제거용)"""
-        return f"{self.stage.value}:{self.issue_number}"
+        # 저장소가 다르면 이슈 번호가 같아도 다른 작업이므로 저장소를 키에 포함
+        return f"{self.repo_owner}/{self.repo_name}:{self.stage.value}:{self.issue_number}"
 
 
 class Orchestrator:
