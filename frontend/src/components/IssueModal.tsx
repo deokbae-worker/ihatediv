@@ -82,7 +82,10 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
             className="flex items-center justify-center px-2 py-1 text-crt-dim hover:text-crt-fg transition-colors"
             aria-label="닫기"
           >
-            <span className="text-2xl">&#10005;</span>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
+              <line x1="5" y1="5" x2="15" y2="15" />
+              <line x1="15" y1="5" x2="5" y2="15" />
+            </svg>
           </button>
         </div>
 
