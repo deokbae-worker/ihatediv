@@ -680,3 +680,57 @@ https://ryushin0-macbookpro.tail82a564.ts.net/
 
 ### 수정 완료일
 - 2026-12-12
+
+
+---
+
+## 프론트엔드 디자인 개편: Tailwind CSS 도입 (2026-12-12)
+
+### Tailwind CSS 설치 및 설정
+**문제**: 기존 순수 CSS에서 유틸리티 기반 프레임워크로 전환 필요
+
+**수정 파일**:
+1. `frontend/package.json`
+   - `tailwindcss`, `postcss`, `autoprefixer`, `@tailwindcss/postcss` 설치
+
+2. `frontend/tailwind.config.js` (신규 생성)
+   - FloppyDisk 형광 초록 테마 컬러 적용
+   - 픽셀 글꼴 (Galmuri11, GalmuriMono11) 설정
+
+3. `frontend/postcss.config.js` (신규 생성)
+   - Tailwind CSS v4 PostCSS 플러그인 설정
+
+### 컴포넌트 리팩토링
+**문제**: 기존 커스텀 CSS를 Tailwind 유틸리티 클래스로 전환
+
+**수정 파일**:
+1. `frontend/src/App.tsx`
+   - Tailwind 클래스로 레이아웃 재구성 (flex, grid, responsive padding)
+
+2. `frontend/src/components/KanbanBoard.tsx`
+   - grid 레이아웃, 카드 스타일, 드래그 앤 드롭 UI를 Tailwind로 전환
+
+3. `frontend/src/components/FlowDiagram.tsx`
+   - SVG 다이어그램, 범례를 Tailwind 클래스로 전환
+
+4. `frontend/src/components/ApprovalPanel.tsx`
+   - 승인 대기열, 카드, 버튼을 Tailwind로 전환
+
+5. `frontend/src/components/PerformanceReview.tsx`
+   - 성과 지표 대시보드, 차트를 Tailwind로 전환
+
+### CSS 파일 정리
+**수정 파일**:
+- `frontend/src/components/KanbanBoard.css` (삭제)
+- `frontend/src/components/FlowDiagram.css` (삭제)
+- `frontend/src/components/ApprovalPanel.css` (삭제)
+- `frontend/src/components/PerformanceReview.css` (삭제)
+
+### 테스트 결과
+| 항목 | 상태 |
+|------|------|
+| npm run build | ✅ 성공 (163ms) |
+| CSS 번들 크기 | 13.54 kB (gzip: 3.76 kB) |
+
+### 수정 완료일
+- 2026-12-12

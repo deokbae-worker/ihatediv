@@ -1,3 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 :root {
   /* 라이트 모드 (기본) */
   --background: hsl(0 0% 100%);

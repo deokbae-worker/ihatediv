@@ -35,7 +35,7 @@ export function FlowDiagram() {
   ]);
 
   return (
-    <div className="flow-diagram" role="img" aria-label="워크플로우 다이어그램">
+    <div className="w-full" role="img" aria-label="워크플로우 다이어그램">
       <svg width="100%" height="400" viewBox="0 0 1000 400">
         {/* 노드 렌더링 */}
         {nodes.map((node) => (
@@ -129,23 +129,23 @@ export function FlowDiagram() {
       </svg>
 
       {/* 범례 */}
-      <div className="flow-legend" role="region" aria-label="다이어그램 범례">
-        <div className="legend-item">
-          <div className="legend-box" style={{ background: '#22c55e' }} />
-          <span>시작</span>
+      <div className="flex flex-wrap gap-4 mt-6" role="region" aria-label="다이어그램 범례">
+        <div className="flex items-center gap-2">
+          <div className="w-4 h-4 rounded" style={{ background: '#22c55e' }} />
+          <span className="text-sm">시작</span>
         </div>
-        <div className="legend-item">
-          <div className="legend-box" style={{ background: '#3b82f6' }} />
-          <span>프로세스</span>
+        <div className="flex items-center gap-2">
+          <div className="w-4 h-4 rounded" style={{ background: '#3b82f6' }} />
+          <span className="text-sm">프로세스</span>
         </div>
-        <div className="legend-item">
-          <div className="legend-box" style={{ background: '#ef4444' }} />
-          <span>종료</span>
+        <div className="flex items-center gap-2">
+          <div className="w-4 h-4 rounded" style={{ background: '#ef4444' }} />
+          <span className="text-sm">종료</span>
         </div>
       </div>
 
       {/* 접근성 대체 텍스트 */}
-      <div className="a11y-content" style={{ position: 'absolute', left: '-9999px' }}>
+      <div className="sr-only">
         워크플로우 다이어그램: 이슈 생성 → 기획 → 디자인 → 개발 → QA → 배포 → 완료
       </div>
     </div>

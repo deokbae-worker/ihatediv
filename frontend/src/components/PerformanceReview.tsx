@@ -45,7 +45,7 @@ export function PerformanceReview() {
 
   if (isLoading) {
     return (
-      <div className="performance-review" role="region" aria-label="로딩 중">
+      <div className="flex items-center justify-center h-32 text-muted-foreground" role="region" aria-label="로딩 중">
         <p>통계를 불러오는 중...</p>
       </div>
     );
@@ -55,70 +55,72 @@ export function PerformanceReview() {
     ? Math.round((metrics.completedIssues / metrics.totalIssues) * 100)
     : 0;
 
+  const maxCount = Math.max(...metrics.stageData.map(s => s.count), 1);
+
   return (
-    <div className="performance-review" role="region" aria-label="성과 지표 대시보드">
-      <h2>📊 성과 지표</h2>
+    <div className="w-full" role="region" aria-label="성과 지표 대시보드">
+      <h2 className="text-xl font-semibold mb-6">📊 성과 지표</h2>
 
       {/* 요약 카드 */}
-      <div className="metrics-grid">
-        <div className="metric-card" role="article" aria-label="총 이슈">
-          <div className="metric-value">{metrics.totalIssues}</div>
-          <div className="metric-label">총 이슈</div>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <div className="bg-card rounded-lg p-4 border" role="article" aria-label="총 이슈">
+          <div className="text-2xl font-bold">{metrics.totalIssues}</div>
+          <div className="text-sm text-muted-foreground">총 이슈</div>
         </div>
 
-        <div className="metric-card" role="article" aria-label="완료된 이슈">
-          <div className="metric-value">{metrics.completedIssues}</div>
-          <div className="metric-label">완료된 이슈</div>
+        <div className="bg-card rounded-lg p-4 border" role="article" aria-label="완료된 이슈">
+          <div className="text-2xl font-bold">{metrics.completedIssues}</div>
+          <div className="text-sm text-muted-foreground">완료된 이슈</div>
         </div>
 
-        <div className="metric-card" role="article" aria-label="완료율">
-          <div className="metric-value">{completionRate}%</div>
-          <div className="metric-label">완료율</div>
+        <div className="bg-card rounded-lg p-4 border" role="article" aria-label="완료율">
+          <div className="text-2xl font-bold">{completionRate}%</div>
+          <div className="text-sm text-muted-foreground">완료율</div>
         </div>
 
-        <div className="metric-card" role="article" aria-label="평균 소요 시간">
-          <div className="metric-value">{metrics.averageCompletionTime}</div>
-          <div className="metric-label">평균 소요 시간</div>
+        <div className="bg-card rounded-lg p-4 border" role="article" aria-label="평균 소요 시간">
+          <div className="text-2xl font-bold">{metrics.averageCompletionTime}</div>
+          <div className="text-sm text-muted-foreground">평균 소요 시간</div>
         </div>
       </div>
 
       {/* 단계별 분포 */}
-      <section className="stage-section" aria-labelledby="stage-distribution">
-        <h3 id="stage-distribution">단계별 분포</h3>
-        <div className="stage-chart" role="img" aria-label={`단계별 이슈 분포: ${metrics.stageData.map(s => `${STAGE_LABELS[s.stage] || s.stage} ${s.count}`).join(', ')}`}>
+      <section className="mb-8" aria-labelledby="stage-distribution">
+        <h3 id="stage-distribution" className="text-base font-semibold mb-4">단계별 분포</h3>
+        <div className="space-y-3" role="img" aria-label={`단계별 이슈 분포: ${metrics.stageData.map(s => `${STAGE_LABELS[s.stage] || s.stage} ${s.count}`).join(', ')}`}>
           {metrics.stageData.map((stage, index) => (
-            <div key={stage.stage} className="stage-row">
-              <span className="stage-name">{STAGE_LABELS[stage.stage] || stage.stage}</span>
-              <div className="stage-bar">
+            <div key={stage.stage} className="flex items-center gap-3">
+              <span className="text-sm w-16">{STAGE_LABELS[stage.stage] || stage.stage}</span>
+              <div className="flex-1 h-6 bg-muted rounded overflow-hidden">
                 <div
-                  className="stage-fill"
+                  className="h-full bg-primary transition-all duration-500"
                   style={{
-                    width: `${(stage.count / Math.max(...metrics.stageData.map(s => s.count))) * 100}%`,
+                    width: `${(stage.count / maxCount) * 100}%`,
                     transitionDelay: `${index * 0.1}s`
                   }}
                 />
               </div>
-              <span className="stage-count">{stage.count}개</span>
+              <span className="text-sm w-12 text-right">{stage.count}개</span>
             </div>
           ))}
         </div>
       </section>
 
       {/* 평균 소요 시간 */}
-      <section className="stage-section" aria-labelledby="avg-time">
-        <h3 id="avg-time">단계별 평균 소요 시간</h3>
-        <div className="time-list">
+      <section aria-labelledby="avg-time">
+        <h3 id="avg-time" className="text-base font-semibold mb-4">단계별 평균 소요 시간</h3>
+        <div className="space-y-2">
           {metrics.stageData.map((stage) => (
-            <div key={stage.stage} className="time-item">
-              <span>{STAGE_LABELS[stage.stage] || stage.stage}</span>
-              <span>{stage.avgHours}h</span>
+            <div key={stage.stage} className="flex items-center justify-between py-2 px-3 bg-muted rounded">
+              <span className="text-sm">{STAGE_LABELS[stage.stage] || stage.stage}</span>
+              <span className="text-sm font-mono">{stage.avgHours}h</span>
             </div>
           ))}
         </div>
       </section>
 
       {/* 접근성 대체 텍스트 */}
-      <div className="a11y-content" style={{ position: 'absolute', left: '-9999px' }}>
+      <div className="sr-only">
         성과 지표 요약: 총 이슈 {metrics.totalIssues}개 중 {metrics.completedIssues}개 완료,
         완료율 {completionRate}%
       </div>
