@@ -2,6 +2,11 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import App from '../App';
 
+// polling 훅 목킹 (실제 타이머 동작 방지)
+vi.mock('../hooks/usePolling', () => ({
+  usePolling: () => ({ isPolling: false, lastUpdated: null })
+}));
+
 // 백엔드 API 클라이언트 목킹 (App이 실제 사용하는 서비스)
 vi.mock('../services/api', () => ({
   api: {

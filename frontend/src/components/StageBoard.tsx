@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useWebSocket } from '../hooks/useWebSocket';
 import { api } from '../services/api';
 
 // 단계 ID → 한국어 이름 매핑 (토스트 메시지용)
@@ -35,9 +34,6 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
   const [draggedIssue, setDraggedIssue] = useState<Issue | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  // WebSocket 연결은 훅이 자동 관리 (메시지는 전역 이벤트로 수신)
-  useWebSocket();
-
   // 토스트 자동 제거: 메시지가 바뀌면 3초 후 사라진다
   useEffect(() => {
     if (!feedback) return;
@@ -45,7 +41,7 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
     return () => clearTimeout(timer);
   }, [feedback]);
 
-  // 이슈 목록 재조회 (WebSocket 메시지, 이슈 변경 이벤트에서 호출)
+  // 이슈 목록 재조회 (이슈 변경 이벤트에서 호출)
   const loadIssues = useCallback(async () => {
     try {
       const data = await api.getIssues();
@@ -59,14 +55,15 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
   useEffect(() => {
     loadIssues();
 
-    // 백엔드가 보내는 WebSocket 메시지(단계 변경 등) 수신 시 재로딩
-    window.addEventListener('ws-message', loadIssues);
     // 이슈 등록 등 로컬 변경 후에도 갱신되도록 커스텀 이벤트 수신
     window.addEventListener('issues-changed', loadIssues);
 
+    // 30초마다 이슈 목록 새로고침
+    const interval = setInterval(loadIssues, 30000);
+
     return () => {
-      window.removeEventListener('ws-message', loadIssues);
       window.removeEventListener('issues-changed', loadIssues);
+      clearInterval(interval);
     };
   }, [loadIssues]);
 

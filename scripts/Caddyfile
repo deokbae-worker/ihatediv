@@ -5,7 +5,10 @@
 			path /ws
 			path /ws/*
 		}
-		reverse_proxy @websocket localhost:8000
+		reverse_proxy @websocket localhost:8000 {
+			header_up Connection "Upgrade"
+			header_up Upgrade "websocket"
+		}
 
 		handle /api/* {
 			reverse_proxy localhost:8000 {
