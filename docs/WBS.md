@@ -12,7 +12,7 @@
   - QA 에이전트가 코드 리뷰에서 문제 발견 시 → development 단계로 복귀
   - 기획/디자인 산출물과 개발 결과물의 기대값 불일치 감지 로직
   - LLM 응답에서 "PASS"/"FAIL" 판단 기준 정의 및 파싱
-  
+
 - [x] **에이전트 간 데이터 흐름 완성**
   - 기획 → 디자인: 요구사항 전달
   - 디자인 → 개발: 설계 문서 전달
@@ -65,24 +65,29 @@
 ## 현재 상태 점검
 
 ### 완료된 작업
-- ✅ 에이전트 구조 리팩토링 (frontend + backend → development 통합)
-- ✅ 오케스트레이터 업데이트
-- ✅ KanbanBoard 기본 구조 및 에이전트 서버 연동
-- ✅ 불필요한 컴포넌트 삭제 (ReportingPath)
-- ✅ QA 피드백 루프 구현 (자동 테스트 실행 + pass/fail 판단)
-- ✅ 에이전트 간 데이터 흐름 완성 (이전 단계 결과를 컨텍스트로 전달)
-- ✅ 각 에이전트별 직무 설명서 작성 (docs/agents/)
-- ✅ GitHub API 클라이언트에 PR diff 조회 방법 추가
+- 에이전트 구조 리팩토링 (frontend + backend → development 통합)
+- 오케스트레이터 업데이트
+- KanbanBoard 기본 구조 및 에이전트 서버 연동
+- 불필요한 컴포넌트 삭제 (ReportingPath)
+- QA 피드백 루프 구현 (자동 테스트 실행 + pass/fail 판단)
+- 에이전트 간 데이터 흐름 완성 (이전 단계 결과를 컨텍스트로 전달)
+- 각 에이전트별 직무 설명서 작성 (docs/agents/)
+- GitHub API 클라이언트에 PR diff 조회 방법 추가
+- **워크스페이스 관리**: workspace.py (클론, 브랜치, 커밋, 푸시, 정리)
+- **보안 정책**: policy.py (보호 경로, 변경 파일 수 제한, 커밋 메시지 검증)
+- **개발 에이전트 실동작**: LLM 출력 파싱, 실제 코드 적용, 브랜치/커밋/푸시/PR 생성
+- **QA 기계적 판정**: type-check/test/build exit code 기반 1차 판정, 통과 후에만 LLM 리뷰
+- **오케스트레이터 이슈별 잠금**: 중복 작업 방지 (asyncio.Lock + 큐 키 추적)
 
 ### 진행 중인 작업
-- ✅ 배포 파이프라인 구현 완료
-- ✅ 대시보드 REST API 추가 (GET /api/issues, POST /api/update-stage)
-- ✅ 탭 내비게이션 통합 (작업보드 · 흐름도 · 성과 지표)
-- ✅ GITHUB_REPO 환경 변수 설정 (.env.example)
+- 배포 파이프라인 구현 완료
+- 대시보드 REST API 추가 (GET /api/issues, POST /api/update-stage)
+- 탭 내비게이션 통합 (작업보드 · 흐름도 · 성과 지표)
+- GITHUB_REPO 환경 변수 설정 (.env.example)
 
 ---
 
-## 기능 백로그 (추가할 만한 기능·요소) ✅
+## 기능 백로그 (추가할 만한 기능·요소)
 
 ### 1. 테스트 및 품질
 - [x] **프론트엔드 단위 테스트**: 컴포넌트 동작, 상태 관리 (Vitest)
@@ -109,7 +114,7 @@
 
 ---
 
-## 개선 백로그 (추가 제안) ✅
+## 개선 백로그 (추가 제안)
 
 ### 1. CI 파이프라인 구축
 - [x] `.github/workflows/ci.yml` 신설: PR 시 oxlint + Vitest + pytest + build 자동 실행

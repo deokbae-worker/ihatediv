@@ -7,6 +7,26 @@
 
 ---
 
+## [0.4.0] - 2026-12-12
+
+### Added
+- **워크스페이스 관리**: `agent-server/workspace.py` (저장소 클론, 브랜치 생성, 커밋, 푸시, 정리)
+- **보안 정책**: `agent-server/policy.py` (보호 경로, 변경 파일 수 제한 50개, 커밋 메시지 검증)
+- **개발 에이전트 실동작**: LLM 출력 파싱(`===FILE: path===`), 워크스페이스에 실제 코드 적용, 브랜치/커밋/푸시/PR 생성
+- **QA 기계적 판정**: type-check/test/build exit code 기반 1차 판정, 통과 후에만 LLM 리뷰 실행
+- **오케스트레이터 이슈별 잠금**: 동일 이슈·단계의 중복 작업 방지 (asyncio.Lock + 큐 키 추적)
+
+### Changed
+- **development.py**: 코멘트만 달던 방식에서 실제 코드 수정·PR 생성 방식으로 재작성
+- **qa.py**: 하드코딩된 Mac 경로 제거, WorkspaceManager 사용, 기계적 검사 우선 + 모호 시 FAIL
+
+### Fixed
+- **qa.py**: `await` 없는 GitHubClient 메서드 호출로 인한 실행 깨짐 수정
+- **orchestrator.py**: 동시 작업 처리 시 이슈별 잠금 미적용 문제 수정
+
+---
+
+
 ## [0.3.1] - 2026-12-12
 
 ### Fixed

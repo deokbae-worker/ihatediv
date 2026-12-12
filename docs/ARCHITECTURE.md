@@ -125,20 +125,20 @@ deploy_agent: CI/CD 파이프라인 실행, 배포
 ```python
 class PlanningAgent(BaseAgent):
     """기획 에이전트"""
-    
+
     def execute(self, context: Dict[str, Any]) -> AgentResult:
         # 1. 이슈 정보 추출
         issue_number = context["issue_number"]
-        
+
         # 2. 이전 단계 결과 참조 (如果有)
         previous_results = context.get("previous_results", {})
-        
+
         # 3. 프롬프트 구성
         prompt = self._build_prompt(issue_number, previous_results)
-        
+
         # 4. LLM 호출 (재시도 로직 포함)
         response = self._call_llm(prompt)
-        
+
         # 5. 결과 파싱 및 저장
         return AgentResult(success=True, data=response)
 ```
