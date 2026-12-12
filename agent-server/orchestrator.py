@@ -206,6 +206,11 @@ class Orchestrator:
         except Exception as e:
             print(f"캐시 저장 실패 (무시하고 계속): {e}")
 
+        # 배포를 실행했으면 승인을 소진해, 다음 배포 때 다시 승인을 받게 한다 (성공·실패 모두)
+        if task.stage == Stage.DEPLOY:
+            from approval import get_approval_queue
+            get_approval_queue().consume_approval(task.issue_number, task.stage.value)
+
         # 다음 단계로 전달
         if result.get('status') == 'success':
             print(f"작업 완료: {task.stage}")
