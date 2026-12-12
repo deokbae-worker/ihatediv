@@ -2,7 +2,7 @@ import { useState, useEffect, type Dispatch, type SetStateAction } from 'react';
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/react';
 import { api, type ApiIssue, type IssuePriority } from '../services/api';
 import { IssueDetailModal } from './IssueDetailModal';
-import { displayRepo } from '../services/format';
+import { displayRepo, issueRef } from '../services/format';
 
 // 단계 ID → 한국어 이름 매핑 (토스트 메시지용)
 const STAGE_NAMES: Record<string, string> = {
@@ -37,7 +37,7 @@ function CardSummary({ issue }: { issue: Issue }) {
   return (
     <>
       <div className="flex items-start justify-between mb-2">
-        <span className="text-xs font-mono text-crt-dim">#{issue.id}</span>
+        <span className="text-xs font-mono text-crt-dim">{issueRef(issue.repo, issue.id)}</span>
         {issue.priority && (
           <span className={`text-xs px-2 py-1 ${priorityBadgeClass(issue.priority)}`}>{issue.priority}</span>
         )}
@@ -100,7 +100,7 @@ function Card({ issue, onOpen }: CardProps) {
       ref={ref}
       className={`p-3 mb-2 transition-all border border-crt-line ${isDragging ? 'opacity-30' : 'hover:bg-crt-line/10'}`}
       role="group"
-      aria-label={`이슈 ${issue.id}: ${issue.title}`}
+      aria-label={`이슈 ${issueRef(issue.repo, issue.id)}: ${issue.title}`}
     >
       {/* 이 영역을 잡고 끈다 (터치는 길게 눌러 시작). 손잡이는 누르면 바로 끌기가 시작돼 클릭이 먹히지 않으므로 상세는 아래 버튼으로 연다 */}
       <div ref={handleRef} className="cursor-grab touch-manipulation">
@@ -110,7 +110,7 @@ function Card({ issue, onOpen }: CardProps) {
         type="button"
         onClick={onOpen}
         className="mt-2 w-full min-h-[36px] px-2 text-xs text-crt-dim border border-crt-line hover:text-crt-fg"
-        aria-label={`이슈 ${issue.id} 상세 열기`}
+        aria-label={`이슈 ${issueRef(issue.repo, issue.id)} 상세 열기`}
       >
         상세보기
       </button>
@@ -191,7 +191,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     try {
       // 백엔드에 단계 변경 요청 (라벨 수정 + 에이전트 할당 트리거)
       await api.updateStage(issue.repo, issue.id, newStage);
-      setFeedback({ type: 'success', message: `이슈 #${issue.id}가 ${STAGE_NAMES[newStage] ?? newStage}(으)로 이동했습니다.` });
+      setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}을(를) ${STAGE_NAMES[newStage] ?? newStage}(으)로 이동했습니다.` });
     } catch (error) {
       // 실패 시 원래 단계로 롤백
       setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, stage: oldStage } : i)));
@@ -209,7 +209,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
 
     try {
       await api.updatePriority(issue.repo, issue.id, priority);
-      setFeedback({ type: 'success', message: `이슈 #${issue.id}의 긴급도를 ${priority}(으)로 바꿨습니다.` });
+      setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}의 긴급도를 ${priority}(으)로 바꿨습니다.` });
     } catch (error) {
       setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, priority: oldPriority } : i)));
       setFeedback({ type: 'error', message: '긴급도 변경에 실패했습니다. 다시 시도해주세요.' });
