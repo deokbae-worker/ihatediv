@@ -2,16 +2,13 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import App from '../App';
 
-// GitHub 서비스 목킹
-vi.mock('../services/github', () => ({
-  githubService: {
-    fetchIssues: vi.fn().mockResolvedValue([]),
-    getIssuesStats: vi.fn().mockResolvedValue({
-      totalIssues: 0,
-      completedIssues: 0,
-      averageCompletionTime: '0시간',
-      stageData: []
-    })
+// 백엔드 API 클라이언트 목킹 (App이 실제 사용하는 서비스)
+vi.mock('../services/api', () => ({
+  api: {
+    getIssues: vi.fn().mockResolvedValue([]),
+    getRepos: vi.fn().mockResolvedValue([]),
+    createIssue: vi.fn(),
+    updateStage: vi.fn()
   }
 }));
 

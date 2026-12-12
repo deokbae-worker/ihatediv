@@ -202,6 +202,13 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
 
         logger.info("이슈 생성 완료", repo=repo, number=issue.get("number"))
 
+        # WebSocket으로 이슈 생성 알림 (다른 클라이언트 대시보드 갱신용)
+        await manager.broadcast({
+            "type": "issue_created",
+            "repo": repo,
+            "number": issue.get("number")
+        })
+
         return JSONResponse({
             "status": "success",
             "issue": issue
@@ -229,7 +236,7 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
                     labels = issue.get("labels", [])
 
                     # stage/* 라벨에서 단계 추출
-                    stage = "planning"  # 기본값
+                    stage = "pending"  # 기본값 (대기)
                     for label in labels:
                         if label.startswith("stage/"):
                             stage = label.replace("stage/", "")

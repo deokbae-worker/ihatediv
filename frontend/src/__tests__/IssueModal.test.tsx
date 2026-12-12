@@ -58,7 +58,8 @@ describe('IssueModal', () => {
     expect(mockGetRepos).toHaveBeenCalledTimes(1);
 
     // 옵션이 렌더링될 때까지 대기 (저장소가 로드되면 "불러오는 중" 옵션은 사라짐)
-    await screen.findByText('deokbae-worker/ihatediv');
+    // 옵션 표시 텍스트는 name만 사용 (deokbae-worker/ 제거)
+    await screen.findByText('ihatediv');
     const options = select.querySelectorAll('option');
     expect(options.length).toBe(2); // 목킹된 저장소 2개
   });

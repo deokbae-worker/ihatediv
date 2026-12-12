@@ -1,13 +1,28 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { api } from '../services/api';
 
+// 단계 ID → 한국어 이름 매핑 (토스트 메시지용)
+const STAGE_NAMES: Record<string, string> = {
+  pending: '대기',
+  kickoff: '착수',
+  planning: '기획',
+  design: '디자인',
+  development: '개발',
+  qa: 'QA',
+  deploy: '배포',
+  confirm: '확인',
+  review: '재고',
+  closed: '종료'
+};
+
+// API 타입과 동일하게 정의 (priority는 선택 사항)
 interface Issue {
   id: number;
   title: string;
   stage: string;
   repo: string;
-  priority: string;
+  priority?: string;
   labels: string[];
 }
 
@@ -23,28 +38,37 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
   // WebSocket 연결은 훅이 자동 관리 (메시지는 전역 이벤트로 수신)
   useWebSocket();
 
-  // WebSocket 메시지 리스너 설정 (연결 여부와 무관하게 항상 등록)
+  // 토스트 자동 제거: 메시지가 바뀌면 3초 후 사라진다
   useEffect(() => {
-    const handleMessage = (data: unknown) => {
-      if (typeof data === 'object' && data !== null && 'type' in data) {
-        const msg = data as { type: string; data?: Issue[] };
-        if (msg.type === 'issues' && Array.isArray(msg.data)) {
-          setIssues(msg.data);
-        }
-      }
-    };
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(null), 3000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
 
-    // WebSocket 메시지 리스너 (전역 이벤트)
-    const listener = (event: Event) => {
-      handleMessage((event as CustomEvent).detail);
-    };
+  // 이슈 목록 재조회 (WebSocket 메시지, 이슈 변경 이벤트에서 호출)
+  const loadIssues = useCallback(async () => {
+    try {
+      const data = await api.getIssues();
+      setIssues(data);
+    } catch (error) {
+      console.error('이슈 로딩 실패:', error);
+    }
+  }, []);
 
-    window.addEventListener('ws-message', listener);
+  // 마운트 시 초기 로드, 이후에는 이벤트 수신 시마다 재로딩
+  useEffect(() => {
+    loadIssues();
+
+    // 백엔드가 보내는 WebSocket 메시지(단계 변경 등) 수신 시 재로딩
+    window.addEventListener('ws-message', loadIssues);
+    // 이슈 등록 등 로컬 변경 후에도 갱신되도록 커스텀 이벤트 수신
+    window.addEventListener('issues-changed', loadIssues);
 
     return () => {
-      window.removeEventListener('ws-message', listener);
+      window.removeEventListener('ws-message', loadIssues);
+      window.removeEventListener('issues-changed', loadIssues);
     };
-  }, []);
+  }, [loadIssues]);
 
   // 단계별 이슈 그룹화 (10단계 시스템)
   const issuesByStage: Record<string, Issue[]> = {
@@ -69,7 +93,7 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
     }
   });
 
-  // 10단계 시스템: 단계별 담당자 아이콘 매핑
+  // 칸반 보드 컬럼 (10단계 시스템)
   const columns = [
     { id: 'pending', name: '대기' },
     { id: 'kickoff', name: '착수' },
@@ -86,6 +110,10 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
   const handleDragStart = (e: React.DragEvent, issue: Issue) => {
     setDraggedIssue(issue);
 
+    // 드래그 데이터 설정 (브라우저별 드롭 이벤트 호환성)
+    e.dataTransfer.setData('text/plain', String(issue.id));
+    e.dataTransfer.effectAllowed = 'move';
+
     // 커스텀 고스트 이미지 생성 (반투명한 카드 형태)
     const ghost = document.createElement('div');
     ghost.className = 'drag-ghost';
@@ -101,7 +129,6 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
 
     // 드래그 이미지 설정 (마우스 포인터 기준 오프셋)
     e.dataTransfer.setDragImage(ghost, 100, 20);
-    e.dataTransfer.effectAllowed = 'move';
 
     // 드래그 시작 후 고스트 제거 (브라우저가 이미지 캡처 후)
     setTimeout(() => document.body.removeChild(ghost), 0);
@@ -122,6 +149,10 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
     const issueId = draggedIssue.id;
     const oldStage = draggedIssue.stage;
 
+    // 드래그 상태는 즉시 해제 (API 완료까지 카드 하이라이트가 남지 않도록)
+    setDraggedIssue(null);
+    setDragOverStage(null);
+
     // 낙관적 업데이트 (optimistic update)
     setIssues(prev =>
       prev.map(issue =>
@@ -132,7 +163,7 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
     try {
       // 백엔드에 단계 변경 요청 (라벨 수정 + 에이전트 할당 트리거)
       await api.updateStage(issueId, newStage);
-      setFeedback({ type: 'success', message: `이슈 #${issueId}가 ${newStage} 단계로 이동했습니다.` });
+      setFeedback({ type: 'success', message: `이슈 #${issueId}가 ${STAGE_NAMES[newStage] ?? newStage}(으)로 이동했습니다.` });
     } catch (error) {
       // 실패 시 원래 단계로 롤백
       setIssues(prev =>
@@ -142,14 +173,11 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
       );
       setFeedback({ type: 'error', message: '단계 변경에 실패했습니다. 다시 시도해주세요.' });
       console.error('단계 변경 실패:', error);
-    } finally {
-      setDraggedIssue(null);
-      setDragOverStage(null);
     }
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 h-full" role="application" aria-label="대시보드">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 h-full" style={{ gap: '40px' }} role="application" aria-label="대시보드">
       {columns.map((column) => (
         <div
           key={column.id}
@@ -226,7 +254,7 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
         </div>
       )}
 
-      {/* 단계 변경 피드백 메시지 */}
+      {/* 단계 변경 피드백 메시지 (3초 후 자동 사라짐) */}
       {feedback && (
         <div
           className={`fixed bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg shadow-lg z-50 ${

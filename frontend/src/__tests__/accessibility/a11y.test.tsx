@@ -1,6 +1,17 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { axe } from 'vitest-axe';
+
+// 백엔드 API 클라이언트 목킹 (접근성 검사 시 실제 네트워크 호출 방지)
+vi.mock('../../services/api', () => ({
+  api: {
+    getIssues: vi.fn().mockResolvedValue([]),
+    getRepos: vi.fn().mockResolvedValue([]),
+    createIssue: vi.fn(),
+    updateStage: vi.fn()
+  }
+}));
+
 import App from '../../App';
 
 describe('접근성 테스트', () => {

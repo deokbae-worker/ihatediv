@@ -45,6 +45,8 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
       setTitle('');
       setDescription('');
       setPriority('보통');
+      // 대시보드(칸반 보드, 현황판)가 즉시 갱신되도록 변경 이벤트 발생
+      window.dispatchEvent(new Event('issues-changed'));
       onClose();
     } catch (err) {
       // 실패 사유를 사용자에게 보여준다 (조용히 실패하지 않도록)
