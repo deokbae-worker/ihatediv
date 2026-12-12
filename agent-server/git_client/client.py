@@ -126,11 +126,11 @@ class GitHubClient:
             raise
     
     def create_issue(self, repo: str, title: str, body: str, labels: List[str] = None) -> Dict[str, Any]:
-        """이슈 생성"""
+        """이슈 생성 (PyGithub은 labels=None 불가 → 빈 리스트로 변환해 전달)"""
         try:
             self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
-            issue = repo_obj.create_issue(title=title, body=body, labels=labels)
+            issue = repo_obj.create_issue(title=title, body=body, labels=labels or [])
             return {
                 "number": issue.number,
                 "title": issue.title,
