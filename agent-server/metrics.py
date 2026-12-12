@@ -41,7 +41,7 @@ class AgentMetrics:
         return self.prompt_tokens + self.completion_tokens
 
     def to_dict(self) -> Dict[str, Any]:
-        """辞書型で返却"""
+        """Dict 형식으로 반환"""
         return {
             'agent': self.agent_name,
             'action': self.action,
@@ -111,5 +111,5 @@ def get_metrics() -> MetricsTracker:
 
 
 def track_agent(agent_name: str, action: str):
-        """데코레이터 없이 간단히 사용"""
+    """데코레이터 없이 간단히 사용"""
     return get_metrics().create(agent_name, action)
