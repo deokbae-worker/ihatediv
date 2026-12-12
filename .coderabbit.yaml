@@ -1,0 +1,101 @@
+# CodeRabbit 설정 파일
+# https://docs.coderabbit.ai/
+
+language: ko  # 한국어 코멘트
+tone: strict  # 엄격한 모드 (중복 코드, 보안 취약점, 성능 문제 등 자동 분석)
+
+# 리뷰 범위
+review:
+  # 중복 코드 감지
+  detect_duplicate_code: true
+
+  # 보안 취약점 검사
+  security_check: true
+
+  # 성능 문제 분석
+  performance_analysis: true
+
+# 코멘트 형식 및 규칙
+comments:
+  # 모든 코멘트는 한국어로 작성
+  language: ko
+
+  # 커밋 메시지 형식 검사 (Conventional Commits)
+  commit_message:
+    enabled: true
+    allowed_types:
+      - feat
+      - fix
+      - docs
+      - test
+      - style
+      - refactor
+      - perf
+      - ci
+      - build
+      - chore
+
+# 리뷰 기준 정의
+rules:
+  # 파일 크기 제한
+  max_file_size:
+    enabled: true
+    limit: 1000  # lines
+
+  # 함수 복잡도 제한
+  max_function_complexity:
+    enabled: true
+    limit: 10  # cyclomatic complexity
+
+  # 중복 코드 감지 기준
+  duplicate_code:
+    enabled: true
+    threshold: 5  # lines
+
+  # 하드코딩된 비밀값 감지
+  secrets_detection:
+    enabled: true
+
+# Branch별 리뷰 설정
+branch_specific_rules:
+  # main 브랜치에 PR 생성 시 엄격한 검사
+  main:
+    mode: strict
+    required_checks:
+      - lint
+      - test
+      - build
+
+  # develop 브랜치에 PR 생성 시 일반 검사
+  develop:
+    mode: normal
+    required_checks:
+      - lint
+      - test
+
+# 예외 처리 (리뷰에서 제외할 파일)
+ignore_patterns:
+  - "node_modules/**"
+  - "**/*.lock"
+  - "**/dist/**"
+  - "**/build/**"
+  - "*.min.js"
+  - "*.min.css"
+
+# PR 생성 시 자동 리뷰 코멘트 등록
+pull_request:
+  auto_review:
+    enabled: true
+    draft_prs: false  # 초안 PR은 리뷰 제외 (코스트 절약)
+
+# 코드 리뷰 형식
+review_format:
+  # 이모지 사용 금지 (중국어 문자열 출력 금지 규칙)
+  use_emoji: false
+
+  # 코드 블록 형식 사용
+  use_code_blocks: true
+
+  # 요약形式
+  summary:
+    enabled: true
