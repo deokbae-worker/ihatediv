@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useWebSocket } from '../hooks/useWebSocket';
+import { api } from '../services/api';
 
 interface Issue {
   id: number;
@@ -96,12 +97,8 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
     );
 
     try {
-      // 백엔드에 단계 변경 요청
-      await fetch(`/api/issues/${issueId}/stage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stage: newStage })
-      });
+      // 백엔드에 단계 변경 요청 (라벨 수정)
+      await api.updateStage(issueId, newStage);
     } catch (error) {
       console.error('단계 변경 실패:', error);
     } finally {

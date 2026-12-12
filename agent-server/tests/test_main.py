@@ -81,3 +81,66 @@ def test_update_stage_invalid_stage(client, auth_headers):
         "stage": "invalid-stage"
     }, headers=auth_headers)
     assert response.status_code == 400
+
+
+def test_get_repos(client, auth_headers):
+    """저장소 목록 조회 — GitHubClient.get_repos() 목킹"""
+    mock_repos = [
+        {"name": "repo1", "full_name": "owner/repo1", "private": False},
+        {"name": "repo2", "full_name": "owner/repo2", "private": True}
+    ]
+    with patch("main.orchestrator.github.get_repos", return_value=mock_repos):
+        response = client.get("/api/repos", headers=auth_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["repos"] == mock_repos
+    assert len(data["repos"]) == 2
+
+
+def test_create_issue_success(client, auth_headers):
+    """이슈 생성 성공 — GitHubClient.create_issue() 목킹"""
+    mock_issue = {"number": 1, "title": "test issue", "body": "test desc"}
+    with patch("main.orchestrator.github.create_issue", return_value=mock_issue) as mock_create:
+        response = client.post("/api/issues", json={
+            "repo": "owner/repo",
+            "title": "test issue",
+            "description": "test desc"
+        }, headers=auth_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "success"
+    assert data["issue"]["number"] == 1
+    mock_create.assert_called_once()
+
+
+def test_create_issue_missing_repo(client, auth_headers):
+    """repo 없이 이슈 생성 시도"""
+    response = client.post("/api/issues", json={
+        "title": "test"
+    }, headers=auth_headers)
+    assert response.status_code == 400
+
+
+def test_create_issue_missing_title(client, auth_headers):
+    """title 없이 이슈 생성 시도"""
+    response = client.post("/api/issues", json={
+        "repo": "owner/repo"
+    }, headers=auth_headers)
+    assert response.status_code == 400
+
+
+def test_update_stage_success(client, auth_headers):
+    """단계 변경 성공 — GitHubClient 메서드 목킹"""
+    mock_issue = {"number": 1, "labels": ["stage/planning"]}
+    with patch("main.orchestrator.github.get_issue", return_value=mock_issue), \
+         patch("main.orchestrator.github.remove_label", return_value=True), \
+         patch("main.orchestrator.github.add_labels", return_value=True):
+        response = client.post("/api/update-stage", json={
+            "issue_id": 1,
+            "stage": "development"
+        }, headers=auth_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "success"
+    assert data["new_stage"] == "development"
+    assert data["issue_id"] == 1

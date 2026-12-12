@@ -24,6 +24,15 @@ case "${1:-start}" in
     npm run build > "$LOG_DIR/build.log 2>&1"
 
     # 3. Caddy (리버스 프록시, 포트 8080)
+    # Caddy가 /api/* 요청에 주입할 API Key를 .env에서 읽는다 (브라우저 미노출)
+    if [ -f "$PROJECT_DIR/agent-server/.env" ]; then
+      _key=$(grep '^IHATEDIV_API_KEY=' "$PROJECT_DIR/agent-server/.env" | head -1 | cut -d'=' -f2-)
+      # 값 양 끝의 따옴표 제거 (단일/이중 모두 처리)
+      _key="${_key%\"}"; _key="${_key#\"}"
+      _key="${_key%\'}"; _key="${_key#\'}"
+      export IHATEDIV_API_KEY="$_key"
+    fi
+
     echo "  → Caddy 시작 (포트 8080)..."
     caddy start --config "$PROJECT_DIR/scripts/Caddyfile" > "$LOG_DIR/caddy.log 2>&1" &
     echo $! > "$LOG_DIR/caddy.pid"

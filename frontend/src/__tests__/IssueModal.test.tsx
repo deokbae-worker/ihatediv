@@ -1,0 +1,125 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { IssueModal } from '../components/IssueModal';
+
+// API 클라이언트 목킹 — getRepos(저장소 목록)와 createIssue(이슈 생성)만 필요
+// vi.mock은 최상위로 호이스팅되므로 getter로 참조를 지연시킨다 (TDZ 방지)
+const mockGetRepos = vi.fn();
+const mockCreateIssue = vi.fn();
+
+vi.mock('../services/api', () => ({
+  api: {
+    get getRepos() {
+      return mockGetRepos;
+    },
+    get createIssue() {
+      return mockCreateIssue;
+    }
+  }
+}));
+
+const MOCK_REPOS = [
+  { name: 'ihatediv', full_name: 'deokbae-worker/ihatediv', private: false },
+  { name: 'other-repo', full_name: 'deokbae-worker/other-repo', private: true }
+];
+
+describe('IssueModal', () => {
+  beforeEach(() => {
+    mockGetRepos.mockReset().mockResolvedValue(MOCK_REPOS);
+    mockCreateIssue.mockReset().mockResolvedValue({ number: 1, title: '테스트', body: '' });
+  });
+
+  it('저장소 → 제목 → 내용 순서로 입력 필드가 표시된다', () => {
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+
+    const repoSelect = screen.getByLabelText('저장소');
+    const titleInput = screen.getByLabelText('제목');
+    const descTextarea = screen.getByLabelText('내용');
+
+    expect(repoSelect).toBeInTheDocument();
+    expect(titleInput).toBeInTheDocument();
+    expect(descTextarea).toBeInTheDocument();
+
+    // DOM 순서가 저장소 → 제목 → 내용인지 확인
+    const fields = [repoSelect, titleInput, descTextarea];
+    for (let i = 0; i < fields.length - 1; i++) {
+      expect(fields[i].compareDocumentPosition(fields[i + 1])).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    }
+  });
+
+  it('저장소 셀렉터에 getRepos 응답이 표시된다', async () => {
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+
+    // getRepos가 호출될 때까지 대기
+    const select = await screen.findByRole('combobox');
+    expect(mockGetRepos).toHaveBeenCalledTimes(1);
+
+    // 옵션이 렌더링될 때까지 대기 (저장소가 로드되면 "불러오는 중" 옵션은 사라짐)
+    await screen.findByText('deokbae-worker/ihatediv');
+    const options = select.querySelectorAll('option');
+    expect(options.length).toBe(2); // 목킹된 저장소 2개
+  });
+
+  it('등록 버튼으로 제출하면 createIssue가 선택한 저장소·제목·내용으로 호출된다', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<IssueModal isOpen={true} onClose={onClose} />);
+
+    // 저장소 선택 (두 번째 옵션)
+    const select = await screen.findByRole('combobox');
+    await user.selectOptions(select, 'deokbae-worker/other-repo');
+
+    // 제목과 내용 입력
+    await user.type(screen.getByLabelText('제목'), '새 기능 추가');
+    await user.type(screen.getByLabelText('내용'), '설명 텍스트');
+
+    // 등록 버튼 클릭
+    await user.click(screen.getByRole('button', { name: '등록' }));
+
+    // createIssue가 올바른 인자로 호출되었는지 확인
+    expect(mockCreateIssue).toHaveBeenCalledWith(
+      'deokbae-worker/other-repo',
+      '새 기능 추가',
+      '설명 텍스트'
+    );
+    // 제출 성공 시 onClose 호출
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('닫기(✕) 버튼으로 모달을 닫을 수 있다', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<IssueModal isOpen={true} onClose={onClose} />);
+
+    await user.click(screen.getByRole('button', { name: '닫기' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('취소 버튼으로 모달을 닫을 수 있다', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<IssueModal isOpen={true} onClose={onClose} />);
+
+    await user.click(screen.getByRole('button', { name: '취소' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('제목이 없으면 등록 버튼이 비활성화된다', async () => {
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+
+    // 저장소는 선택하되 제목이 없는 상태
+    const select = await screen.findByRole('combobox');
+    await userEvent.setup().selectOptions(select, 'deokbae-worker/ihatediv');
+
+    const submitBtn = screen.getByRole('button', { name: '등록' });
+    expect(submitBtn).toBeDisabled();
+  });
+
+  it('isOpen이 false면 아무것도 렌더링하지 않는다', () => {
+    const { container } = render(<IssueModal isOpen={false} onClose={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});

@@ -60,6 +60,26 @@ class GitHubClient:
             # 기타 오류
             raise Exception(f"GitHub API 오류 ({operation}): {e}")
     
+    def get_repos(self, max_count: int = 100) -> List[Dict[str, Any]]:
+        """계정의 저장소 목록 조회 (업데이트 순)"""
+        try:
+            self._check_rate_limit()
+            user = self.client.get_user()
+            # type="owner"는 본인이 소유한 저장소만, sort="updated"는 최근 업데이트 순
+            repos = user.get_repos(sort="updated", type="owner")
+
+            result = []
+            for repo in list(repos)[:max_count]:  # rate limit 고려
+                result.append({
+                    "name": repo.name,
+                    "full_name": repo.full_name,
+                    "private": repo.private
+                })
+            return result
+        except GithubException as e:
+            self._handle_github_error(e, "저장소 목록 조회")
+            raise
+
     def get_issue(self, repo: str, issue_number: int) -> Dict[str, Any]:
         """이슈 조회"""
         try:
