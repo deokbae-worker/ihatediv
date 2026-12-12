@@ -4,6 +4,7 @@ ihatediv Agent Orchestrator
 
 이슈별 잠금(per-issue lock)으로 동시 진행을 방지하고,
 중복 작업을 걸러낸다.
+배포 단계 전 승인 메커니즘을 통해 사용자 승인을 받는다.
 """
 
 import asyncio
@@ -37,7 +38,7 @@ class Task:
 
 
 class Orchestrator:
-    """에이전트 오케스트레이터 (이슈별 잠금 포함)"""
+    """에이전트 오케스트레이터 (이슈별 잠금 + 승인 메커니즘 포함)"""
 
     def __init__(self):
         self.task_queue: asyncio.Queue[Task] = asyncio.Queue()
@@ -93,6 +94,14 @@ class Orchestrator:
 
     async def _execute_task(self, task: Task):
         """작업을 실행"""
+        # 배포 단계인 경우 승인 확인
+        if task.stage == Stage.DEPLOY:
+            approval_status = self._check_approval(task.issue_number)
+            if not approval_status.get("approved", False):
+                # 승인 필요: 이슈에 코멘트 생성 및 대기열에 추가
+                await self._request_approval(task)
+                return
+
         agent = self.get_agent(task.stage)
 
         if not agent:
@@ -118,6 +127,55 @@ class Orchestrator:
         # 다음 단계로 전달
         if result.get('success'):
             print(f"작업 완료: {task.stage}")
+
+    def _check_approval(self, issue_number: int) -> Dict[str, Any]:
+        """승인 상태 확인 (ApprovalQueue에서)"""
+        from approval import get_approval_queue
+
+        queue = get_approval_queue()
+        approval = queue.get_approval_status(issue_number)
+
+        return {
+            "approved": approval is not None and approval.get("status") == "approved",
+            "approval": approval
+        }
+
+    async def _request_approval(self, task: Task):
+        """승인 요청 (이슈에 코멘트 생성)"""
+        from approval import get_approval_queue
+
+        queue = get_approval_queue()
+
+        # 승인 요청 생성
+        request_data = queue.request_approval(task.issue_number, task.stage.value)
+
+        # 이슈에 승인 요청 코멘트 생성
+        title = f"🔔 승인 요청 - {task.stage.value} 단계"
+        body = f"""
+##ihatediv Agent
+
+**이슈 #{task.issue_number}**의 **{task.stage.value}** 단계 진행을 위해 승인이 필요합니다.
+
+### 변경 사항
+- 이전 단계의 결과를based한 작업 수행
+
+### 승인 방법
+웹 대시보드에서 "승인" 버튼을 클릭하거나, 아래 코멘트에 `/approve`를 입력하세요.
+
+---
+*ihatediv 자동화 시스템*
+"""
+
+        # GitHub에 코멘트 생성 (git_client의 add_comment 메서드 사용)
+        try:
+            self.github.add_comment(
+                f"{task.repo_owner}/{task.repo_name}",
+                task.issue_number,
+                body
+            )
+            print(f"승인 요청 코멘트 생성: 이슈 #{task.issue_number}")
+        except Exception as e:
+            print(f"승인 요청 코멘트 생성 실패 (webhook): {e}")
 
     def get_agent(self, stage: Stage):
         """단계에 해당하는 에이전트 반환"""
