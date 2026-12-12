@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Optional, List
 
 
 class WorkspaceError(Exception):
@@ -122,6 +122,44 @@ class WorkspaceManager:
         path = self.root / owner / name
         if path.exists():
             shutil.rmtree(path)
+
+    def get_repo_size_mb(self, owner: str, name: str) -> int:
+        """저장소의 로컬 크기 (MB) 반환"""
+        path = self.root / owner / name
+        if not path.exists():
+            return 0
+
+        total_size = 0
+        for dirpath, _dirnames, filenames in os.walk(path):
+            for filename in filenames:
+                filepath = Path(dirpath) / filename
+                total_size += filepath.stat().st_size
+
+        return round(total_size / (1024 * 1024), 1)
+
+    def list_repos(self) -> List[dict]:
+        """로컬에 있는 모든 저장소 목록"""
+        repos = []
+
+        if not self.root.exists():
+            return repos
+
+        for owner_dir in self.root.iterdir():
+            if not owner_dir.is_dir():
+                continue
+
+            for repo_dir in owner_dir.iterdir():
+                if not repo_dir.is_dir() or not (repo_dir / ".git").exists():
+                    continue
+
+                repos.append({
+                    'owner': owner_dir.name,
+                    'name': repo_dir.name,
+                    'path': str(repo_dir),
+                    'size_mb': self.get_repo_size_mb(owner_dir.name, repo_dir.name)
+                })
+
+        return repos
 
 
 # 전역 인스턴스
