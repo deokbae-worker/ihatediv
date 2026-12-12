@@ -5,10 +5,14 @@ import { ErrorBoundary } from './components/error/ErrorBoundary';
 import { ConnectionStatus } from './components/ConnectionStatus';
 import { AgentSummary } from './components/AgentSummary';
 import { api, type ApiIssue } from './services/api';
+import { useWebSocket } from './hooks/useWebSocket';
 
 function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [issues, setIssues] = useState<ApiIssue[]>([]);
+
+  // WebSocket 연결 (실시간 업데이트용)
+  useWebSocket(); // WebSocket 연결만 유지, 상태는 사용하지 않음
 
   // 이슈 데이터 로드 (재로딩 함수는 참조 안정성을 위해 useCallback 사용)
   const loadIssues = useCallback(async () => {
@@ -20,19 +24,18 @@ function App() {
     }
   }, []);
 
-  // 마운트 시 초기 로드, 이후에는 이슈 변경 이벤트 수신 시 재로딩
+  // 마운트 시 초기 로드, 이후에는 WebSocket 메시지 또는 이슈 변경 이벤트 수신 시 재로딩
   useEffect(() => {
     loadIssues();
 
+    // 백엔드가 보내는 WebSocket 메시지(이슈 생성, 단계 변경 등) 수신 시 재로딩
+    window.addEventListener('ws-message', loadIssues);
     // 이슈 등록 등 로컬 변경 후에도 갱신되도록 커스텀 이벤트 수신
     window.addEventListener('issues-changed', loadIssues);
 
-    // 30초마다 이슈 목록 새로고침
-    const interval = setInterval(loadIssues, 30000);
-
     return () => {
+      window.removeEventListener('ws-message', loadIssues);
       window.removeEventListener('issues-changed', loadIssues);
-      clearInterval(interval);
     };
   }, [loadIssues]);
 

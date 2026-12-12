@@ -4,7 +4,7 @@ import { StageBoard } from '../components/StageBoard';
 
 // WebSocket 훅 목킹 (연결되지 않은 상태)
 vi.mock('../hooks/useWebSocket', () => ({
-  usePolling: () => ({
+  useWebSocket: () => ({
     isConnected: false,
     connect: vi.fn(),
     disconnect: vi.fn(),
