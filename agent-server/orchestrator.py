@@ -9,12 +9,16 @@ ihatediv Agent Orchestrator
 """
 
 import asyncio
+from dotenv import load_dotenv
 from typing import Dict, Any, Optional, Set, List
 from dataclasses import dataclass
 from enum import Enum
 from llm.client import LLMClient
 from git_client.client import GitHubClient
 from cache.sqlite_cache import SQLiteCache, AgentResult
+
+# 모듈 맨 아래에서 전역 인스턴스를 만들 때 GITHUB_TOKEN 등이 이미 읽혀 있어야 하므로 여기서 먼저 로드한다
+load_dotenv()
 
 
 class Stage(str, Enum):

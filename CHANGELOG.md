@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.9.1 - 2026-12-13
+
+### 수정
+- 서버 재기동 후 이슈 목록이 비던 문제: 전역 오케스트레이터가 `.env`를 읽기 전에 GitHub 클라이언트를 만들어 토큰이 비어 있었음(`orchestrator.py`에서 `load_dotenv()`를 먼저 호출)
+
 ## 0.9.0 - 2026-12-13
 
 ### 추가
