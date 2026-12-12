@@ -84,6 +84,19 @@
 - 대시보드 REST API 추가 (GET /api/issues, POST /api/update-stage)
 - GITHUB_REPO 환경 변수 설정 (.env.example)
 
+### 배포 완료 (2026-12-12)
+- [x] **v0.9.0 배포**: PR #53 병합, 서버 재시작 완료
+- [x] **멀티 리포지토리 지원**: GITHUB_REPOS 환경 변수 (쉼표 구분)
+- [x] **SQLite 캐싱**: 오케스트레이터 상태 영구 저장
+- [x] **API 문서 자동화**: Pydantic 응답 모델 + OpenAPI → TypeScript 타입 동기화
+- [x] **WebSocket 재연결 UI 강화**: ConnectionStatus 컴포넌트, 재시도 상태 표시
+- [x] **에이전트별 이슈 요약**: AgentSummary 컴포넌트, 에이전트별 보유 이슈 수 표시
+- [x] **현황판 재설계**: Total/Task로 변경, 완료율·평균 소요 시간 제거
+- [x] **헤더 간소화**: 버전 정보 제거, 연결 상태만 표시
+- [x] **모달 리사이즈 방지**: 이슈 등록 모달의 내용 리사이즈 차단
+- [x] **플로팅 버튼 safe area 대응**: 모바일 홈바 영역에 자동 대응
+- **v0.9.0 배포 완료**: 멀티 리포지토리 지원, SQLite 캐싱, API 문서 자동화, WebSocket 재연결 UI 강화
+
 
 ### 2026-12-12 대시보드 및 API 개선 (v0.9.0)
 - [x] **멀티 리포지토리 지원**: GITHUB_REPOS 환경 변수 (쉼표 구분), /api/issues에서 여러 저장소 이슈 집계
