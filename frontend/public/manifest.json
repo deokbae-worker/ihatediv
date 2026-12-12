@@ -24,5 +24,14 @@
       "sizes": "512x512",
       "type": "image/png"
     }
-  ]
+  ],
+  "display_override": [
+    "standalone",
+    "fullscreen",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "lang": "ko",
+  "dir": "ltr",
+  "scope": "/"
 }
