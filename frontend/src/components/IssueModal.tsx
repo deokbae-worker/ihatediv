@@ -106,7 +106,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
                 {repos.length === 0 && <option value="">저장소를 불러오는 중...</option>}
                 {repos.map((r) => (
                   <option key={r.full_name} value={r.full_name}>
-                    {r.full_name}
+                    {r.name}
                   </option>
                 ))}
               </select>
