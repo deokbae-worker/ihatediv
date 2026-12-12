@@ -1191,9 +1191,9 @@ body::after {
   overflow: hidden; /* 내용 오버플로 방지 */
 }
 
-/* 모달 내 textarea는 세로 리사이즈만 허용 */
+/* 모달 내 textarea는 리사이즈 불가 (고정 크기) */
 [role="dialog"] textarea {
-  resize: vertical;
+  resize: none;
 }
 
 /* 모달 내 input은 리사이즈 불가 (고정 크기) */
