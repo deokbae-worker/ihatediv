@@ -16,12 +16,10 @@ vi.mock('../services/github', () => ({
 }));
 
 describe('App', () => {
-  it('헤더에 로고와 버전이 표시된다', () => {
+  it('헤더에 로고가 표시된다', () => {
     render(<App />);
     // Teko 폰트 텍스트 로고 확인
     expect(screen.getByText('ihatediv')).toBeInTheDocument();
-    // 버전은 package.json에서 주입되므로 특정 값이 아닌 형식으로 검사
-    expect(screen.getByText(/^v\d+\.\d+\.\d+$/)).toBeInTheDocument();
   });
 
   it('현황판 섹션이 표시된다', () => {

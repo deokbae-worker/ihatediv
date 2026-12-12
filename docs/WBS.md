@@ -84,6 +84,19 @@
 - 대시보드 REST API 추가 (GET /api/issues, POST /api/update-stage)
 - GITHUB_REPO 환경 변수 설정 (.env.example)
 
+
+### 2026-12-12 대시보드 및 API 개선 (v0.9.0)
+- [x] **멀티 리포지토리 지원**: GITHUB_REPOS 환경 변수 (쉼표 구분), /api/issues에서 여러 저장소 이슈 집계
+- [x] **SQLite 캐싱 도입**: orchestrator.py에 SQLiteCache 통합, 서버 재시작 후에도 상태 유지
+- [x] **API 문서 자동화**: models.py에 Pydantic 응답 모델 추가, OpenAPI 스키마 → TypeScript 타입 동기화
+- [x] **WebSocket 재연결 UI 강화**: ConnectionStatus 컴포넌트, 재시도 상태 표시 (시도 횟수, 남은 시간)
+- [x] **에이전트별 이슈 요약**: AgentSummary 컴포넌트, 에이전트별 보유 이슈 수 표시 (0개인 에이전트는 숨김)
+- [x] **현황판 재설계**: 총 이슈/완료된 이슈 → Total/Task로 변경, 완료율·평균 소요 시간 제거
+- [x] **헤더 간소화**: 버전 정보 제거, 연결 상태만 표시
+- [x] **모달 리사이즈 방지**: 이슈 등록 모달의 내용 리사이즈 차단 (CSS)
+- [x] **플로팅 버튼 safe area 대응**: 모바일 홈바 영역에 자동 대응 (env(safe-area-inset-bottom))
+- [x] **알림 시스템 재시도 큐**: notification.py에 실패한 알림 재시도 로직 추가
+
 ### 2026-12-12 UI/UX 개선 (v0.8.0)
 - [x] **StageBoard 이름 변경**: KanbanBoard → StageBoard (10단계 시스템에 맞춤)
 - [x] **10단계 시스템**: 대기, 착수, 기획, 디자인, 개발, QA, 배포, 확인, 재검토, 종료

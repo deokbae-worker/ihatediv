@@ -7,6 +7,10 @@ GitHub 웹훅을 받아서 에이전트를 트리거하는 오케스트레이터
 from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect, Header, Depends
 from fastapi.responses import JSONResponse
 from auth import verify_api_key
+from models import (
+    RepoListResponse, IssueListResponse, IssueCreateResponse,
+    StageUpdateRequest, StageUpdateResponse
+)
 import os
 import json
 import asyncio
@@ -24,7 +28,21 @@ app = FastAPI(title="ihatediv Agent Server", version="1.0.0")
 
 # 환경 변수
 GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
-GITHUB_REPO = os.getenv("GITHUB_REPO", "deokbae-worker/ihatediv")
+
+# 멀티 리포지토리 지원: GITHUB_REPOS (쉼표 구분) 또는 GITHUB_REPO (단일, 폴백)
+def _parse_repos() -> list[str]:
+    """저장소 목록 파싱: GITHUB_REPOS(쉼표 구분) 우선, 없으면 GITHUB_REPO"""
+    repos_env = os.getenv("GITHUB_REPOS", "")
+    if repos_env:
+        # 쉼표로 구분된 저장소 목록 (공백 제거, 빈 문자열 제외)
+        return [r.strip() for r in repos_env.split(",") if r.strip()]
+    # 폴백: 단일 저장소 (하위 호환성)
+    return [os.getenv("GITHUB_REPO", "deokbae-worker/ihatediv")]
+
+GITHUB_REPOS = _parse_repos()
+# 단일 저장소 참조용 (기본값: 첫 번째 저장소)
+GITHUB_REPO = GITHUB_REPOS[0] if GITHUB_REPOS else "deokbae-worker/ihatediv"
+
 LM_STUDIO_URL = os.getenv("LM_STUDIO_URL", "http://localhost:1234/v1")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/v1")
 
@@ -145,7 +163,7 @@ async def github_webhook(request: Request):
         "issue": issue_number
     })
 
-@app.get("/api/repos")
+@app.get("/api/repos", response_model=RepoListResponse)
 async def get_repos(api_key: str = Depends(verify_api_key)):
     """계정의 저장소 목록 조회 (이슈 등록 모달용)"""
     logger.info("저장소 목록 조회 요청")
@@ -161,7 +179,7 @@ async def get_repos(api_key: str = Depends(verify_api_key)):
         raise HTTPException(status_code=500, detail=f"저장소 목록 조회 실패: {str(e)}")
 
 
-@app.post("/api/issues")
+@app.post("/api/issues", response_model=IssueCreateResponse)
 async def create_issue(request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 생성 (저장소별 동적 호출)"""
     body = await request.json()
@@ -194,50 +212,57 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
         raise HTTPException(status_code=500, detail=f"이슈 생성 실패: {str(e)}")
 
 
-@app.get("/api/issues")
+@app.get("/api/issues", response_model=IssueListResponse)
 async def get_issues(api_key: str = Depends(verify_api_key)):
-    """이슈 목록 조회 (대시보드용)"""
-    logger.info("이슈 목록 조회 요청")
-    
+    """이슈 목록 조회 (대시보드용, 멀티 리포지토리 지원)"""
+    logger.info("이슈 목록 조회 요청", repos=GITHUB_REPOS)
+
     try:
-        issues = orchestrator.github.get_issues(GITHUB_REPO, state="open")
-        
-        # 각 이슈를 단계별 카드로 변환
-        result = []
-        for issue in issues:
-            labels = issue.get("labels", [])
+        all_issues = []
 
-            # stage/* 라벨에서 단계 추출
-            stage = "planning"  # 기본값
-            for label in labels:
-                if label.startswith("stage/"):
-                    stage = label.replace("stage/", "")
-                    break
+        # 각 저장소에서 이슈 조회 및 집계
+        for repo in GITHUB_REPOS:
+            try:
+                issues = orchestrator.github.get_issues(repo, state="open")
 
-            # priority/* 라벨에서 우선순위 추출
-            priority = "보통"  # 기본값
-            for label in labels:
-                if label.startswith("priority/"):
-                    priority = label.replace("priority/", "")
-                    break
+                for issue in issues:
+                    labels = issue.get("labels", [])
 
-            result.append({
-                "id": issue["number"],
-                "title": issue["title"],
-                "stage": stage,
-                "repo": issue.get("repo", GITHUB_REPO),
-                "priority": priority,
-                "labels": labels
-            })
-        
-        logger.info("이슈 목록 조회 완료", count=len(result))
-        return JSONResponse({"issues": result})
-    
+                    # stage/* 라벨에서 단계 추출
+                    stage = "planning"  # 기본값
+                    for label in labels:
+                        if label.startswith("stage/"):
+                            stage = label.replace("stage/", "")
+                            break
+
+                    # priority/* 라벨에서 우선순위 추출
+                    priority = "보통"  # 기본값
+                    for label in labels:
+                        if label.startswith("priority/"):
+                            priority = label.replace("priority/", "")
+                            break
+
+                    all_issues.append({
+                        "id": issue["number"],
+                        "title": issue["title"],
+                        "stage": stage,
+                        "repo": issue.get("repo", repo),
+                        "priority": priority,
+                        "labels": labels
+                    })
+            except Exception as repo_error:
+                # 특정 저장소 조회 실패 시 로그만 남기고 계속 진행
+                logger.warning("저장소 이슈 조회 실패", repo=repo, error=str(repo_error))
+                continue
+
+        logger.info("이슈 목록 조회 완료", count=len(all_issues), repos=len(GITHUB_REPOS))
+        return JSONResponse({"issues": all_issues, "repos": GITHUB_REPOS})
+
     except Exception as e:
         logger.error("이슈 목록 조회 실패", error=str(e))
         raise HTTPException(status_code=500, detail=f"이슈 조회 실패: {str(e)}")
 
-@app.post("/api/update-stage")
+@app.post("/api/update-stage", response_model=StageUpdateResponse)
 async def update_stage(request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 단계 변경 (드래그 앤 드롭)"""
     body = await request.json()

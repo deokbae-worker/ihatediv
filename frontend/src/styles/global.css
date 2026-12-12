@@ -1180,3 +1180,24 @@ body::after {
   .hover\:bg-accent:hover { background-color: rgb(57 255 20 / 0.1); }
   .text-destructive { color: var(--phosphor); }
 }
+
+/*
+ * 8. 모달 리사이즈 방지
+ *
+ * 이슈 등록 모달은 사용자가 크기를 조절하지 못하도록 고정합니다.
+ */
+[role="dialog"] {
+  resize: none; /* 리사이즈 핸들 제거 */
+  overflow: hidden; /* 내용 오버플로 방지 */
+}
+
+/* 모달 내 textarea는 세로 리사이즈만 허용 */
+[role="dialog"] textarea {
+  resize: vertical;
+}
+
+/* 모달 내 input은 리사이즈 불가 (고정 크기) */
+[role="dialog"] input,
+[role="dialog"] select {
+  resize: none;
+}

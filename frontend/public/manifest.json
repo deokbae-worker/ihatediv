@@ -4,8 +4,8 @@
   "description": "이슈 등록부터 배포까지 완전 자동화된 멀티 에이전트 시스템",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#0ea5e9",
+  "background_color": "#020802",
+  "theme_color": "#020802",
   "icons": [
     {
       "src": "/icon-dark.png",

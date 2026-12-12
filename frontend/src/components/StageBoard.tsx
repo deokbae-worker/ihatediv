@@ -89,8 +89,28 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
     { id: 'closed', name: '종료', image: '/images/representative.png' }
   ];
 
-  const handleDragStart = (issue: Issue) => {
+  const handleDragStart = (e: React.DragEvent, issue: Issue) => {
     setDraggedIssue(issue);
+
+    // 커스텀 고스트 이미지 생성 (반투명한 카드 형태)
+    const ghost = document.createElement('div');
+    ghost.className = 'drag-ghost';
+    ghost.innerHTML = `
+      <div style="background: rgba(16, 185, 129, 0.15); border: 2px solid #10b981; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #10b981; max-width: 200px;">
+        <div style="font-weight: bold; margin-bottom: 4px;">#${issue.id}</div>
+        <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${issue.title}</div>
+      </div>
+    `;
+    ghost.style.position = 'absolute';
+    ghost.style.top = '-1000px';
+    document.body.appendChild(ghost);
+
+    // 드래그 이미지 설정 (마우스 포인터 기준 오프셋)
+    e.dataTransfer.setDragImage(ghost, 100, 20);
+    e.dataTransfer.effectAllowed = 'move';
+
+    // 드래그 시작 후 고스트 제거 (브라우저가 이미지 캡처 후)
+    setTimeout(() => document.body.removeChild(ghost), 0);
   };
 
   const handleDragOver = (e: React.DragEvent, stageId: string) => {
@@ -176,9 +196,11 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
               issuesByStage[column.id].map(issue => (
                 <div
                   key={issue.id}
-                  className="rounded-md p-3 mb-2 cursor-move hover:bg-crt-line/10 transition-colors border border-crt-line"
+                  className={`rounded-md p-3 mb-2 cursor-move transition-all border border-crt-line ${
+                    draggedIssue?.id === issue.id ? 'opacity-30 scale-95' : 'hover:bg-crt-line/10'
+                  }`}
                   draggable
-                  onDragStart={() => handleDragStart(issue)}
+                  onDragStart={(e) => handleDragStart(e, issue)}
                   onClick={() => onIssueClick?.(issue)}
                   role="button"
                   tabIndex={0}
@@ -216,8 +238,8 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
 
       {/* 드래그 중 상태 표시 */}
       {draggedIssue && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 btn-inverse px-4 py-2 rounded-lg shadow-lg z-50">
-          "{draggedIssue.title}" 이동 중
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg shadow-lg z-50 bg-crt-fg/20 border border-crt-fg text-crt-fg">
+          <span className="font-mono">#{draggedIssue.id}</span> 이동 중...
         </div>
       )}
 

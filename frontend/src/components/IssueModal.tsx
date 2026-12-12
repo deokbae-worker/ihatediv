@@ -70,7 +70,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
         {/* 헤더 */}
         <div className="flex items-center justify-between px-4 py-3 border-b-2 border-crt-line">
           <h2 id="issue-modal-title" className="text-lg font-semibold text-crt-fg">
-            새 이슈 등록
+            이슈 등록
           </h2>
           <button
             type="button"
