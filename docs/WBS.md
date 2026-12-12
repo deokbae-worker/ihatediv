@@ -307,3 +307,18 @@
 
 ## 참고사항
 - 이 WBS는 대표님 피드백에 따라 조정됩니다.
+
+### 9. 자동 코드 리뷰 (CodeRabbit)
+- [ ] **CodeRabbit 도입**
+  - GitHub App 설치 및 저장소 연동
+  - PR 생성 시 자동 코드 리뷰 코멘트 추가
+  - 중복 코드, 보안 취약점, 성능 문제 등 자동 분석
+
+- [ ] **리뷰 규칙 커스터마이징**
+  - `.coderabbit.yaml` 설정 파일 추가
+  - 프로젝트별 리뷰 기준 정의 (Korean comments, strict mode)
+  -特别注意:中文/한자 문자열 출력 금지 (한국어/영어만)
+
+- [ ] **브랜치 보호 규칙과 연동**
+  - CodeRabbit 통과 후 merge 허용
+  - required status checks로 CI와 함께 필수 검사 추가
