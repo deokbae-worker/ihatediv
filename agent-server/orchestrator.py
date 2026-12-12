@@ -1,10 +1,13 @@
 """
 ihatediv Agent Orchestrator
 라벨 변경 → 에이전트 매핑, 작업 큐 관리, 실제 에이전트 실행
+
+이슈별 잠금(per-issue lock)으로 동시 진행을 방지하고,
+중복 작업을 걸러낸다.
 """
 
 import asyncio
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Set
 from dataclasses import dataclass
 from enum import Enum
 from llm.client import LLMClient
@@ -28,51 +31,77 @@ class Task:
     repo_owner: str
     repo_name: str
 
+    def key(self) -> str:
+        """작업 식별 키 (중복 제거용)"""
+        return f"{self.stage.value}:{self.issue_number}"
+
 
 class Orchestrator:
-    """에이전트 오케스트레이터"""
-    
+    """에이전트 오케스트레이터 (이슈별 잠금 포함)"""
+
     def __init__(self):
         self.task_queue: asyncio.Queue[Task] = asyncio.Queue()
         self.running = False
         self.llm = LLMClient()
         self.github = GitHubClient()
+
         # 이슈별 에이전트 결과 저장 (이전 단계의 출력물을 다음 에이전트에 전달)
         self.issue_results: Dict[int, Dict[str, Any]] = {}
-    
+
+        # 이슈별 잠금 (동시 진행 방지)
+        self._issue_locks: Dict[int, asyncio.Lock] = {}
+
+        # 큐에 이미 추가된 작업 키 (중복 방지)
+        self._queued_tasks: Set[str] = set()
+
+    def _get_issue_lock(self, issue_number: int) -> asyncio.Lock:
+        """이슈 번호에 대한 잠금 반환 (없으면 생성)"""
+        if issue_number not in self._issue_locks:
+            self._issue_locks[issue_number] = asyncio.Lock()
+        return self._issue_locks[issue_number]
+
     async def start(self):
         """오케스트레이터 시작"""
         self.running = True
         # 작업 큐에서 작업을 가져와서 에이전트 실행
         asyncio.create_task(self._worker())
-    
+
     async def stop(self):
         """오케스트레이터 중지"""
         self.running = False
-    
+
     async def _worker(self):
         """작업 큐를 처리하는 워커"""
         while self.running:
             try:
                 task = await asyncio.wait_for(self.task_queue.get(), timeout=1.0)
-                await self._execute_task(task)
+
+                # 이슈별 잠금 획득 (동시 진행 방지)
+                lock = self._get_issue_lock(task.issue_number)
+                async with lock:
+                    # 잠금을 획득해도 큐에 다른 작업이 있으면건너뛰지 않고 실행
+                    await self._execute_task(task)
+
+                # 처리 완료 후 키 제거 (다음 동일 작업 허용)
+                self._queued_tasks.discard(task.key())
                 self.task_queue.task_done()
+
             except asyncio.TimeoutError:
                 continue
             except Exception as e:
                 print(f"작업 처리 중 오류: {e}")
-    
+
     async def _execute_task(self, task: Task):
         """작업을 실행"""
         agent = self.get_agent(task.stage)
-        
+
         if not agent:
             print(f"{task.stage}에 대한 에이전트를 찾을 수 없습니다.")
             return
-        
+
         # 이전 단계의 결과 조회 (에이전트 간 데이터 흐름)
         previous_results = self.issue_results.get(task.issue_number, {})
-        
+
         # 에이전트 실행 (이전 결과를 컨텍스트로 전달)
         result = await agent.execute({
             'stage': task.stage.value,
@@ -80,16 +109,16 @@ class Orchestrator:
             'repo': f"{task.repo_owner}/{task.repo_name}",
             'previous_results': previous_results
         })
-        
+
         # 결과 저장 (다음 단계를 위해)
         if task.issue_number not in self.issue_results:
             self.issue_results[task.issue_number] = {}
         self.issue_results[task.issue_number][task.stage.value] = result
-        
+
         # 다음 단계로 전달
         if result.get('success'):
             print(f"작업 완료: {task.stage}")
-    
+
     def get_agent(self, stage: Stage):
         """단계에 해당하는 에이전트 반환"""
         from agents.planning import PlanningAgent
@@ -97,7 +126,7 @@ class Orchestrator:
         from agents.development import DevelopmentAgent
         from agents.qa import QAAgent
         from agents.deploy import DeployAgent
-        
+
         agent_map = {
             Stage.PLANNING: PlanningAgent(self.llm, self.github),
             Stage.DESIGN: DesignAgent(self.llm, self.github),
@@ -105,22 +134,35 @@ class Orchestrator:
             Stage.QA: QAAgent(self.llm, self.github),
             Stage.DEPLOY: DeployAgent(self.llm, self.github),
         }
-        
+
         return agent_map.get(stage)
-    
+
     async def process_stage(self, stage: str, issue_number: int, repo: str):
-        """단계 처리 (메인 API에서 호출)"""
+        """단계 처리 (메인 API에서 호출)
+
+        이슈별 잠금과 중복 제거를 통해 동일 작업의 동시 실행을 방지한다.
+        """
         task = Task(
             stage=Stage(stage),
             issue_number=issue_number,
             repo_owner=repo.split('/')[0],
             repo_name=repo.split('/')[1]
         )
-        
-        # 작업 큐에 추가
+
+        task_key = task.key()
+        if task_key in self._queued_tasks:
+            print(f"중복 작업 감지, 건너뜀: {task_key}")
+            return
+
+        # 잠금 상태를 확인하고 대기 (이미 진행 중이면)
+        lock = self._get_issue_lock(issue_number)
+        if lock.locked():
+            print(f"이슈 #{issue_number}가 이미 처리 중입니다. 대기열에 추가합니다.")
+
+        self._queued_tasks.add(task_key)
         await self.task_queue.put(task)
         print(f"{stage} 단계 작업이 큐에 추가되었습니다. 이슈 번호: #{issue_number}")
-    
+
     def get_stage_agent(self, stage: Stage) -> str:
         """단계별 에이전트 이름 반환"""
         agent_map = {
