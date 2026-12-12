@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { StageBoard } from '../components/StageBoard';
@@ -72,7 +72,8 @@ describe('StageBoard', () => {
     render(<Harness initial={baseIssues} />);
     const select = screen.getAllByLabelText('이슈 2 우선순위')[0] as HTMLSelectElement;
     await user.selectOptions(select, '낮음');
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('실패'));
+    // dnd-kit도 안내용 status 영역을 만들므로 메시지 글자로 찾는다
+    expect(await screen.findByText('우선순위 변경에 실패했습니다. 다시 시도해주세요.')).toBeInTheDocument();
     expect(select.value).toBe('높음');
   });
 

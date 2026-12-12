@@ -1,4 +1,5 @@
 import { useState, useEffect, type Dispatch, type SetStateAction } from 'react';
+import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/react';
 import { api, PRIORITIES, type ApiIssue, type IssuePriority } from '../services/api';
 
 // 단계 ID → 한국어 이름 매핑 (토스트 메시지용)
@@ -23,6 +24,115 @@ const issueKey = (issue: ApiIssue) => `${issue.repo}#${issue.id}`;
 
 type Issue = ApiIssue;
 
+// 우선순위 배지 색
+const priorityBadgeClass = (priority?: string) =>
+  priority === '높음' ? 'bg-red-500/20 text-red-400' :
+  priority === '보통' ? 'bg-yellow-500/20 text-yellow-400' :
+  'bg-blue-500/20 text-blue-400';
+
+// 카드 윗부분(번호·우선순위 배지·제목·저장소): 드래그로 잡는 영역이자 드래그 중 미리보기에도 쓴다
+function CardSummary({ issue }: { issue: Issue }) {
+  return (
+    <>
+      <div className="flex items-start justify-between mb-2">
+        <span className="text-xs font-mono text-crt-dim">#{issue.id}</span>
+        {issue.priority && (
+          <span className={`text-xs px-2 py-1 rounded ${priorityBadgeClass(issue.priority)}`}>{issue.priority}</span>
+        )}
+      </div>
+      <h4 className="text-sm font-medium">{issue.title}</h4>
+      {issue.repo && (
+        <p className="text-xs text-crt-dim mt-1 truncate" title={issue.repo}>
+          {issue.repo}
+        </p>
+      )}
+    </>
+  );
+}
+
+interface ColumnProps {
+  id: string;
+  name: string;
+  count: number;
+  children: React.ReactNode;
+}
+
+// 단계 칸: 카드를 놓을 수 있는 영역 (마우스·터치·키보드 공통)
+function Column({ id, name, count, children }: ColumnProps) {
+  const { ref, isDropTarget } = useDroppable({ id });
+  return (
+    <div
+      ref={ref}
+      className={`rounded-lg flex flex-col transition-colors ${isDropTarget ? 'bg-crt-line/20 border-2 border-crt-fg' : ''}`}
+      data-stage={id}
+    >
+      <div className="flex items-center justify-between mb-4 pb-2 border-b-2 border-crt-line">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-base">{name}</span>
+        </div>
+        <span className="text-crt-dim text-sm">{count === 0 ? '-' : count}</span>
+      </div>
+      <div className="flex-1" data-stage={id}>
+        {count === 0 ? (
+          <div className="text-center text-crt-dim py-8">
+            <p>이슈가 없습니다</p>
+          </div>
+        ) : (
+          children
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface CardProps {
+  issue: Issue;
+  columns: Array<{ id: string; name: string }>;
+  onClick?: () => void;
+  onMove: (stage: string) => void;
+  onPriority: (priority: IssuePriority) => void;
+}
+
+// 이슈 카드: 윗부분을 잡고 끌어 옮기고, 아래 선택 상자는 키보드·보조기기용 대안
+function Card({ issue, columns, onClick, onMove, onPriority }: CardProps) {
+  const { ref, handleRef, isDragging } = useDraggable({ id: issueKey(issue) });
+  return (
+    <div
+      ref={ref}
+      className={`rounded-md p-3 mb-2 transition-all border border-crt-line ${isDragging ? 'opacity-30' : 'hover:bg-crt-line/10'}`}
+      role="group"
+      aria-label={`이슈 ${issue.id}: ${issue.title}`}
+    >
+      {/* 이 영역만 드래그 손잡이: 아래 선택 상자 조작과 충돌하지 않는다 (터치는 길게 눌러 시작) */}
+      <div ref={handleRef} onClick={onClick} className="cursor-grab touch-manipulation">
+        <CardSummary issue={issue} />
+      </div>
+      <div className="flex gap-2 mt-2">
+        <select
+          aria-label={`이슈 ${issue.id} 단계`}
+          value={issue.stage}
+          onChange={(e) => onMove(e.target.value)}
+          className="flex-1 min-w-0 px-1 py-1 text-xs border border-crt-line bg-screen text-crt-fg"
+        >
+          {columns.map(c => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+        <select
+          aria-label={`이슈 ${issue.id} 우선순위`}
+          value={issue.priority ?? '보통'}
+          onChange={(e) => onPriority(e.target.value as IssuePriority)}
+          className="flex-1 min-w-0 px-1 py-1 text-xs border border-crt-line bg-screen text-crt-fg"
+        >
+          {PRIORITIES.map(p => (
+            <option key={p} value={p}>{p}</option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
 interface StageBoardProps {
   issues: Issue[];
   setIssues: Dispatch<SetStateAction<Issue[]>>;
@@ -30,8 +140,6 @@ interface StageBoardProps {
 }
 
 export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps) {
-  const [draggedIssue, setDraggedIssue] = useState<Issue | null>(null);
-  const [dragOverStage, setDragOverStage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // 토스트 자동 제거: 메시지가 바뀌면 3초 후 사라진다
@@ -85,38 +193,6 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     { id: 'closed', name: '종료' }
   ];
 
-  const handleDragStart = (e: React.DragEvent, issue: Issue) => {
-    setDraggedIssue(issue);
-
-    // 드래그 데이터 설정 (브라우저별 드롭 이벤트 호환성)
-    e.dataTransfer.setData('text/plain', String(issue.id));
-    e.dataTransfer.effectAllowed = 'move';
-
-    // 커스텀 고스트 이미지 생성 (반투명한 카드 형태)
-    const ghost = document.createElement('div');
-    ghost.className = 'drag-ghost';
-    ghost.style.cssText =
-      'position:absolute;top:-1000px;background:rgba(16,185,129,0.15);border:2px solid #10b981;border-radius:6px;padding:8px 12px;font-size:12px;color:#10b981;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-    // 제목은 외부 입력이므로 innerHTML이 아니라 textContent로 넣는다
-    ghost.textContent = `#${issue.id} ${issue.title}`;
-    document.body.appendChild(ghost);
-
-    // 드래그 이미지 설정 (마우스 포인터 기준 오프셋)
-    e.dataTransfer.setDragImage(ghost, 100, 20);
-
-    // 드래그 시작 후 고스트 제거 (브라우저가 이미지 캡처 후)
-    setTimeout(() => document.body.removeChild(ghost), 0);
-  };
-
-  const handleDragOver = (e: React.DragEvent, stageId: string) => {
-    e.preventDefault();
-    setDragOverStage(stageId);
-  };
-
-  const handleDragLeave = () => {
-    setDragOverStage(null);
-  };
-
   // 단계 이동 (드래그 앤 드롭·선택 상자 공용)
   const moveIssue = async (issue: Issue, newStage: string) => {
     if (issue.stage === newStage) return;
@@ -154,123 +230,57 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     }
   };
 
-  const handleDrop = (newStage: string) => {
-    if (!draggedIssue) return;
-    const issue = draggedIssue;
-
-    // 드래그 상태는 즉시 해제 (API 완료까지 카드 하이라이트가 남지 않도록)
-    setDraggedIssue(null);
-    setDragOverStage(null);
-    void moveIssue(issue, newStage);
+  // 드롭 처리: 놓은 칸이 있고 취소(Esc 등)가 아니면 그 단계로 이동
+  const handleDragEnd = (event: { canceled: boolean; operation: { source: { id: unknown } | null; target: { id: unknown } | null } }) => {
+    if (event.canceled) return;
+    const { source, target } = event.operation;
+    if (!source || !target) return;
+    const issue = issues.find(i => issueKey(i) === source.id);
+    if (issue) void moveIssue(issue, String(target.id));
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 h-full" style={{ gap: '40px' }} role="region" aria-label="대시보드">
-      {columns.map((column) => (
-        <div
-          key={column.id}
-          className={`rounded-lg flex flex-col transition-colors ${
-            dragOverStage === column.id ? 'bg-crt-line/20 border-2 border-crt-fg' : ''
-          }`}
-          data-stage={column.id}
-          onDragOver={(e) => handleDragOver(e, column.id)}
-          onDragLeave={handleDragLeave}
-          onDrop={() => handleDrop(column.id)}
-        >
-          <div className="flex items-center justify-between mb-4 pb-2 border-b-2 border-crt-line">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-base">{column.name}</span>
-            </div>
-            <span className="text-crt-dim text-sm">
-              {issuesByStage[column.id].length === 0 ? '-' : issuesByStage[column.id].length}
-            </span>
-          </div>
+    <DragDropProvider onDragEnd={handleDragEnd}>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 h-full" style={{ gap: '40px' }} role="region" aria-label="대시보드">
+        {columns.map((column) => (
+          <Column key={column.id} id={column.id} name={column.name} count={issuesByStage[column.id].length}>
+            {issuesByStage[column.id].map(issue => (
+              <Card
+                key={issueKey(issue)}
+                issue={issue}
+                columns={columns}
+                onClick={() => onIssueClick?.(issue)}
+                onMove={(stage) => void moveIssue(issue, stage)}
+                onPriority={(priority) => void changePriority(issue, priority)}
+              />
+            ))}
+          </Column>
+        ))}
 
-          <div className="flex-1 overflow-y-auto" data-stage={column.id}>
-            {issuesByStage[column.id].length === 0 ? (
-              <div className="text-center text-crt-dim py-8">
-                <p>이슈가 없습니다</p>
+        {/* 드래그 중에는 칸의 스크롤 영역에 잘리지 않도록 별도 층에 카드 미리보기를 그린다 */}
+        <DragOverlay>
+          {(source) => {
+            const issue = issues.find(i => issueKey(i) === source.id);
+            return issue ? (
+              <div className="rounded-md p-3 border-2 border-crt-fg bg-screen shadow-lg max-w-xs">
+                <CardSummary issue={issue} />
               </div>
-            ) : (
-              issuesByStage[column.id].map(issue => (
-                <div
-                  key={issueKey(issue)}
-                  className={`rounded-md p-3 mb-2 transition-all border border-crt-line ${
-                    draggedIssue && issueKey(draggedIssue) === issueKey(issue) ? 'opacity-30 scale-95' : 'hover:bg-crt-line/10'
-                  }`}
-                  draggable
-                  onDragStart={(e) => handleDragStart(e, issue)}
-                  onDragEnd={() => { setDraggedIssue(null); setDragOverStage(null); }}
-                  onClick={() => onIssueClick?.(issue)}
-                  role="group"
-                  aria-label={`이슈 ${issue.id}: ${issue.title}`}
-                >
-                  <div className="flex items-start justify-between mb-2">
-                    <span className="text-xs font-mono text-crt-dim">#{issue.id}</span>
-                    {issue.priority && (
-                      <span className={`text-xs px-2 py-1 rounded ${
-                        issue.priority === '높음' ? 'bg-red-500/20 text-red-400' :
-                        issue.priority === '보통' ? 'bg-yellow-500/20 text-yellow-400' :
-                        'bg-blue-500/20 text-blue-400'
-                      }`}>
-                        {issue.priority}
-                      </span>
-                    )}
-                  </div>
-                  <h4 className="text-sm font-medium">{issue.title}</h4>
-                  {issue.repo && (
-                    <p className="text-xs text-crt-dim mt-1 truncate" title={issue.repo}>
-                      {issue.repo}
-                    </p>
-                  )}
-                  {/* 키보드·터치에서도 쓸 수 있도록 선택 상자로 단계·우선순위를 바꾼다 (드래그 대안) */}
-                  <div className="flex gap-2 mt-2">
-                    <select
-                      aria-label={`이슈 ${issue.id} 단계`}
-                      value={issue.stage}
-                      onChange={(e) => void moveIssue(issue, e.target.value)}
-                      className="flex-1 min-w-0 px-1 py-1 text-xs border border-crt-line bg-screen text-crt-fg"
-                    >
-                      {columns.map(c => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label={`이슈 ${issue.id} 우선순위`}
-                      value={issue.priority ?? '보통'}
-                      onChange={(e) => void changePriority(issue, e.target.value as IssuePriority)}
-                      className="flex-1 min-w-0 px-1 py-1 text-xs border border-crt-line bg-screen text-crt-fg"
-                    >
-                      {PRIORITIES.map(p => (
-                        <option key={p} value={p}>{p}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              ))
-            )}
+            ) : null;
+          }}
+        </DragOverlay>
+
+        {/* 단계 변경 피드백 메시지 (3초 후 자동 사라짐) */}
+        {feedback && (
+          <div
+            className={`fixed bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg shadow-lg z-50 ${
+              feedback.type === 'success' ? 'bg-green-500/20 text-green-400 border border-green-500' : 'bg-red-500/20 text-red-400 border border-red-500'
+            }`}
+            role="status"
+          >
+            {feedback.message}
           </div>
-        </div>
-      ))}
-
-      {/* 드래그 중 상태 표시 */}
-      {draggedIssue && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg shadow-lg z-50 bg-crt-fg/20 border border-crt-fg text-crt-fg">
-          <span className="font-mono">#{draggedIssue.id}</span> 이동 중...
-        </div>
-      )}
-
-      {/* 단계 변경 피드백 메시지 (3초 후 자동 사라짐) */}
-      {feedback && (
-        <div
-          className={`fixed bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg shadow-lg z-50 ${
-            feedback.type === 'success' ? 'bg-green-500/20 text-green-400 border border-green-500' : 'bg-red-500/20 text-red-400 border border-red-500'
-          }`}
-          role="status"
-        >
-          {feedback.message}
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </DragDropProvider>
   );
 }
