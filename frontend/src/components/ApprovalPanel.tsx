@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { useWebSocket } from '../hooks/useWebSocket';
 import './ApprovalPanel.css';
 
 interface ApprovalRequest {
@@ -8,14 +9,16 @@ interface ApprovalRequest {
   requested_at: string;
   responded_at?: string;
   response_comment?: string;
+  retry_count?: number;
 }
 
 export function ApprovalPanel() {
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { isConnected } = useWebSocket();
 
-  const fetchApprovals = async () => {
+  const fetchApprovals = useCallback(async () => {
     try {
       const response = await fetch('/api/approvals');
       if (!response.ok) throw new Error('승인 목록을 불러오는데 실패했습니다');
@@ -26,7 +29,25 @@ export function ApprovalPanel() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  // WebSocket 메시지 리스너 (실시간 업데이트)
+  useEffect(() => {
+    const handleWsMessage = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      
+      if (detail?.type === 'approval_updated') {
+        // 승인 상태가 변경되면 목록 새로고침
+        fetchApprovals();
+      }
+    };
+
+    window.addEventListener('ws-message', handleWsMessage);
+    
+    return () => {
+      window.removeEventListener('ws-message', handleWsMessage);
+    };
+  }, [fetchApprovals]);
 
   const handleApprove = async (issueNumber: number, comment?: string) => {
     try {
@@ -60,7 +81,7 @@ export function ApprovalPanel() {
 
   useEffect(() => {
     fetchApprovals();
-  }, []);
+  }, [fetchApprovals]);
 
   if (loading) return <div className="approval-panel-loading">로딩 중...</div>;
   if (error) return <div className="approval-panel-error">{error}</div>;
@@ -72,7 +93,12 @@ export function ApprovalPanel() {
     <div className="approval-panel">
       <div className="approval-header">
         <h3>🔐 승인 대기열</h3>
-        <span className="approval-count">{pending.length}건 대기</span>
+        <div className="approval-status">
+          <span className={`connection-indicator ${isConnected ? 'connected' : 'disconnected'}`}>
+            {isConnected ? '연결됨' : '연결 끊김'}
+          </span>
+          <span className="approval-count">{pending.length}건 대기</span>
+        </div>
       </div>
 
       {pending.length === 0 ? (
@@ -92,6 +118,11 @@ export function ApprovalPanel() {
                 <span className="approval-time">
                   {new Date(request.requested_at).toLocaleString('ko-KR')}
                 </span>
+                {request.retry_count && request.retry_count > 0 && (
+                  <span className="approval-retry-count">
+                    재시도 {request.retry_count}회
+                  </span>
+                )}
               </div>
 
               <div className="approval-actions">
