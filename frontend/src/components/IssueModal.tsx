@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { api, type RepoInfo } from '../services/api';
+import { useEffect, useRef, useState } from 'react';
+import { api, PRIORITIES, type IssuePriority, type RepoInfo } from '../services/api';
 
 interface IssueModalProps {
   isOpen: boolean;
@@ -11,21 +11,68 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   const [repo, setRepo] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState<'높음' | '보통' | '낮음'>('보통');
+  const [priority, setPriority] = useState<IssuePriority>('보통');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [repoError, setRepoError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // onClose가 렌더마다 새로 만들어져도 포커스 효과가 다시 실행되지 않도록 ref에 보관
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   // 모달이 열릴 때마다 저장소 목록을 다시 가져와 추가·삭제를 즉시 반영한다
   useEffect(() => {
     if (!isOpen) return;
 
+    setRepoError(null);
     api.getRepos().then(list => {
       // deokbae-worker/deokbae-worker 저장소는 목록에서 제외한다
       const filtered = list.filter(r => r.full_name !== 'deokbae-worker/deokbae-worker');
       setRepos(filtered);
       // 저장된 선택이 여전히 유효하면 유지, 목록에 없으면 첫 항목으로 초기화
       setRepo(prev => (prev && filtered.some(r => r.full_name === prev) ? prev : filtered[0]?.full_name ?? ''));
+    }).catch(err => {
+      // 불러오기에 실패하면 "불러오는 중"으로 영원히 남지 않도록 사유를 알린다
+      console.error('저장소 목록 로딩 실패:', err);
+      setRepoError('저장소 목록을 불러오지 못했습니다. 닫았다가 다시 열어 주세요.');
     });
+  }, [isOpen]);
+
+  // 포커스 관리: 열 때 첫 입력으로 이동, Tab은 모달 안에서만 순환, Escape로 닫기, 닫으면 트리거로 복귀
+  useEffect(() => {
+    if (!isOpen) return;
+    const trigger = document.activeElement as HTMLElement | null;
+    const dialog = dialogRef.current;
+    dialog?.querySelector<HTMLElement>('select, input, textarea, button')?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !dialog) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>('button:not([disabled]), select, input, textarea')
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      // 처음·끝에서 벗어나려 하면 반대쪽으로 돌려 보낸다
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      trigger?.focus();
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -59,6 +106,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center"
       role="dialog"
       aria-modal="true"
@@ -104,8 +152,9 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
                 onChange={(e) => setRepo(e.target.value)}
                 className="w-full px-3 py-2 pr-10 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg appearance-none"
                 required
+                aria-describedby={repoError ? 'issue-repo-error' : undefined}
               >
-                {repos.length === 0 && <option value="">저장소를 불러오는 중...</option>}
+                {repos.length === 0 && <option value="">{repoError ? '불러오기 실패' : '저장소를 불러오는 중...'}</option>}
                 {repos.map((r) => (
                   <option key={r.full_name} value={r.full_name}>
                     {r.name}
@@ -117,6 +166,12 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
               </span>
             </div>
           </div>
+
+          {repoError && (
+            <p id="issue-repo-error" role="alert" className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm">
+              {repoError}
+            </p>
+          )}
 
           <div>
             <label htmlFor="issue-title" className="block text-sm text-crt-dim mb-1">
@@ -148,13 +203,14 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
           </div>
 
           <div>
-            <label className="block text-sm text-crt-dim mb-1">우선순위</label>
-            <div className="flex gap-2">
-              {(['높음', '보통', '낮음'] as const).map((p) => (
+            <span id="issue-priority-label" className="block text-sm text-crt-dim mb-1">우선순위</span>
+            <div className="flex gap-2" role="group" aria-labelledby="issue-priority-label">
+              {PRIORITIES.map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => setPriority(p)}
+                  aria-pressed={priority === p}
                   className={`flex-1 px-3 py-2 border-2 transition-colors ${
                     priority === p
                       ? 'border-crt-fg bg-crt-fg/20 text-crt-fg'

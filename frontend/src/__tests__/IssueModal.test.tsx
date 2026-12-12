@@ -9,6 +9,7 @@ const mockGetRepos = vi.fn();
 const mockCreateIssue = vi.fn();
 
 vi.mock('../services/api', () => ({
+  PRIORITIES: ['높음', '보통', '낮음'],
   api: {
     get getRepos() {
       return mockGetRepos;
@@ -123,5 +124,65 @@ describe('IssueModal', () => {
   it('isOpen이 false면 아무것도 렌더링하지 않는다', () => {
     const { container } = render(<IssueModal isOpen={false} onClose={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('Escape 키로 닫힌다', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<IssueModal isOpen onClose={onClose} />);
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('열리면 모달 안으로 포커스가 이동하고 Tab이 밖으로 나가지 않는다', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">바깥 버튼</button>
+        <IssueModal isOpen onClose={() => {}} />
+      </>
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    for (let i = 0; i < 12; i++) await user.tab();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it('닫으면 열기 전 포커스 위치로 돌아간다', async () => {
+    const { rerender } = render(
+      <>
+        <button type="button">열기</button>
+        <IssueModal isOpen={false} onClose={() => {}} />
+      </>
+    );
+    const trigger = screen.getByRole('button', { name: '열기' });
+    trigger.focus();
+    rerender(
+      <>
+        <button type="button">열기</button>
+        <IssueModal isOpen onClose={() => {}} />
+      </>
+    );
+    rerender(
+      <>
+        <button type="button">열기</button>
+        <IssueModal isOpen={false} onClose={() => {}} />
+      </>
+    );
+    expect(trigger).toHaveFocus();
+  });
+
+  it('저장소 목록을 불러오지 못하면 오류를 알린다', async () => {
+    mockGetRepos.mockReset().mockRejectedValue(new Error('fail'));
+    render(<IssueModal isOpen onClose={() => {}} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('저장소 목록을 불러오지 못했습니다');
+  });
+
+  it('우선순위 버튼이 선택 상태를 알린다', async () => {
+    const user = userEvent.setup();
+    render(<IssueModal isOpen onClose={() => {}} />);
+    await user.click(screen.getByRole('button', { name: '높음' }));
+    expect(screen.getByRole('button', { name: '높음' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '보통' })).toHaveAttribute('aria-pressed', 'false');
   });
 });

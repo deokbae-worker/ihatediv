@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.10.1 - 2026-12-13
+
+### 수정
+- 이슈 등록 모달 접근성: 열 때 입력으로 포커스 이동, Tab 순환 가두기, `Escape`로 닫기, 닫은 뒤 트리거로 포커스 복귀, 우선순위 버튼에 `aria-pressed`와 그룹 레이블, 저장소 목록 로딩 실패 안내
+
 ## 0.10.0 - 2026-12-13
 
 ### 추가
