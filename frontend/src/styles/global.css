@@ -1231,3 +1231,19 @@ body {
     background-color: var(--screen);
   }
 }
+
+/*
+ * 10. Pull-to-refresh 및 overscroll 동작 제어
+ *
+ * 모바일에서 아래로 드래그해서 새로고침할 때 나타나는 시스템 UI의 색상을
+ * 페이지 배경색과 일치시키기 위해 overscroll-behavior를 설정합니다.
+ */
+html {
+  /* Android, iOS에서 pull-to-refresh 동작 제어 */
+  overscroll-behavior-y: contain;
+}
+
+body {
+  /* 스크롤 가능 영역 밖으로 드래그할 때의 동작 제어 */
+  overscroll-behavior-y: contain;
+}
