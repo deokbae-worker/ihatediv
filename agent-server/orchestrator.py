@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from enum import Enum
 from llm.client import LLMClient
 from git_client.client import GitHubClient
+from cache.sqlite_cache import SQLiteCache, AgentResult
 
 
 class Stage(str, Enum):
@@ -39,7 +40,7 @@ class Task:
 
 
 class Orchestrator:
-    """에이전트 오케스트레이터 (이슈별 잠금 + 승인 메커니즘 포함)"""
+    """에이전트 오케스트레이터 (이슈별 잠금 + 승인 메커니즘 + SQLite 캐시 포함)"""
 
     def __init__(self):
         self.task_queue: asyncio.Queue[Task] = asyncio.Queue()
@@ -47,7 +48,10 @@ class Orchestrator:
         self.llm = LLMClient()
         self.github = GitHubClient()
 
-        # 이슈별 에이전트 결과 저장 (이전 단계의 출력물을 다음 에이전트에 전달)
+        # SQLite 기반 영구 캐시 (서버 재시작 후에도 상태 유지)
+        self.cache = SQLiteCache()
+
+        # 이슈별 에이전트 결과 저장 (메모리 캐시, 이전 단계의 출력물을 다음 에이전트에 전달)
         self.issue_results: Dict[int, Dict[str, Any]] = {}
 
         # 이슈별 잠금 (동시 진행 방지)
@@ -65,12 +69,38 @@ class Orchestrator:
     async def start(self):
         """오케스트레이터 시작"""
         self.running = True
-        
+
+        # 서버 재시작 시 SQLite 캐에서 이전 결과 로드
+        self._load_cache_to_memory()
+
         # 서버 재시작 시 대기 중인 승인 요청 복원
         await self._restore_pending_approvals()
-        
+
         # 작업 큐에서 작업을 가져와서 에이전트 실행
         asyncio.create_task(self._worker())
+
+    def _load_cache_to_memory(self):
+        """SQLite 캐시에서 메모리로 결과 로드 (서버 재시작 시 복원)"""
+        try:
+            all_results = self.cache.get_all(limit=1000)
+
+            for entry in all_results:
+                issue_num = entry.get('issue_number')
+                stage = entry.get('stage')
+                if issue_num and stage:
+                    if issue_num not in self.issue_results:
+                        self.issue_results[issue_num] = {}
+                    self.issue_results[issue_num][stage] = {
+                        'status': entry.get('status', 'unknown'),
+                        'output': entry.get('output', {}),
+                        'duration_ms': entry.get('duration_ms', 0),
+                        'timestamp': entry.get('timestamp', '')
+                    }
+
+            if all_results:
+                print(f"SQLite 캐시에서 {len(all_results)}개 결과 로드")
+        except Exception as e:
+            print(f"캐시 로드 실패 (무시하고 계속): {e}")
 
     async def stop(self):
         """오케스트레이터 중지"""
@@ -158,10 +188,22 @@ class Orchestrator:
             'previous_results': previous_results
         })
 
-        # 결과 저장 (다음 단계를 위해)
+        # 결과 저장 (메모리 + SQLite 영구 캐시)
         if task.issue_number not in self.issue_results:
             self.issue_results[task.issue_number] = {}
         self.issue_results[task.issue_number][task.stage.value] = result
+
+        # SQLite 캐시에도 저장 (서버 재시작 후에도 유지)
+        try:
+            self.cache.save(AgentResult(
+                issue_number=task.issue_number,
+                stage=task.stage.value,
+                status=result.get('status', 'unknown'),
+                output=result.get('output', {}),
+                duration_ms=result.get('duration_ms', 0)
+            ))
+        except Exception as e:
+            print(f"캐시 저장 실패 (무시하고 계속): {e}")
 
         # 다음 단계로 전달
         if result.get('status') == 'success':

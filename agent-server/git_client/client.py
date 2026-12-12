@@ -91,6 +91,7 @@ class GitHubClient:
                 "title": issue.title,
                 "body": issue.body or "",
                 "state": issue.state,
+                "repo": repo,
                 "labels": [label.name for label in issue.labels]
             }
         except GithubException as e:
@@ -115,6 +116,7 @@ class GitHubClient:
                     "title": issue.title,
                     "body": issue.body or "",
                     "state": issue.state,
+                    "repo": repo,
                     "labels": [label.name for label in issue.labels]
                 }
                 for issue in issues

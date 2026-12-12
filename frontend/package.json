@@ -10,7 +10,8 @@
     "test": "vitest",
     "preview": "vite preview",
     "test:e2e": "playwright test",
-    "test:a11y": "vitest run --config vite.config.ts src/__tests__/accessibility"
+    "test:a11y": "vitest run --config vite.config.ts src/__tests__/accessibility",
+    "generate-types": "python3 scripts/generate-api-types.py"
   },
   "dependencies": {
     "react": "^19.3.1",
