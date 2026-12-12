@@ -322,3 +322,75 @@
 - [ ] **브랜치 보호 규칙과 연동**
   - CodeRabbit 통과 후 merge 허용
   - required status checks로 CI와 함께 필수 검사 추가
+
+### 10. 승인 메커니즘 (Approval Mechanism)
+- [ ] **배포 전 승인 시스템**
+  - 배포 단계(deploy) 실행 전 사용자 승인 필요
+  - 다른 단계(기획, 디자인, 개발, QA)는 자동 진행
+
+- [ ] **승인 요청 UI**
+  - 웹 대시보드에서 승인 대기 목록 표시
+  - 이슈 내용 및 변경 사항 미리보기
+  - "승인" / "거부" 버튼으로_easy한 조작
+
+- [ ] **알림 채널**
+  - GitHub Issue 코멘트로 승인 요청 (영구 보존)
+  - Slack/이메일 없이 GitHub 네이티브 기능만 사용
+
+- [ ] **동시 승인 요청 처리**
+  - FIFO (First-In-First-Out) 방식: 먼저 요청된 것부터 처리
+
+- [ ] **거부 후 재시도**
+  - 거부 시 에이전트가 피드백 반영 후 자동 재시도
+
+- [ ] **감사 추적 (Audit Trail)**
+  - 승인/거부 기록을 Issue 코멘트에 저장
+  - SQLite에 상태 저장 (서버 재시작 시 복원)
+
+- [ ] **타임아웃**
+  - 무제한 (자동 거부 없음, 사용자 개입까지 대기)
+
+---
+
+## 승인 메커니즘 결정 사항 (2026-12-12)
+
+### 설계 원칙
+1. **최소 개입**: 배포 전에만 승인 요구 (다른 단계는 자동)
+2. **영구 기록**: 모든 승인/거부 이력은 Issue 코멘트에 보존
+3. **단순한 UX**: 웹 UI에서 버튼 클릭으로_easy한 승인/거부
+
+### 구현 세부 사항
+- **승인 범위**: deploy 단계만 (planning, design, development, qa는 자동)
+- **동시 처리**: FIFO 큐 (먼저 요청된 승인부터)
+- **거부 후 동작**: 자동 재시도 (피드백 반영 후 다시 승인 요청)
+- **알림 채널**: GitHub Issue 코멘트만 (Slack/이메일 제외)
+- **타임아웃**: 무제한 (자동 거부 없음)
+
+### 데이터 플로우
+```
+[에이전트 작업 완료]
+    ↓
+[deploy 단계 시작 전]
+    ↓
+[승인 요청 코멘트 생성] → Issue에 "@유신님 승인 요청" + 변경 사항 요약
+    ↓
+[작업 일시정지] → SQLite에 waiting_approval 상태 저장
+    ↓
+[사용자가 웹 UI에서 버튼 클릭] → 승인/거부
+    ↓
+[결과에 따라 작업 재개 또는 중단]
+```
+
+### 상태 저장 스키마 (SQLite)
+```sql
+CREATE TABLE approval_queue (
+    id INTEGER PRIMARY KEY,
+    issue_number INTEGER NOT NULL,
+    stage TEXT NOT NULL DEFAULT 'deploy',
+    status TEXT NOT NULL DEFAULT 'pending',  -- pending, approved, rejected
+    requested_at TEXT NOT NULL,
+    responded_at TEXT,
+    response_comment TEXT,
+    UNIQUE(issue_number, stage)
+);
+```
