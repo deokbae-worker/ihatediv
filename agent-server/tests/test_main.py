@@ -221,3 +221,20 @@ def test_reject_does_not_start_deploy(client, auth_headers):
         response = client.post("/api/approval/7/reject", json={}, headers=auth_headers)
     assert response.status_code == 200
     mock_start.assert_not_called()
+
+
+def test_webhook_rejected_when_secret_not_configured(client):
+    """비밀값이 없으면 웹훅을 받지 않는다 (서명 검증 생략 금지)"""
+    with patch("main.GITHUB_WEBHOOK_SECRET", ""):
+        response = client.post("/webhook/github", json={"action": "labeled"})
+    assert response.status_code == 503
+
+
+def test_webhook_rejects_bad_signature(client):
+    """비밀값이 있어도 서명이 틀리면 401"""
+    with patch("main.GITHUB_WEBHOOK_SECRET", "s3cret"):
+        response = client.post(
+            "/webhook/github", json={"action": "labeled"},
+            headers={"X-Hub-Signature-256": "sha256=bad"}
+        )
+    assert response.status_code == 401

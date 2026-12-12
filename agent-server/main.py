@@ -106,12 +106,15 @@ async def github_webhook(request: Request):
     # 원본 본문 읽기 (서명 검증을 위해)
     body = await request.body()
     
-    # 서명 검증
-    if GITHUB_WEBHOOK_SECRET:
-        if not verify_github_signature(body, signature, GITHUB_WEBHOOK_SECRET):
-            logger.warning("웹훅 서명 검증 실패")
-            raise HTTPException(status_code=401, detail="Invalid signature")
-    
+    # 비밀값이 없으면 누구나 에이전트를 실행시킬 수 있으므로 웹훅을 받지 않는다 (미설정 시 거부)
+    if not GITHUB_WEBHOOK_SECRET:
+        logger.warning("GITHUB_WEBHOOK_SECRET 미설정: 웹훅 거부")
+        raise HTTPException(status_code=503, detail="Webhook secret is not configured")
+
+    if not verify_github_signature(body, signature, GITHUB_WEBHOOK_SECRET):
+        logger.warning("웹훅 서명 검증 실패")
+        raise HTTPException(status_code=401, detail="Invalid signature")
+
     # 본문 파싱
     try:
         payload = json.loads(body)
