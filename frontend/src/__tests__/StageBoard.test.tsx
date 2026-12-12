@@ -59,32 +59,40 @@ describe('StageBoard', () => {
     expect(planning[0]).toHaveAccessibleName('이슈 2: 급한 일');
   });
 
-  it('우선순위를 바꾸면 저장소와 함께 API를 호출한다', async () => {
+  it('상세 창에서 우선순위를 바꾸면 저장소와 함께 API를 호출한다', async () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    await user.selectOptions(screen.getAllByLabelText('이슈 2 우선순위')[0], '낮음');
+    await user.click(screen.getByRole('button', { name: '이슈 2 상세 열기' }));
+    expect(screen.getByRole('dialog', { name: '이슈 #2' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '낮음' }));
     expect(api.updatePriority).toHaveBeenCalledWith('o/a', 2, '낮음');
+    // 선택하면 창이 닫힌다
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('우선순위 변경이 실패하면 원래 값으로 되돌리고 오류를 알린다', async () => {
     vi.mocked(api.updatePriority).mockRejectedValueOnce(new Error('fail'));
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    const select = screen.getAllByLabelText('이슈 2 우선순위')[0] as HTMLSelectElement;
-    await user.selectOptions(select, '낮음');
+    await user.click(screen.getByRole('button', { name: '이슈 2 상세 열기' }));
+    await user.click(screen.getByRole('button', { name: '낮음' }));
     // dnd-kit도 안내용 status 영역을 만들므로 메시지 글자로 찾는다
     expect(await screen.findByText('우선순위 변경에 실패했습니다. 다시 시도해주세요.')).toBeInTheDocument();
-    expect(select.value).toBe('높음');
+    // 되돌려졌는지 상세 창을 다시 열어 확인
+    await user.click(screen.getByRole('button', { name: '이슈 2 상세 열기' }));
+    expect(screen.getByRole('button', { name: '높음' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('선택 상자로 단계를 옮기면 저장소가 같은 번호의 다른 이슈는 그대로다', async () => {
+  it('카드에는 단계·우선순위 선택 상자가 없다', () => {
+    render(<Harness initial={baseIssues} />);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('상세 창은 Escape로 닫힌다', async () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
-    // 'o/a'의 1번 이슈만 이동해야 한다 (o/b의 1번은 qa에 남음)
-    const selects = screen.getAllByLabelText('이슈 1 단계') as HTMLSelectElement[];
-    const target = selects.find(s => s.value === 'planning')!;
-    await user.selectOptions(target, 'development');
-    expect(api.updateStage).toHaveBeenCalledWith('o/a', 1, 'development');
-    expect(selects.find(s => s.value === 'qa')).toBeDefined();
+    await user.click(screen.getByRole('button', { name: '이슈 2 상세 열기' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

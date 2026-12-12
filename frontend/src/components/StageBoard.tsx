@@ -1,6 +1,7 @@
 import { useState, useEffect, type Dispatch, type SetStateAction } from 'react';
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/react';
-import { api, PRIORITIES, type ApiIssue, type IssuePriority } from '../services/api';
+import { api, type ApiIssue, type IssuePriority } from '../services/api';
+import { IssueDetailModal } from './IssueDetailModal';
 
 // 단계 ID → 한국어 이름 매핑 (토스트 메시지용)
 const STAGE_NAMES: Record<string, string> = {
@@ -87,14 +88,11 @@ function Column({ id, name, count, children }: ColumnProps) {
 
 interface CardProps {
   issue: Issue;
-  columns: Array<{ id: string; name: string }>;
-  onClick?: () => void;
-  onMove: (stage: string) => void;
-  onPriority: (priority: IssuePriority) => void;
+  onOpen: () => void;
 }
 
-// 이슈 카드: 윗부분을 잡고 끌어 옮기고, 아래 선택 상자는 키보드·보조기기용 대안
-function Card({ issue, columns, onClick, onMove, onPriority }: CardProps) {
+// 이슈 카드: 윗부분을 잡고 끌어 옮기고, 아래 "상세" 버튼으로 상세 창(우선순위 변경)을 연다
+function Card({ issue, onOpen }: CardProps) {
   const { ref, handleRef, isDragging } = useDraggable({ id: issueKey(issue) });
   return (
     <div
@@ -103,32 +101,18 @@ function Card({ issue, columns, onClick, onMove, onPriority }: CardProps) {
       role="group"
       aria-label={`이슈 ${issue.id}: ${issue.title}`}
     >
-      {/* 이 영역만 드래그 손잡이: 아래 선택 상자 조작과 충돌하지 않는다 (터치는 길게 눌러 시작) */}
-      <div ref={handleRef} onClick={onClick} className="cursor-grab touch-manipulation">
+      {/* 이 영역을 잡고 끈다 (터치는 길게 눌러 시작). 손잡이는 누르면 바로 끌기가 시작돼 클릭이 먹히지 않으므로 상세는 아래 버튼으로 연다 */}
+      <div ref={handleRef} className="cursor-grab touch-manipulation">
         <CardSummary issue={issue} />
       </div>
-      <div className="flex gap-2 mt-2">
-        <select
-          aria-label={`이슈 ${issue.id} 단계`}
-          value={issue.stage}
-          onChange={(e) => onMove(e.target.value)}
-          className="flex-1 min-w-0 px-1 py-1 text-xs border border-crt-line bg-screen text-crt-fg"
-        >
-          {columns.map(c => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
-        <select
-          aria-label={`이슈 ${issue.id} 우선순위`}
-          value={issue.priority ?? '보통'}
-          onChange={(e) => onPriority(e.target.value as IssuePriority)}
-          className="flex-1 min-w-0 px-1 py-1 text-xs border border-crt-line bg-screen text-crt-fg"
-        >
-          {PRIORITIES.map(p => (
-            <option key={p} value={p}>{p}</option>
-          ))}
-        </select>
-      </div>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="mt-2 w-full min-h-[36px] px-2 text-xs text-crt-dim border border-crt-line hover:text-crt-fg"
+        aria-label={`이슈 ${issue.id} 상세 열기`}
+      >
+        상세 · 우선순위
+      </button>
     </div>
   );
 }
@@ -140,6 +124,8 @@ interface StageBoardProps {
 }
 
 export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps) {
+  // 상세 창에 보여 줄 이슈 키 (목록이 갱신돼도 최신 값을 보이도록 키로 보관)
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // 토스트 자동 제거: 메시지가 바뀌면 3초 후 사라진다
@@ -248,10 +234,10 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
               <Card
                 key={issueKey(issue)}
                 issue={issue}
-                columns={columns}
-                onClick={() => onIssueClick?.(issue)}
-                onMove={(stage) => void moveIssue(issue, stage)}
-                onPriority={(priority) => void changePriority(issue, priority)}
+                onOpen={() => {
+                  setOpenKey(issueKey(issue));
+                  onIssueClick?.(issue);
+                }}
               />
             ))}
           </Column>
@@ -268,6 +254,14 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
             ) : null;
           }}
         </DragOverlay>
+
+        {/* 이슈 상세 창 (우선순위 변경) */}
+        <IssueDetailModal
+          issue={issues.find(i => issueKey(i) === openKey) ?? null}
+          stageName={STAGE_NAMES[issues.find(i => issueKey(i) === openKey)?.stage ?? ''] ?? ''}
+          onClose={() => setOpenKey(null)}
+          onPriorityChange={(issue, priority) => void changePriority(issue, priority)}
+        />
 
         {/* 단계 변경 피드백 메시지 (3초 후 자동 사라짐) */}
         {feedback && (
