@@ -41,10 +41,18 @@ Always respond in your target language.
         """작업 실행 (기계적 검사 → LLM 리뷰 → 최종 판정)"""
         issue_number = task.get("issue_number")
         repo = task.get("repo", "")
-        previous_results = task.get('previous_results', {})
 
-        if not repo or '/' not in repo:
-            return {"status": "error", "message": "저장소 정보가 없습니다. 'owner/repo' 형식이어야 합니다."}
+        # 저장소 정보 검증
+        if not repo:
+            return {"status": "error", "message": "저장소 정보가 없습니다. 'owner/repo' 형식이어야 합니다.", "data": None}
+        if '/' not in repo:
+            return {"status": "error", "message": "저장소 형식이 올바르지 않습니다. 'owner/repo' 형식이어야 합니다.", "data": None}
+
+        # 이슈 번호 검증
+        if not issue_number:
+            return {"status": "info", "message": "이슈 번호가 없습니다. 작업을 진행할 수 없습니다.", "data": None}
+
+        previous_results = task.get('previous_results', {})
 
         # 이슈 내용 조회
         issue = self.github.get_issue(repo, issue_number)
@@ -77,11 +85,13 @@ Always respond in your target language.
             return {
                 "status": "error",
                 "message": failure_msg,
-                "timestamp": test_results.get("timestamp"),
-                "commit": test_results.get("commit"),
-                "type_check": test_results.get("type_check"),
-                "test": test_results.get("test"),
-                "build": test_results.get("build"),
+                "data": {
+                    "timestamp": test_results.get("timestamp"),
+                    "commit": test_results.get("commit"),
+                    "type_check": test_results.get("type_check"),
+                    "test": test_results.get("test"),
+                    "build": test_results.get("build"),
+                },
             }
 
         # 3. 기계 검사 통과 → LM 코드 리뷰 (이전 단계 결과 컨텍스트 전달)
@@ -92,7 +102,7 @@ Always respond in your target language.
         except Exception as e:
             error_msg = f"리뷰 중 오류 발생: {str(e)}"
             self.github.add_comment(repo, issue_number, f"❌ 오류 발생: {error_msg}")
-            return {"status": "error", "message": error_msg, "timestamp": test_results.get("timestamp")}
+            return {"status": "error", "message": error_msg, "data": None}
 
         # 4. 최종 판정
         verdict = self._extract_verdict(llm_response)
@@ -115,11 +125,13 @@ Always respond in your target language.
         return {
             "status": "success",
             "message": result,
-            "timestamp": test_results.get("timestamp"),
-            "commit": test_results.get("commit"),
-            "type_check": test_results.get("type_check"),
-            "test": test_results.get("test"),
-            "build": test_results.get("build"),
+            "data": {
+                "timestamp": test_results.get("timestamp"),
+                "commit": test_results.get("commit"),
+                "type_check": test_results.get("type_check"),
+                "test": test_results.get("test"),
+                "build": test_results.get("build"),
+            },
         }
 
     def _run_tests(self, repo: str, issue_number: int) -> Dict[str, Any]:

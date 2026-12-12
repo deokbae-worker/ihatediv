@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { githubService, PerformanceMetrics } from '../services/github';
+import { githubService } from '../services/github';
+import type { PerformanceMetrics } from '../services/github';
 
 const INITIAL_METRICS: PerformanceMetrics = {
   totalIssues: 0,

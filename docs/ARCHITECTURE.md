@@ -65,7 +65,7 @@ frontend/
 │   ├── components/      # UI 컴포넌트
 │   │   ├── KanbanBoard.tsx      # 작업보드 (칸반 보드)
 │   │   ├── FlowDiagram.tsx     # 흐름도 (작업 단계 시각화)
-│   │   └── PerformanceReview.tsx # 성과 지표 (완료율,响应时间)
+│   │   └── PerformanceReview.tsx # 성과 지표 (완료율, 응답 시간)
 │   │
 │   ├── hooks/           # React 훅
 │   │   └── useWebSocket.ts    # WebSocket 연결 관리
@@ -130,7 +130,7 @@ class PlanningAgent(BaseAgent):
         # 1. 이슈 정보 추출
         issue_number = context["issue_number"]
 
-        # 2. 이전 단계 결과 참조 (如果有)
+        # 2. 이전 단계 결과 참조 (있는 경우)
         previous_results = context.get("previous_results", {})
 
         # 3. 프롬프트 구성
@@ -150,7 +150,7 @@ class PlanningAgent(BaseAgent):
 - **LLM**: OpenAI 호환 API (LM Studio, Ollama)
 - **GitHub API**: PyGithub
 - **WebSocket**: fastapi.websockets
-- **로�그**: JSON结构化日志 (Python logging)
+- **로깅**: JSON 구조화 로그 (Python logging)
 
 ### Frontend (Dashboard)
 - **Framework**: React 19 + TypeScript
@@ -194,7 +194,7 @@ ihatediv/
 
 ### 2. 토큰 관리
 - GitHub_token: 환경 변수로 관리, git ignore
-- LLM API_key: 로컬이므로ダミー可能
+- LLM API_key: 로컬이므로 더미 사용 가능
 
 ### 3. Rate Limit
 - GitHub API: 시간당 5,000 요청
@@ -227,7 +227,7 @@ GET /health/github
 1. **이슈 생성** → `stage/planning` 라벨
 2. **기획 에이전트** → 디자인 문서 작성
 3. **디자인 에이전트** → 개발 스펙 작성
-4. **개발 에이전트** → code实现
+4. **개발 에이전트** → code 구현
 5. **QA 에이전트** → 코드 리뷰 (pass/fail)
 6. **deploy 에이전트** → 배포
 

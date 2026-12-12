@@ -5,7 +5,7 @@ SQLite 기반 에이전트 결과 캐시
 
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 
@@ -26,7 +26,7 @@ class AgentResult:
         self.status = status  # success, error, timeout
         self.output = output
         self.duration_ms = duration_ms
-        self.timestamp = datetime.now().isoformat()
+        self.timestamp = datetime.now(timezone.utc).isoformat()
 
     def to_dict(self) -> Dict[str, Any]:
         return {

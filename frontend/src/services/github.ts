@@ -45,8 +45,8 @@ export class GitHubService {
   private get headers() {
     return {
       Accept: 'application/vnd.github.v3+json',
-      ...(process.env.GITHUB_TOKEN && {
-        Authorization: `Bearer ${process.env.GITHUB_TOKEN}`
+      ...(import.meta.env.VITE_GITHUB_TOKEN && {
+        Authorization: `Bearer ${import.meta.env.VITE_GITHUB_TOKEN}`
       })
     };
   }
@@ -291,6 +291,6 @@ export class GitHubService {
 }
 
 export const githubService = new GitHubService(
-  process.env.GITHUB_OWNER || 'deokbae-worker',
-  process.env.GITHUB_REPO || 'ihatediv'
+  import.meta.env.VITE_GITHUB_OWNER || 'deokbae-worker',
+  import.meta.env.VITE_GITHUB_REPO || 'ihatediv'
 );

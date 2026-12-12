@@ -22,7 +22,7 @@ class ApprovalQueue:
             "APPROVAL_DB_PATH",
             Path(__file__).resolve().parent / "approval_queue.db"
         )
-        # 스레드安全的连接锁
+        # 스레드 안전한 연결 잠금
         self._lock = threading.RLock()
         self._init_db()
 

@@ -60,7 +60,7 @@ class TestSQLiteCache:
         cache = SQLiteCache(db_path=temp_db)
 
         assert Path(temp_db).exists() or True  # 파일은 생성 시 만들어짐
-        cache.save(AgentResult(issue_number=1, stage='test', status='success'))
+        cache.save(AgentResult(issue_number=1, stage='test', status='success', output={}))
 
     def test_save_and_get(self, cache):
         result = AgentResult(
@@ -84,7 +84,7 @@ class TestSQLiteCache:
         assert result is None
 
     def test_delete(self, cache):
-        result = AgentResult(issue_number=1, stage='development', status='success')
+        result = AgentResult(issue_number=1, stage='development', status='success', output={})
 
         cache.save(result)
         count = cache.delete(1, 'development')
@@ -93,8 +93,8 @@ class TestSQLiteCache:
         assert cache.get(1, 'development') is None
 
     def test_get_by_issue(self, cache):
-        cache.save(AgentResult(issue_number=1, stage='planning', status='success'))
-        cache.save(AgentResult(issue_number=1, stage='design', status='success'))
+        cache.save(AgentResult(issue_number=1, stage='planning', status='success', output={}))
+        cache.save(AgentResult(issue_number=1, stage='design', status='success', output={}))
 
         results = cache.get_by_issue(1)
 
@@ -107,7 +107,8 @@ class TestSQLiteCache:
             cache.save(AgentResult(
                 issue_number=i + 1,
                 stage='development',
-                status='success'
+                status='success',
+                output={}
             ))
 
         results = cache.get_all(limit=10)
@@ -115,8 +116,8 @@ class TestSQLiteCache:
         assert len(results) == 3
 
     def test_get_stats(self, cache):
-        cache.save(AgentResult(issue_number=1, stage='development', status='success'))
-        cache.save(AgentResult(issue_number=2, stage='design', status='error'))
+        cache.save(AgentResult(issue_number=1, stage='development', status='success', output={}))
+        cache.save(AgentResult(issue_number=2, stage='design', status='error', output={}))
 
         stats = cache.get_stats()
 

@@ -4,6 +4,9 @@ import { defineConfig } from 'vitest/config'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  server: {
+    allowedHosts: ['ryushin0-macbookpro.tail82a564.ts.net', 'localhost'],
+  },
   build: {
     rollupOptions: {
       output: {

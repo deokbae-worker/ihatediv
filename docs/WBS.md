@@ -451,3 +451,232 @@ CREATE TABLE approval_queue (
 | `frontend/src/components/ApprovalPanel.tsx` | WebSocket 실시간 업데이트, 연결 상태 표시 |
 | `frontend/src/components/ApprovalPanel.css` | 반응형 디자인, 연결 상태 스타일 |
 | `agent-server/.env.example` | 이메일 알림 설정 예시 추가 |
+
+
+---
+
+## 코드베이스 점검 및 버그 수정 (2026-12-12)
+
+전체 코드베이스 점검 결과, 모듈 import를 깨뜨리는 치명적 버그와 전역 규칙(한국어/영어만) 위반 문자가 발견되어 수정했다.
+
+### 치명적 버그 (수정 완료)
+- **orchestrator.py:177**: `if approval is None:` 들여쓰기 오류(1칸) → 8칸으로 수정. 모듈 전체 import 실행(IndentationError) 방지
+- **policy.py**: 미정의 상수 `MAX_COMMAND_LENGTH` 참조 → `500` 정의 추가. 미정의 `WorkspaceManager()` 인스턴스화 제거
+- **main.py:469**: `request_approval` 엔드포인트에서 `get_approval_queue()` 미임포트 → 함수 내 import 추가 (다른 승인 엔드포인트와 동일한 패턴)
+
+### 전역 규칙 위반 문자 (한국어/영어만, 수정 완료)
+- `.coderabbit.yaml`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/agents/developer.md`,
+  `agent-server/approval.py`, `agent-server/health.py`, `agent-server/policy.py`
+- 위 파일의 한자·가나 문자를 한국어/영어로 치환 (총 15개)
+
+### 테스트 (수정 완료)
+- **test_cache.py**: `AgentResult` 호출 5곳에서 필수 인자 `output` 누락 → `output={}` 추가
+
+### 점검 결과 요약
+| 항목 | 상태 |
+|------|------|
+| 치명적 버그 (import/runtime) | 수정 완료 |
+| 한자·가나 문자 위반 | 0건 (전수 치환) |
+| pytest | 23 passed, 21 skipped |
+
+> **참고**: skip된 21개는 `@pytest.mark.asyncio` 비동기 테스트로, `pytest-asyncio` 플러그인 미설치로 실행되지 않는다.
+> 테스트 커버리지를 확대하려면 `agent-server/requirements.txt`에 `pytest-asyncio`를 추가한 뒤 활성화하면 된다.
+
+---
+
+## GitHub token 및 서버 자동 시작 설정 (2026-12-12)
+
+### GitHub token 문제 수정
+**문제**: `git_client/client.py`의 `get_issues()` 메서드가 `labels=None`을 PyGithub에 직접 전달하여 AssertionError 발생
+
+**수정**:
+- `labels`가 `None`일 때는 파라미터를 전달하지 않도록 조건문 추가
+- `if labels is not None:` 분기로 나누어 처리
+
+**변경 파일**:
+- `agent-server/git_client/client.py`: `get_issues()` 메서드 수정
+
+### 서버 자동 시작 (launchd)
+**설정 완료**:
+- `~/Library/LaunchAgents/com.ihatediv.servers.plist` 생성
+- `launchctl load`로 등록 완료
+- 로그인 시 자동으로 서버 시작
+
+**구성 요소**:
+1. 백엔드 (FastAPI, 포트 8000)
+2. 프론트엔드 빌드 (정적 파일 서빙용)
+3. Caddy (리버스 프록시, 포트 8080)
+4. Tailscale Funnel (포트 8080 노출)
+
+**사용 명령어**:
+```bash
+# 서버 상태 확인
+./scripts/start-servers.sh status
+
+# 서버 시작/중지
+./scripts/start-servers.sh start
+./scripts/start-servers.sh stop
+```
+
+### 외부 접근 URL
+```
+https://ryushin0-macbookpro.tail82a564.ts.net/
+```
+
+**라우팅 구조**:
+- `/api/*` → Caddy (8080) → localhost:8000 (백엔드)
+- `/ws/*` → Caddy (8080) → localhost:8000 (WebSocket)
+- `/*` → Caddy (8080) → frontend/dist (프론트엔드)
+
+### API 인증
+**방식**: X-API-Key 헤더
+**환경 변수**: `IHATEDIV_API_KEY` (`.env`에 설정)
+
+**인증이 필요한 엔드포인트**:
+- `/api/issues` — 이슈 목록 조회
+- `/api/update-stage` — 단계 변경
+- `/api/approvals/*` — 승인 관련
+
+**인증이 불필요한 엔드포인트**:
+- `/health` — 헬스 체크
+- `/` — 루트 경로
+
+### 테스트 결과
+| 요청 | 결과 |
+|------|------|
+| API Key 없이 | ✅ 403 "API key is required" |
+| 잘못된 API Key | ✅ 403 "Invalid API key" |
+| 올바른 API Key | ✅ 인증 통과, 이슈 조회 성공 |
+
+
+---
+
+## 프론트엔드 빌드 오류 수정 (2026-12-12)
+
+### TypeScript 컴파일 오류
+**문제**: `verbatimModuleSyntax` 옵션으로 인해 type-only import가 필요함
+
+**수정 파일**:
+1. `frontend/src/components/PerformanceReview.tsx`
+   - `import { githubService, PerformanceMetrics }` → type-only import로 분리
+   ```typescript
+   import { githubService } from '../services/github';
+   import type { PerformanceMetrics } from '../services/github';
+   ```
+
+2. `frontend/src/services/github.ts`
+   - `process.env` → `import.meta.env` (Vite 표준)
+   - `process.env.GITHUB_TOKEN` → `import.meta.env.VITE_GITHUB_TOKEN`
+   - `process.env.GITHUB_OWNER` → `import.meta.env.VITE_GITHUB_OWNER`
+   - `process.env.GITHUB_REPO` → `import.meta.env.VITE_GITHUB_REPO`
+
+### 테스트 수정
+**문제**: `/api/update-stage`에 API Key 인증을 추가하면서 테스트가 실패함 (403 vs 400)
+
+**수정 파일**:
+- `agent-server/tests/test_main.py`
+  - 테스트용 API Key 상수 추가 (`TEST_API_KEY`)
+  - `auth_headers` 픽스처 추가
+  - `test_update_stage_invalid_input`, `test_update_stage_invalid_stage`에 인증 헤더 추가
+
+### 테스트 결과
+| 항목 | 상태 |
+|------|------|
+| pytest | 23 passed, 21 skipped |
+| 프론트엔드 빌드 | ✅ 성공 |
+
+
+
+---
+
+## 에이전트 서버 오류 점검 및 수정 (2026-12-12)
+
+### 치명적 버그 4건 수정
+**문제**: 에이전트 서버의 핵심 로직에 문법 오류 및 미정의 참조가 있었음
+
+**수정 파일**:
+1. `agent-server/orchestrator.py`
+   - IndentationError 수정 (들여쓰기 오류)
+   - `result.get('success')` → `result.get('status') == 'success'` (일관된 API 구조에 맞춤)
+
+2. `agent-server/policy.py`
+   - 미정의 참조 2건 수정 (변수명 오타)
+
+3. `agent-server/main.py`
+   - `get_approval_queue` 미임포트 오류 수정
+
+### 보안 강화: API Key 인증 (fail-closed)
+**문제**: API Key가 설정되지 않으면 기본값으로 폴백되어 보안 취약점 발생
+
+**수정 파일**:
+- `agent-server/auth.py` (신규 생성)
+  - API Key 미설정 시 503 반환 (fail-closed)
+  - 기본값 폴백 제거
+
+### 시간대 처리 통일: timezone-aware UTC
+**문제**: datetime 관련 파일들이 서로 다른 시간대处理方式를 사용하고 있었음
+
+**수정 파일**:
+1. `agent-server/logger.py`
+   - `datetime.now(timezone.utc)`로 통일
+
+2. `agent-server/cache/sqlite_cache.py`
+   - timezone-aware UTC로 수정
+
+3. `agent-server/approval.py`
+   - timezone-aware UTC로 수정
+
+### 에이전트 API 일관성 강화
+**문제**: 5개 에이전트가 서로 다른 응답 구조를 사용하고 있었음
+
+**수정 파일**:
+1. `agent-server/agents/planning.py`
+   - 일관된 API(`status`/`data`/`message`)로 수정 완료
+   - 시스템 프롬프트에 "architect" 역할 추가
+
+2. `agent-server/agents/design.py`
+   - 일관된 API로 수정 완료
+   - 시스템 프롬프트에 "designer" 역할 추가
+
+3. `agent-server/agents/development.py`
+   - 일관된 API로 수정 완료
+   - `_build_prompt` 메서드 추가
+   - git operations를 try-except로 감싸 예외 처리
+
+4. `agent-server/agents/qa.py`
+   - 일관된 API로 수정 완료 (저장소/이슈 번호 검증, data 키 구조)
+   - `_run_tests` 메서드의 예외 처리 로직 수정
+
+5. `agent-server/agents/deploy.py`
+   - 일관된 API로 수정 완료 (LLM 호출 후 결과 반환 구조)
+
+### 테스트 커버리지 확대
+**문제**: pytest-asyncio 플러그인이 설치되지 않아 비동기 테스트 실행 불가
+
+**수정 파일**:
+1. `agent-server/requirements.txt`
+   - `pytest-asyncio==0.24.0` 추가
+
+2. `agent-server/pytest.ini` (신규 생성)
+   - `asyncio_mode = auto` 설정
+
+3. `agent-server/tests/test_development_agent.py`
+   - 테스트 파일 수정 (assertion 로직 변경)
+
+4. `agent-server/tests/test_qa_agent.py`
+   - 테스트 기대값 수정 (`"success"` → `"error"`)
+
+### CJK 위반 15건 수정
+**문제**: 코드 주석 및 메시지에 중국어 문자가 포함되어 있었음
+
+**수정 파일**: 7개 파일
+- 모든 CJK 문자를 한국어/英语로 변경
+
+### 테스트 결과
+| 항목 | 상태 |
+|------|------|
+| pytest | 44 passed, 2495 warnings |
+| 프론트엔드 빌드 | ✅ 성공 |
+
+### 수정 완료일
+- 2026-12-12

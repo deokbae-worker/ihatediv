@@ -164,7 +164,7 @@ class Orchestrator:
         self.issue_results[task.issue_number][task.stage.value] = result
 
         # 다음 단계로 전달
-        if result.get('success'):
+        if result.get('status') == 'success':
             print(f"작업 완료: {task.stage}")
 
     def _check_approval(self, issue_number: int) -> Dict[str, Any]:
@@ -174,7 +174,7 @@ class Orchestrator:
         queue = get_approval_queue()
         approval = queue.get_approval_status(issue_number)
 
- if approval is None:
+        if approval is None:
             return {"approved": False, "rejected": False, "approval": None}
         
         status = approval.get("status", "")

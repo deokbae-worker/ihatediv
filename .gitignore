@@ -41,3 +41,8 @@ htmlcov/
 .env.local
 .env.*.localtest-results/
 frontend/test-results/
+
+# SQLite
+*.db
+*.sqlite
+*.sqlite3

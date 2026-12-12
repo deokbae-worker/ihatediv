@@ -96,6 +96,6 @@ review_format:
   # 코드 블록 형식 사용
   use_code_blocks: true
 
-  # 요약形式
+  # 요약 형식
   summary:
     enabled: true
