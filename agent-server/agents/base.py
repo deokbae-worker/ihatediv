@@ -6,6 +6,7 @@ ihatediv Agent Base Interface
 from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional
 import os
+import asyncio
 
 
 class BaseAgent(ABC):
@@ -16,6 +17,10 @@ class BaseAgent(ABC):
         self.github = github_client
         self.model = os.getenv("AGENT_MODEL", "qwen2.5-coder-32b")
     
+    async def gh(self, method: str, *args, **kwargs):
+        """동기 GitHub 호출을 스레드로 보내 이벤트 루프(WebSocket·API)가 멈추지 않게 한다"""
+        return await asyncio.to_thread(getattr(self.github, method), *args, **kwargs)
+
     @abstractmethod
     async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
         """작업 실행 (서브클래스에서 구현)"""

@@ -41,7 +41,7 @@ Always respond in your target language.
             return {"status": "info", "message": "이슈 번호가 없습니다.작업을 진행할 수 없습니다.", "data": None}
 
         # 이슈 내용 조회
-        issue = self.github.get_issue(repo, issue_number)
+        issue = await self.gh("get_issue", repo, issue_number)
 
         # 설계 문서 생성 (이전 단계 결과가 있으면 컨텍스트로 전달)
         prompt = self._build_prompt(
@@ -53,15 +53,15 @@ Always respond in your target language.
         response = await self.llm.chat(prompt, model=self.model)
 
         # 설계 문서를 이슈에 코멘트로 추가
-        self.github.add_comment(
+        await self.gh("add_comment", 
             repo,
             issue_number,
             f"## 📋 설계 문서\n\n{response}"
         )
 
         # 다음 단계로 라벨 변경 (planning → design)
-        self.github.add_labels(repo, issue_number, ['stage/design'])
-        self.github.remove_label(repo, issue_number, 'stage/planning')
+        await self.gh("add_labels", repo, issue_number, ['stage/design'])
+        await self.gh("remove_label", repo, issue_number, 'stage/planning')
 
         return {
             "status": "success",

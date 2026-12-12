@@ -3,6 +3,14 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.8.3 - 2026-12-13
+
+### 수정
+- 에이전트 내부의 GitHub 호출과 헬스 체크가 이벤트 루프를 막던 문제(스레드 실행으로 전환)
+
+### 추가
+- 에이전트 진행 이벤트(`agent_started`, `agent_finished`, `agent_failed`)를 WebSocket으로 방송해, 에이전트가 단계를 옮기면 대시보드가 바로 갱신됨
+
 ## 0.8.2 - 2026-12-13
 
 ### 수정
