@@ -2,6 +2,7 @@ import { useState, useEffect, type Dispatch, type SetStateAction } from 'react';
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/react';
 import { api, type ApiIssue, type IssuePriority } from '../services/api';
 import { IssueDetailModal } from './IssueDetailModal';
+import { displayRepo } from '../services/format';
 
 // 단계 ID → 한국어 이름 매핑 (토스트 메시지용)
 const STAGE_NAMES: Record<string, string> = {
@@ -17,7 +18,7 @@ const STAGE_NAMES: Record<string, string> = {
   closed: '종료'
 };
 
-// 우선순위 정렬 가중치 (높음이 칸 위쪽)
+// 긴급도 정렬 가중치 (높음이 칸 위쪽)
 const PRIORITY_ORDER: Record<string, number> = { 높음: 0, 보통: 1, 낮음: 2 };
 
 // 이슈 번호는 저장소마다 겹치므로 저장소+번호를 고유 키로 쓴다
@@ -25,26 +26,26 @@ const issueKey = (issue: ApiIssue) => `${issue.repo}#${issue.id}`;
 
 type Issue = ApiIssue;
 
-// 우선순위 배지 색
+// 긴급도 배지 색
 const priorityBadgeClass = (priority?: string) =>
   priority === '높음' ? 'bg-red-500/20 text-red-400' :
   priority === '보통' ? 'bg-yellow-500/20 text-yellow-400' :
   'bg-blue-500/20 text-blue-400';
 
-// 카드 윗부분(번호·우선순위 배지·제목·저장소): 드래그로 잡는 영역이자 드래그 중 미리보기에도 쓴다
+// 카드 윗부분(번호·긴급도 배지·제목·저장소): 드래그로 잡는 영역이자 드래그 중 미리보기에도 쓴다
 function CardSummary({ issue }: { issue: Issue }) {
   return (
     <>
       <div className="flex items-start justify-between mb-2">
         <span className="text-xs font-mono text-crt-dim">#{issue.id}</span>
         {issue.priority && (
-          <span className={`text-xs px-2 py-1 rounded ${priorityBadgeClass(issue.priority)}`}>{issue.priority}</span>
+          <span className={`text-xs px-2 py-1 ${priorityBadgeClass(issue.priority)}`}>{issue.priority}</span>
         )}
       </div>
       <h4 className="text-sm font-medium">{issue.title}</h4>
       {issue.repo && (
         <p className="text-xs text-crt-dim mt-1 truncate" title={issue.repo}>
-          {issue.repo}
+          {displayRepo(issue.repo)}
         </p>
       )}
     </>
@@ -64,7 +65,7 @@ function Column({ id, name, count, children }: ColumnProps) {
   return (
     <div
       ref={ref}
-      className={`rounded-lg flex flex-col transition-colors ${isDropTarget ? 'bg-crt-line/20 border-2 border-crt-fg' : ''}`}
+      className={`flex flex-col transition-colors ${isDropTarget ? 'bg-crt-line/20 border-2 border-crt-fg' : ''}`}
       data-stage={id}
     >
       <div className="flex items-center justify-between mb-4 pb-2 border-b-2 border-crt-line">
@@ -91,13 +92,13 @@ interface CardProps {
   onOpen: () => void;
 }
 
-// 이슈 카드: 윗부분을 잡고 끌어 옮기고, 아래 "상세" 버튼으로 상세 창(우선순위 변경)을 연다
+// 이슈 카드: 윗부분을 잡고 끌어 옮기고, 아래 "상세보기" 버튼으로 상세 창(긴급도 변경)을 연다
 function Card({ issue, onOpen }: CardProps) {
   const { ref, handleRef, isDragging } = useDraggable({ id: issueKey(issue) });
   return (
     <div
       ref={ref}
-      className={`rounded-md p-3 mb-2 transition-all border border-crt-line ${isDragging ? 'opacity-30' : 'hover:bg-crt-line/10'}`}
+      className={`p-3 mb-2 transition-all border border-crt-line ${isDragging ? 'opacity-30' : 'hover:bg-crt-line/10'}`}
       role="group"
       aria-label={`이슈 ${issue.id}: ${issue.title}`}
     >
@@ -111,7 +112,7 @@ function Card({ issue, onOpen }: CardProps) {
         className="mt-2 w-full min-h-[36px] px-2 text-xs text-crt-dim border border-crt-line hover:text-crt-fg"
         aria-label={`이슈 ${issue.id} 상세 열기`}
       >
-        상세 · 우선순위
+        상세보기
       </button>
     </div>
   );
@@ -158,7 +159,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     }
   });
 
-  // 같은 칸 안에서는 우선순위 높은 순으로 정렬 (같으면 번호 순)
+  // 같은 칸 안에서는 긴급도 높은 순으로 정렬 (같으면 번호 순)
   Object.values(issuesByStage).forEach(list =>
     list.sort((x, y) =>
       (PRIORITY_ORDER[x.priority ?? '보통'] ?? 1) - (PRIORITY_ORDER[y.priority ?? '보통'] ?? 1) || x.id - y.id
@@ -199,7 +200,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     }
   };
 
-  // 우선순위 변경
+  // 긴급도 변경
   const changePriority = async (issue: Issue, priority: IssuePriority) => {
     const oldPriority = issue.priority;
     if (oldPriority === priority) return;
@@ -208,11 +209,11 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
 
     try {
       await api.updatePriority(issue.repo, issue.id, priority);
-      setFeedback({ type: 'success', message: `이슈 #${issue.id}의 우선순위를 ${priority}(으)로 바꿨습니다.` });
+      setFeedback({ type: 'success', message: `이슈 #${issue.id}의 긴급도를 ${priority}(으)로 바꿨습니다.` });
     } catch (error) {
       setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, priority: oldPriority } : i)));
-      setFeedback({ type: 'error', message: '우선순위 변경에 실패했습니다. 다시 시도해주세요.' });
-      console.error('우선순위 변경 실패:', error);
+      setFeedback({ type: 'error', message: '긴급도 변경에 실패했습니다. 다시 시도해주세요.' });
+      console.error('긴급도 변경 실패:', error);
     }
   };
 
@@ -248,14 +249,14 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
           {(source) => {
             const issue = issues.find(i => issueKey(i) === source.id);
             return issue ? (
-              <div className="rounded-md p-3 border-2 border-crt-fg bg-screen shadow-lg max-w-xs">
+              <div className="p-3 border-2 border-crt-fg bg-screen shadow-lg max-w-xs">
                 <CardSummary issue={issue} />
               </div>
             ) : null;
           }}
         </DragOverlay>
 
-        {/* 이슈 상세 창 (우선순위 변경) */}
+        {/* 이슈 상세 창 (긴급도 변경) */}
         <IssueDetailModal
           issue={issues.find(i => issueKey(i) === openKey) ?? null}
           stageName={STAGE_NAMES[issues.find(i => issueKey(i) === openKey)?.stage ?? ''] ?? ''}
@@ -263,15 +264,16 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
           onPriorityChange={(issue, priority) => void changePriority(issue, priority)}
         />
 
-        {/* 단계 변경 피드백 메시지 (3초 후 자동 사라짐) */}
+        {/* 피드백 토스트 (3초 후 자동 사라짐): 이슈 등록 버튼과 같은 높이·테두리·배경으로 맞춘다 */}
         {feedback && (
           <div
-            className={`fixed bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg shadow-lg z-50 ${
-              feedback.type === 'success' ? 'bg-green-500/20 text-green-400 border border-green-500' : 'bg-red-500/20 text-red-400 border border-red-500'
+            className={`fixed left-1/2 -translate-x-1/2 max-w-[calc(100vw-12rem)] h-14 px-4 flex items-center border-2 bg-screen text-crt-fg shadow-lg z-50 ${
+              feedback.type === 'success' ? 'border-crt-line' : 'border-crt-fg'
             }`}
+            style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
             role="status"
           >
-            {feedback.message}
+            <span className="text-sm leading-tight line-clamp-2">{feedback.message}</span>
           </div>
         )}
       </div>

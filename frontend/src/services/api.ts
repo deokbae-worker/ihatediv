@@ -22,6 +22,8 @@ const issueSchema = z.object({
   stage: z.string(),
   repo: z.string(),
   labels: z.array(z.string()),
+  // 이슈 상세 내용 (상세 창에 표시)
+  body: z.string().optional(),
   // 라벨이 오타이거나 없으면 '보통'으로 취급
   priority: z.enum(PRIORITIES).catch('보통')
 });
@@ -102,7 +104,7 @@ export const api = {
     });
   },
 
-  /** 우선순위 변경 */
+  /** 긴급도 변경 */
   async updatePriority(repo: string, issueId: number, priority: IssuePriority): Promise<void> {
     await request('/update-priority', anyObject, {
       method: 'POST',

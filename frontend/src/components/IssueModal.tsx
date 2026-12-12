@@ -102,7 +102,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
           </button>
         </div>
 
-        {/* 폼: 저장소 - 제목 - 내용 - 우선순위 순 */}
+        {/* 폼: 저장소 - 제목 - 내용 - 긴급도 순 */}
         <form onSubmit={handleSubmit} className="p-4 space-y-4">
           <div>
             <label htmlFor="issue-repo" className="block text-sm text-crt-dim mb-1">
@@ -166,7 +166,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
           </div>
 
           <div>
-            <span id="issue-priority-label" className="block text-sm text-crt-dim mb-1">우선순위</span>
+            <span id="issue-priority-label" className="block text-sm text-crt-dim mb-1">긴급도</span>
             <div className="flex gap-2" role="group" aria-labelledby="issue-priority-label">
               {PRIORITIES.map((p) => (
                 <button

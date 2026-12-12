@@ -247,3 +247,30 @@ def test_approve_uses_stored_repo(client, auth_headers):
          patch("main._start_agent") as mock_start:
         client.post("/api/approval/9/approve", json={}, headers=auth_headers)
     mock_start.assert_called_once_with("deploy", 9, "o/stored")
+
+
+def test_issue_list_includes_body(client, auth_headers):
+    """이슈 목록에 상세 내용(body)이 포함된다"""
+    issues = [{"number": 5, "title": "t", "body": "상세 내용", "state": "open", "repo": "o/r", "labels": ["stage/qa"]}]
+    with patch("main.orchestrator.github.get_issues", return_value=issues), \
+         patch("main.GITHUB_REPOS", ["o/r"]):
+        response = client.get("/api/issues", headers=auth_headers)
+    assert response.json()["issues"][0]["body"] == "상세 내용"
+
+
+def test_github_client_excludes_pull_requests():
+    """GitHub 이슈 API가 함께 돌려주는 PR은 목록에서 제외한다"""
+    from unittest.mock import MagicMock
+    from git_client.client import GitHubClient
+
+    def fake_issue(number, is_pr):
+        i = MagicMock()
+        i.number, i.title, i.body, i.state = number, f"t{number}", "", "open"
+        i.labels = []
+        i.pull_request = object() if is_pr else None
+        return i
+
+    gh = GitHubClient()
+    gh.client = MagicMock()
+    gh.client.get_repo.return_value.get_issues.return_value = [fake_issue(1, False), fake_issue(2, True)]
+    assert [i["number"] for i in gh.get_issues("o/r")] == [1]
