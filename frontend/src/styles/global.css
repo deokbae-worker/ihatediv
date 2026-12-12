@@ -1201,3 +1201,33 @@ body::after {
 [role="dialog"] select {
   resize: none;
 }
+
+/*
+ * 9. 모바일 뷰포트 하단 배경색 문제 해결
+ *
+ * 일부 모바일 브라우저에서 safe area 영역에 기본 배경색(하늘색)이Showing될 수 있음.
+ * html, body에 min-height: 100%를 적용하여 배경이 전체 화면을 덮도록 함.
+ */
+@supports (height: 100dvh) {
+  html, body {
+    min-height: 100dvh;
+  }
+}
+
+/* safe area를 포함한 전체 화면에 배경색 적용 */
+html {
+  background-color: var(--screen);
+  min-height: 100%;
+}
+
+body {
+  background-color: var(--screen);
+  min-height: 100%;
+}
+
+/* 모바일에서 하단 메뉴/뒤로가기 영역의 배경색을 CRT 테마에 맞춤 */
+@media (max-width: 768px) {
+  html, body {
+    background-color: var(--screen);
+  }
+}
