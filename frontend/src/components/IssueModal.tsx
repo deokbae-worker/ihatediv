@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useModalFocus } from '../hooks/useModalFocus';
 import { api, PRIORITIES, type IssuePriority, type RepoInfo } from '../services/api';
 
 interface IssueModalProps {
@@ -16,12 +17,6 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [repoError, setRepoError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  // onClose가 렌더마다 새로 만들어져도 포커스 효과가 다시 실행되지 않도록 ref에 보관
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
   // 모달이 열릴 때마다 저장소 목록을 다시 가져와 추가·삭제를 즉시 반영한다
   useEffect(() => {
     if (!isOpen) return;
@@ -40,40 +35,8 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
     });
   }, [isOpen]);
 
-  // 포커스 관리: 열 때 첫 입력으로 이동, Tab은 모달 안에서만 순환, Escape로 닫기, 닫으면 트리거로 복귀
-  useEffect(() => {
-    if (!isOpen) return;
-    const trigger = document.activeElement as HTMLElement | null;
-    const dialog = dialogRef.current;
-    dialog?.querySelector<HTMLElement>('select, input, textarea, button')?.focus();
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current();
-        return;
-      }
-      if (e.key !== 'Tab' || !dialog) return;
-      const focusable = Array.from(
-        dialog.querySelectorAll<HTMLElement>('button:not([disabled]), select, input, textarea')
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      // 처음·끝에서 벗어나려 하면 반대쪽으로 돌려 보낸다
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      trigger?.focus();
-    };
-  }, [isOpen]);
+  // 포커스 이동·가두기·Escape·복귀는 공용 훅이 맡는다
+  useModalFocus(isOpen, dialogRef, onClose);
 
   if (!isOpen) return null;
 
