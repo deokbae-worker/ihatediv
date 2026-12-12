@@ -3,7 +3,7 @@
 FastAPI OpenAPI schema -> TypeScript type auto-generation
 
 Usage:
-    python scripts/generate-api-types.py [--output ../src/types/api.d.ts]
+    python scripts/generate-api-types.py [--output src/types/api.d.ts]
 
 The backend server must be running to fetch the schema from /openapi.json.
 """
@@ -158,8 +158,8 @@ def main():
     parser.add_argument(
         "--output",
         "-o",
-        default="../src/types/api.d.ts",
-        help="Output file path (default: ../src/types/api.d.ts)"
+        default="src/types/api.d.ts",
+        help="Output file path (default: src/types/api.d.ts)"
     )
     parser.add_argument(
         "--base-url",

@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.11.2 - 2026-12-13
+
+### 변경
+- 루트에 중복 커밋된 `check.png`, 로고 PNG 2개, `src/types/api.d.ts` 삭제(같은 파일이 `frontend/` 아래에 있음). 이 중복은 타입 생성 스크립트의 기본 출력 경로(`../src/types/api.d.ts`)가 잘못돼 생긴 것이라 `src/types/api.d.ts`(frontend 기준)로 수정
+
 ## 0.11.1 - 2026-12-13
 
 ### 수정
