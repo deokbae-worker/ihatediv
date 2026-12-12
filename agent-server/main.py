@@ -369,3 +369,104 @@ async def websocket_updates(websocket: WebSocket):
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
+
+# ============================================================================
+# 승인 메커니즘 API (Approval Mechanism)
+# ============================================================================
+
+@app.get("/api/approvals")
+async def get_approvals():
+    """대기 중인 승인 요청 목록 (FIFO)"""
+    from approval import get_approval_queue
+
+    queue = get_approval_queue()
+    pending = queue.get_pending_approvals()
+
+    logger.info("승인 요청 목록 조회", count=len(pending))
+    return JSONResponse({"approvals": pending})
+
+
+@app.get("/api/approval/{issue_number}")
+async def get_approval_status(issue_number: int):
+    """특정 이슈의 승인 상태 조회"""
+    from approval import get_approval_queue
+
+    queue = get_approval_queue()
+    status = queue.get_approval_status(issue_number)
+
+    if not status:
+        raise HTTPException(status_code=404, detail="승인 요청을 찾을 수 없습니다")
+
+    return JSONResponse({"approval": status})
+
+
+@app.post("/api/approval/{issue_number}/approve")
+async def approve_issue(issue_number: int, request: Request):
+    """이슈 승인"""
+    from approval import get_approval_queue
+
+    body = await request.json()
+    comment = body.get("comment", "")
+
+    queue = get_approval_queue()
+    result = queue.respond_to_approval(issue_number, "deploy", approved=True, comment=comment)
+
+    # WebSocket으로 업데이트 알림
+    await manager.broadcast({
+        "type": "approval_updated",
+        "issue": issue_number,
+        "status": "approved"
+    })
+
+    logger.info("승인 처리", issue_number=issue_number, comment=comment)
+    return JSONResponse({"status": "success", "approval": result})
+
+
+@app.post("/api/approval/{issue_number}/reject")
+async def reject_issue(issue_number: int, request: Request):
+    """이슈 거부"""
+    from approval import get_approval_queue
+
+    body = await request.json()
+    comment = body.get("comment", "")
+
+    queue = get_approval_queue()
+    result = queue.respond_to_approval(issue_number, "deploy", approved=False, comment=comment)
+
+    # WebSocket으로 업데이트 알림
+    await manager.broadcast({
+        "type": "approval_updated",
+        "issue": issue_number,
+        "status": "rejected"
+    })
+
+    logger.info("승인 거부", issue_number=issue_number, comment=comment)
+    return JSONResponse({"status": "success", "approval": result})
+
+
+@app.get("/api/approval/history/{issue_number}")
+async def get_approval_history(issue_number: int):
+    """이슈의 승인/거부 히스토리 조회"""
+    from approval import get_approval_queue
+
+    queue = get_approval_queue()
+    history = queue.get_history(issue_number, limit=20)
+
+    return JSONResponse({"history": history, "total": len(history)})
+
+
+@app.post("/api/approval/request")
+async def request_approval(request: Request):
+    """승인 요청 생성 (오케스트레이터에서 사용)"""
+    body = await request.json()
+
+    issue_number = body.get("issue_number")
+    stage = body.get("stage", "deploy")
+
+    if not issue_number:
+        raise HTTPException(status_code=400, detail="issue_number는 필수입니다")
+
+    queue = get_approval_queue()
+    result = queue.request_approval(issue_number, stage)
+
+    return JSONResponse({"status": "success", "approval": result})
