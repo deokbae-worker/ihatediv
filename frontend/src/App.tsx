@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { KanbanBoard } from './components/KanbanBoard';
+import { StageBoard } from './components/StageBoard';
 import { IssueModal } from './components/IssueModal';
 import { ErrorBoundary } from './components/error/ErrorBoundary';
 import { githubService } from './services/github';
@@ -44,8 +44,7 @@ function App() {
         {/* 헤더: 로고(좌) - 버전(우) */}
         <header className="flex items-center justify-between gap-4 px-4 py-3 border-b-2 border-crt-line sm:px-6 lg:px-8">
           <div className="flex items-center gap-2">
-            <img src="/images/logo.svg" alt="" className="w-7 h-7 shrink-0" />
-            <span className="text-big font-semibold glow">ihatediv</span>
+            <span className="font-teko text-3xl font-bold tracking-wide glow">ihatediv</span>
           </div>
           <span className="text-crt-dim">v{__APP_VERSION__}</span>
         </header>
@@ -82,7 +81,7 @@ function App() {
         {/* 칸반 보드: 현황판과 좌우 간격을 동일하게 유지 */}
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <ErrorBoundary>
-            <KanbanBoard />
+            <StageBoard />
           </ErrorBoundary>
         </main>
 
@@ -90,7 +89,7 @@ function App() {
         <button
           type="button"
           onClick={() => setIsModalOpen(true)}
-          className="fixed bottom-4 right-4 w-14 h-14 bg-crt-fg/20 border-2 border-crt-line text-crt-fg rounded-full shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-2xl font-bold"
+          className="fixed bottom-4 right-4 w-14 h-14 bg-crt-fg/20 border-2 border-crt-line text-crt-fg shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-2xl font-bold"
           aria-label="이슈 등록"
         >
           +

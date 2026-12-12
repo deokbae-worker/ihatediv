@@ -11,6 +11,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   const [repo, setRepo] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [priority, setPriority] = useState<'높음' | '보통' | '낮음'>('보통');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // 모달이 열릴 때마다 저장소 목록을 다시 가져와 추가·삭제를 즉시 반영한다
@@ -18,9 +19,11 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
     if (!isOpen) return;
 
     api.getRepos().then(list => {
-      setRepos(list);
+      // deokbae-worker/deokbae-worker 저장소는 목록에서 제외한다
+      const filtered = list.filter(r => r.full_name !== 'deokbae-worker/deokbae-worker');
+      setRepos(filtered);
       // 저장된 선택이 여전히 유효하면 유지, 목록에 없으면 첫 항목으로 초기화
-      setRepo(prev => (prev && list.some(r => r.full_name === prev) ? prev : list[0]?.full_name ?? ''));
+      setRepo(prev => (prev && filtered.some(r => r.full_name === prev) ? prev : filtered[0]?.full_name ?? ''));
     });
   }, [isOpen]);
 
@@ -33,12 +36,13 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
     setIsSubmitting(true);
     try {
       // 선택한 저장소에 이슈를 생성한다 (백엔드 프록시 경유)
-      await api.createIssue(repo, title.trim(), description);
+      await api.createIssue(repo, title.trim(), description, priority);
 
       // 성공 시 폼 초기화 및 닫기
       setRepo('');
       setTitle('');
       setDescription('');
+      setPriority('보통');
       onClose();
     } catch (error) {
       console.error('이슈 등록 실패:', error);
@@ -71,33 +75,38 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="p-1 -m-1 text-crt-dim hover:text-crt-fg transition-colors"
+            className="flex items-center justify-center w-8 h-8 text-crt-dim hover:text-crt-fg transition-colors"
             aria-label="닫기"
           >
             <span className="block text-3xl leading-none">&#10005;</span>
           </button>
         </div>
 
-        {/* 폼: 저장소 - 제목 - 내용 순 */}
+        {/* 폼: 저장소 - 제목 - 내용 - 우선순위 순 */}
         <form onSubmit={handleSubmit} className="p-4 space-y-4">
           <div>
             <label htmlFor="issue-repo" className="block text-sm text-crt-dim mb-1">
               저장소
             </label>
-            <select
-              id="issue-repo"
-              value={repo}
-              onChange={(e) => setRepo(e.target.value)}
-              className="w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg"
-              required
-            >
-              {repos.length === 0 && <option value="">저장소를 불러오는 중...</option>}
-              {repos.map((r) => (
-                <option key={r.full_name} value={r.full_name}>
-                  {r.full_name}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <select
+                id="issue-repo"
+                value={repo}
+                onChange={(e) => setRepo(e.target.value)}
+                className="w-full px-3 py-2 pr-10 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg appearance-none"
+                required
+              >
+                {repos.length === 0 && <option value="">저장소를 불러오는 중...</option>}
+                {repos.map((r) => (
+                  <option key={r.full_name} value={r.full_name}>
+                    {r.full_name}
+                  </option>
+                ))}
+              </select>
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-crt-dim pointer-events-none">
+                ▼
+              </span>
+            </div>
           </div>
 
           <div>
@@ -127,6 +136,26 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
               className="w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg"
               placeholder="이슈 내용을 입력하세요"
             />
+          </div>
+
+          <div>
+            <label className="block text-sm text-crt-dim mb-1">우선순위</label>
+            <div className="flex gap-2">
+              {(['높음', '보통', '낮음'] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPriority(p)}
+                  className={`flex-1 px-3 py-2 border-2 transition-colors ${
+                    priority === p
+                      ? 'border-crt-fg bg-crt-fg/20 text-crt-fg'
+                      : 'border-crt-line text-crt-dim hover:border-crt-fg'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex gap-2">

@@ -205,18 +205,29 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
         # 각 이슈를 단계별 카드로 변환
         result = []
         for issue in issues:
+            labels = issue.get("labels", [])
+
             # stage/* 라벨에서 단계 추출
             stage = "planning"  # 기본값
-            for label in issue.get("labels", []):
+            for label in labels:
                 if label.startswith("stage/"):
                     stage = label.replace("stage/", "")
                     break
-            
+
+            # priority/* 라벨에서 우선순위 추출
+            priority = "보통"  # 기본값
+            for label in labels:
+                if label.startswith("priority/"):
+                    priority = label.replace("priority/", "")
+                    break
+
             result.append({
                 "id": issue["number"],
                 "title": issue["title"],
                 "stage": stage,
-                "labels": issue.get("labels", [])
+                "repo": issue.get("repo", GITHUB_REPO),
+                "priority": priority,
+                "labels": labels
             })
         
         logger.info("이슈 목록 조회 완료", count=len(result))
@@ -237,9 +248,9 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
     if not issue_id or not new_stage:
         raise HTTPException(status_code=400, detail="issue_id와 stage는 필수입니다")
     
-    # 유효한 단계인지 확인
-    valid_stage = new_stage in ["planning", "design", "development", "qa", "deploy"]
-    if not valid_stage:
+    # 유효한 단계인지 확인 (10단계 시스템)
+    valid_stages = ["pending", "kickoff", "planning", "design", "development", "qa", "deploy", "confirm", "review", "closed"]
+    if new_stage not in valid_stages:
         raise HTTPException(status_code=400, detail="유효하지 않은 단계입니다")
     
     logger.info("단계 변경 요청", issue_id=issue_id, new_stage=new_stage)
@@ -268,6 +279,15 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             "issue_id": issue_id,
             "new_stage": new_stage
         })
+        
+        # 오케스트레이터에 단계 변경 알림 (에이전트 할당 트리거)
+        asyncio.create_task(
+            orchestrator.process_stage(
+                stage=new_stage,
+                issue_number=issue_id,
+                repo=GITHUB_REPO
+            )
+        )
         
         logger.info("단계 변경 완료", issue_id=issue_id, new_stage=new_stage)
         

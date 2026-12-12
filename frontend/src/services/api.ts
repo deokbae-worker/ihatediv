@@ -10,11 +10,15 @@ export interface RepoInfo {
   private: boolean;
 }
 
+export type IssuePriority = '높음' | '보통' | '낮음';
+
 export interface ApiIssue {
   id: number;
   title: string;
   stage: string;
+  repo: string;
   labels: string[];
+  priority?: IssuePriority;
 }
 
 export interface CreatedIssue {
@@ -55,10 +59,10 @@ export const api = {
   },
 
   /** 이슈 생성 */
-  async createIssue(repo: string, title: string, description: string): Promise<CreatedIssue> {
+  async createIssue(repo: string, title: string, description: string, priority?: IssuePriority): Promise<CreatedIssue> {
     const data = await request<{ status: string; issue: CreatedIssue }>('/issues', {
       method: 'POST',
-      body: JSON.stringify({ repo, title, description })
+      body: JSON.stringify({ repo, title, description, priority })
     });
     return data.issue;
   },

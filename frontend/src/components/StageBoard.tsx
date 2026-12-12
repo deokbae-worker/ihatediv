@@ -6,16 +6,20 @@ interface Issue {
   id: number;
   title: string;
   stage: string;
+  repo: string;
+  priority: string;
   labels: string[];
 }
 
-interface KanbanBoardProps {
+interface StageBoardProps {
   onIssueClick?: (issue: Issue) => void;
 }
 
-export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
+export function StageBoard({ onIssueClick }: StageBoardProps) {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [draggedIssue, setDraggedIssue] = useState<Issue | null>(null);
+  const [dragOverStage, setDragOverStage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const { isConnected, connect, disconnect } = useWebSocket();
 
   // WebSocket으로 이슈 데이터 수신
@@ -48,46 +52,61 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
     };
   }, [isConnected, connect, disconnect]);
 
-  // 단계별 이슈 그룹화 (작업 대기, 기획 및 디자인, 개발, QA, 배포)
+  // 단계별 이슈 그룹화 (10단계 시스템)
   const issuesByStage: Record<string, Issue[]> = {
-    pending: [],
-    'planning-design': [],
-    development: [],
-    qa: [],
-    deploy: []
+    pending: [],      // 대기
+    kickoff: [],      // 착수
+    planning: [],     // 기획
+    design: [],       // 디자인
+    development: [],  // 개발
+    qa: [],           // QA
+    deploy: [],       // 배포
+    confirm: [],      // 확인
+    review: [],       // 재검토
+    closed: []        // 종료
   };
 
   issues.forEach(issue => {
     const stage = issue.stage?.toLowerCase() || 'pending';
     if (issuesByStage[stage]) {
       issuesByStage[stage].push(issue);
-    } else if (stage === 'planning' || stage === 'design') {
-      issuesByStage['planning-design'].push(issue);
     } else {
       issuesByStage.pending.push(issue);
     }
   });
 
+  // 10단계 시스템: 단계별 담당자 아이콘 매핑
   const columns = [
-    { id: 'pending', name: '작업 대기', image: '/images/ceo.png' },
-    { id: 'planning-design', name: '기획 및 디자인', image: '/images/planning-design.png' },
-    { id: 'development', name: '개발', image: '/images/development.png' },
-    { id: 'qa', name: 'QA', image: '/images/qa-report.png' },
-    { id: 'deploy', name: '배포', image: '/images/ceo.png' }
+    { id: 'pending', name: '대기', image: '/images/representative.png' },
+    { id: 'kickoff', name: '착수', image: '/images/planner.png' },
+    { id: 'planning', name: '기획', image: '/images/planner.png' },
+    { id: 'design', name: '디자인', image: '/images/designer.png' },
+    { id: 'development', name: '개발', image: '/images/developer.png' },
+    { id: 'qa', name: 'QA', image: '/images/qa.png' },
+    { id: 'deploy', name: '배포', image: '/images/developer.png' },
+    { id: 'confirm', name: '확인', image: '/images/representative.png' },
+    { id: 'review', name: '재검토', image: '/images/planner.png' },
+    { id: 'closed', name: '종료', image: '/images/representative.png' }
   ];
 
   const handleDragStart = (issue: Issue) => {
     setDraggedIssue(issue);
   };
 
-  const handleDragOver = (e: React.DragEvent) => {
+  const handleDragOver = (e: React.DragEvent, stageId: string) => {
     e.preventDefault();
+    setDragOverStage(stageId);
+  };
+
+  const handleDragLeave = () => {
+    setDragOverStage(null);
   };
 
   const handleDrop = async (newStage: string) => {
     if (!draggedIssue) return;
 
     const issueId = draggedIssue.id;
+    const oldStage = draggedIssue.stage;
 
     // 낙관적 업데이트 (optimistic update)
     setIssues(prev =>
@@ -97,12 +116,21 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
     );
 
     try {
-      // 백엔드에 단계 변경 요청 (라벨 수정)
+      // 백엔드에 단계 변경 요청 (라벨 수정 + 에이전트 할당 트리거)
       await api.updateStage(issueId, newStage);
+      setFeedback({ type: 'success', message: `이슈 #${issueId}가 ${newStage} 단계로 이동했습니다.` });
     } catch (error) {
+      // 실패 시 원래 단계로 롤백
+      setIssues(prev =>
+        prev.map(issue =>
+          issue.id === issueId ? { ...issue, stage: oldStage } : issue
+        )
+      );
+      setFeedback({ type: 'error', message: '단계 변경에 실패했습니다. 다시 시도해주세요.' });
       console.error('단계 변경 실패:', error);
     } finally {
       setDraggedIssue(null);
+      setDragOverStage(null);
     }
   };
 
@@ -111,9 +139,12 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
       {columns.map((column, columnIndex) => (
         <div
           key={column.id}
-          className="rounded-lg p-4 flex flex-col"
+          className={`rounded-lg p-4 flex flex-col transition-colors ${
+            dragOverStage === column.id ? 'bg-crt-line/20 border-2 border-crt-fg' : ''
+          }`}
           data-stage={column.id}
-          onDragOver={handleDragOver}
+          onDragOver={(e) => handleDragOver(e, column.id)}
+          onDragLeave={handleDragLeave}
           onDrop={() => handleDrop(column.id)}
         >
           <div className="flex items-center justify-between mb-4 pb-2 border-b-2 border-crt-line">
@@ -160,17 +191,22 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
                 >
                   <div className="flex items-start justify-between mb-2">
                     <span className="text-xs font-mono text-crt-dim">#{issue.id}</span>
-                    {issue.labels && issue.labels.length > 0 && (
-                      <div className="flex gap-1">
-                        {issue.labels.slice(0, 2).map((label: string) => (
-                          <span key={label} className="text-xs text-crt-dim px-2 py-1 rounded">
-                            {label}
-                          </span>
-                        ))}
-                      </div>
+                    {issue.priority && (
+                      <span className={`text-xs px-2 py-1 rounded ${
+                        issue.priority === '높음' ? 'bg-red-500/20 text-red-400' :
+                        issue.priority === '보통' ? 'bg-yellow-500/20 text-yellow-400' :
+                        'bg-blue-500/20 text-blue-400'
+                      }`}>
+                        {issue.priority}
+                      </span>
                     )}
                   </div>
                   <h4 className="text-sm font-medium">{issue.title}</h4>
+                  {issue.repo && (
+                    <p className="text-xs text-crt-dim mt-1 truncate" title={issue.repo}>
+                      {issue.repo}
+                    </p>
+                  )}
                 </div>
               ))
             )}
@@ -178,9 +214,22 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
         </div>
       ))}
 
+      {/* 드래그 중 상태 표시 */}
       {draggedIssue && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 btn-inverse px-4 py-2 rounded-lg shadow-lg">
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 btn-inverse px-4 py-2 rounded-lg shadow-lg z-50">
           "{draggedIssue.title}" 이동 중
+        </div>
+      )}
+
+      {/* 단계 변경 피드백 메시지 */}
+      {feedback && (
+        <div
+          className={`fixed bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg shadow-lg z-50 ${
+            feedback.type === 'success' ? 'bg-green-500/20 text-green-400 border border-green-500' : 'bg-red-500/20 text-red-400 border border-red-500'
+          }`}
+          role="status"
+        >
+          {feedback.message}
         </div>
       )}
     </div>

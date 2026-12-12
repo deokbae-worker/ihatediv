@@ -79,11 +79,12 @@ describe('IssueModal', () => {
     // 등록 버튼 클릭
     await user.click(screen.getByRole('button', { name: '등록' }));
 
-    // createIssue가 올바른 인자로 호출되었는지 확인
+    // createIssue가 올바른 인자로 호출되었는지 확인 (저장소, 제목, 내용, 우선순위)
     expect(mockCreateIssue).toHaveBeenCalledWith(
       'deokbae-worker/other-repo',
       '새 기능 추가',
-      '설명 텍스트'
+      '설명 텍스트',
+      '보통'
     );
     // 제출 성공 시 onClose 호출
     expect(onClose).toHaveBeenCalled();
