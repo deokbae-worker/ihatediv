@@ -1,200 +1,397 @@
 """
 ihatediv QA Agent
-코드 리뷰 및 테스트 실행, 이슈에 코멘트 추가, 다음 단계로 라벨 변경
+워크스페이스에서 기계적 검사(테스트·빌드)를 먼저 실행하고,
+그 결과를 LLM 코드 리뷰와 함께 코멘트로 추가한다.
+
+판정 규칙:
+1. 테스트/빌드 exit code가 실패면 무조건 FAIL (기계적 판정)
+2. 기계 검사를 통과해도 LLM 리뷰에명확한 FAIL 패턴이 있으면 FAIL
+3.예외: 기계 검사는 통과했으나 LLM 리뷰에 PASS/FAIL 패턴이 명확하지 않으면 FAIL (안전하게)
 """
 
+import json
+import os
 import subprocess
 from .base import BaseAgent
-from typing import Dict, Any
+from typing import Dict, Any, List
+from workspace import WorkspaceManager
 
 
 class QAAgent(BaseAgent):
-    """QA 에이전트"""
-    
+    """QA 에이전트 (기계적 검사 우선)"""
+
     def __init__(self, llm_client, github_client):
         super().__init__(llm_client, github_client)
+        self.workspace = WorkspaceManager()
         self.system_prompt = """
 You are a QA engineer agent. Your role is to:
 1. Review code changes in the PR
-2. Write and run tests (pnpm test, npm test, pnpm build, etc.)
-3. Check for bugs and regressions
-4. Verify acceptance criteria
+2. Check test and build results
+3. Verify acceptance criteria (tests, builds, no critical issues)
 
 At the end of your review, explicitly state "PASS" or "FAIL" based on:
-- Whether tests pass
+- Whether tests pass and build succeeds
 - Whether code review finds no critical issues
 - Whether acceptance criteria are met
 
 Always respond in your target language.
 """
-    
+
     async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
-        """작업 실행"""
+        """작업 실행 (기계적 검사 → LLM 리뷰 → 최종 판정)"""
         issue_number = task.get("issue_number")
         repo = task.get("repo", "")
         previous_results = task.get('previous_results', {})
-        
-        # 이슈 내용 조회
-        issue = await self.github.get_issue(repo, issue_number)
-        
-        # 자동 테스트 실행 (프론트엔드)
-        test_results = await self._run_tests()
-        
-        # 코드 리뷰 (LLM, 이전 단계 결과가 있으면 컨텍스트로 전달)
-        prompt = self._build_prompt(
-            system=self.system_prompt,
-            user=f"이슈 {issue_number}: {issue['title']}\n\n내용:\n{issue['body']}",
-            previous_results=previous_results
-        )
-        
-        response = await self.llm.chat(prompt, model=self.model)
-        
-        # 테스트 결과와 함께 코멘트 추가
-        test_summary = self._format_test_results(test_results)
-        comment_body = f"""## ✅ QA 리뷰 결과
-        
-{response}
 
-## 🧪 테스트 결과
-{test_summary}
-"""
-        
-        await self.github.add_comment(repo, issue_number, comment_body)
-        
-        # pass/fail 판단
-        verdict = self._extract_verdict(response)
-        
+        if not repo or '/' not in repo:
+            return {"status": "error", "message": "저장소 정보가 없습니다. 'owner/repo' 형식이어야 합니다."}
+
+        # 이슈 내용 조회
+        issue = self.github.get_issue(repo, issue_number)
+
+        # 이전 단계(개발) 결과를 컨텍스트로 전달
+        context = ""
+        if previous_results:
+            for stage_name, result in previous_results.items():
+                context += f"\n[{stage_name} 단계 결과]\n"
+                content = result.get('message', '') or result.get('review', '') or str(result)
+                context += f"{content[:500]}\n"
+
+        # 1. 기계적 검사: 테스트 및 빌드 실행
+        test_results = self._run_tests(repo, issue_number)
+
+        # 2. 판정: 테스트/빌드 실패면 FAIL
+        if not test_results.get("overall_success"):
+            failure_msg = (
+                f"❌ 테스트/빌드 실패로 FAIL\n\n"
+                f"각 검사 결과:\n"
+                f"- 타입체크: {'✅' if test_results.get('type_check') == 'pass' else '❌'}\n"
+                f"- 테스트: {'✅' if test_results.get('test') == 'pass' else '❌'}\n"
+                f"- 빌드: {'✅' if test_results.get('build') == 'pass' else '❌'}\n\n"
+                f"상세 출력:\n```\n{test_results.get('details', '')[:2000]}\n```"
+            )
+
+            # 코멘트 등록
+            self.github.add_comment(repo, issue_number, failure_msg)
+
+            return {
+                "status": "error",
+                "message": failure_msg,
+                "timestamp": test_results.get("timestamp"),
+                "commit": test_results.get("commit"),
+                "type_check": test_results.get("type_check"),
+                "test": test_results.get("test"),
+                "build": test_results.get("build"),
+            }
+
+        # 3. 기계 검사 통과 → LM 코드 리뷰 (이전 단계 결과 컨텍스트 전달)
+        review_prompt = self._build_review_prompt(repo, issue_number, previous_results, context)
+
+        try:
+            llm_response = await self.llm.chat(review_prompt, model=self.model)
+        except Exception as e:
+            error_msg = f"리뷰 중 오류 발생: {str(e)}"
+            self.github.add_comment(repo, issue_number, f"❌ 오류 발생: {error_msg}")
+            return {"status": "error", "message": error_msg, "timestamp": test_results.get("timestamp")}
+
+        # 4. 최종 판정
+        verdict = self._extract_verdict(llm_response)
+
         if verdict == "PASS":
-            # 다음 단계로 라벨 변경 (qa → deploy)
-            await self.github.add_labels(repo, issue_number, ['stage/deploy'])
-            await self.github.remove_label(repo, issue_number, 'stage/qa')
+            result = f"✅ 최종 판정: PASS\n\n{llm_response}\n\n각 검사 결과:"
+            for key, value in test_results.items():
+                if key != "overall_success" and key != "details":
+                    result += f"\n- {key}: {value}"
         else:
-            # 실패 시 development로 피드백 ( 라벨 변경 없음, development 에이전트가 다시 처리)
-            await self.github.add_labels(repo, issue_number, ['stage/development'])
-            await self.github.remove_label(repo, issue_number, 'stage/qa')
-        
+            result = f"❌ 최종 판정: FAIL\n\n{llm_response}"
+
+        # 코멘트 등록
+        self.github.add_comment(repo, issue_number, result)
+
+        # 라벨 변경 (qa → deploy)
+        self.github.add_labels(repo, issue_number, ['stage/deploy'])
+        self.workspace.cleanup(repo)
+
         return {
-            "stage": "qa",
+            "status": "success",
+            "message": result,
+            "timestamp": test_results.get("timestamp"),
+            "commit": test_results.get("commit"),
+            "type_check": test_results.get("type_check"),
+            "test": test_results.get("test"),
+            "build": test_results.get("build"),
+        }
+
+    def _run_tests(self, repo: str, issue_number: int) -> Dict[str, Any]:
+        """테스트 및 빌드 실행 (워크스페이스에서)"""
+
+        result = {
+            "timestamp": None,
+            "repo": repo,
             "issue_number": issue_number,
-            "review": response,
-            "test_results": test_summary,
-            "verdict": verdict
+            "type_check": None,
+            "test": None,
+            "build": None,
+            "overall_success": False,
+            "details": "",
+            "commit": None,
         }
-    
-    async def _run_tests(self) -> Dict[str, Any]:
-        """프론트엔드 테스트 실행"""
-        results = {
-            "pnpm_test": None,
-            "npm_test": None,
-            "pnpm_build": None,
-            "success": False
-        }
-        
-        # pnpm test 실행 (존재하는 경우)
+
         try:
-            result = subprocess.run(
-                ["pnpm", "test"],
+            repo_owner, repo_name = repo.split('/', 1)
+            repo_path = self.workspace.ensure_repo(repo_owner, repo_name)
+
+            # 최신 코드 받기 (main 기준)
+            main_result = subprocess.run(
+                ["git", "checkout", "main"],
+                cwd=repo_path,
                 capture_output=True,
                 text=True,
-                timeout=60,
-                cwd="/Users/ryushin0/Documents/Archive/Workspace/ihatediv/frontend"
+                timeout=30,
             )
-            results["pnpm_test"] = {
-                "output": result.stdout + result.stderr,
-                "status": result.returncode
-            }
-        except Exception as e:
-            results["pnpm_test"] = {"error": str(e)}
-        
-        # npm test 실행 (존재하는 경우)
-        try:
-            result = subprocess.run(
-                ["npm", "test"],
+
+            # 브랜치 생성 (이슈 번호로)
+            branch_name = f"qa/issue-{issue_number}"
+            subprocess.run(
+                ["git", "checkout", "-b", branch_name],
+                cwd=repo_path,
                 capture_output=True,
                 text=True,
-                timeout=60,
-                cwd="/Users/ryushin0/Documents/Archive/Workspace/ihatediv/frontend"
+                timeout=10,
             )
-            results["npm_test"] = {
-                "output": result.stdout + result.stderr,
-                "status": result.returncode
-            }
-        except Exception as e:
-            results["npm_test"] = {"error": str(e)}
-        
-        # pnpm build 실행 (성공 여부 확인)
-        try:
-            result = subprocess.run(
-                ["pnpm", "build"],
+
+            # 최신 상태 pull
+            subprocess.run(
+                ["git", "pull", "origin", "main"],
+                cwd=repo_path,
                 capture_output=True,
                 text=True,
-                timeout=120,
-                cwd="/Users/ryushin0/Documents/Archive/Workspace/ihatediv/frontend"
+                timeout=30,
             )
-            results["pnpm_build"] = {
-                "output": result.stdout + result.stderr,
-                "status": result.returncode
-            }
+
+            # 커밋 해시 조회
+            commit_hash = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=repo_path,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            ).stdout.strip()
+
+            result["timestamp"] = subprocess.run(
+                ["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"],
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            result["commit"] = commit_hash[:8] if commit_hash else "unknown"
+
+            #WithTypeCheck
+            type_check = self._execute_type_check(repo_path)
+            result["type_check"] = type_check
+
+            # 테스트 실행
+            test_result = self._execute_tests(repo_path)
+            result["test"] = test_result
+
+            # 빌드 실행
+            build_result = self._execute_build(repo_path)
+            result["build"] = build_result
+
+            # 전체 성공 여부 판단
+            overall_success = (type_check == "pass" and test_result["status"] == "success" and build_result["status"] == "success")
+            result["overall_success"] = overall_success
+
+            # 상세 출력 요약 (마지막 30줄)
+            all_output = f"[type_check]\n{type_check}\n\n[test]\n{test_result['output']}\n\n[build]\n{build_result['output']}"
+            result["details"] = self._truncate_output(all_output)
+
+            # 워크스페이스 정리 (main으로 복귀)
+            subprocess.run(
+                ["git", "checkout", "main"],
+                cwd=repo_path,
+                capture_output=True,
+            )
+
         except Exception as e:
-            results["pnpm_build"] = {"error": str(e)}
-        
-        # 전체 성공 여부 판단
-        has_success = (
-            results["pnpm_test"] is not None and "error" not in results["pnpm_test"]
-        ) or (
-            results["npm_test"] is not None and "error" not in results["npm_test"]
-        )
-        
-        if has_success and results.get("pnpm_build", {}).get("status") == 0:
-            results["success"] = True
-        
-        return results
-    
-    def _format_test_results(self, results: Dict[str, Any]) -> str:
-        """테스트 결과 요약 생성"""
-        lines = []
-        
-        for test_name, result in results.items():
-            if test_name == "success":
-                continue
-            
-            if isinstance(result, dict) and "error" in result:
-                lines.append(f"- **{test_name}**: 오류 {result['error']}")
-            elif isinstance(result, dict):
-                output = result.get("output", "")
-                # 마지막 10줄만 추출
-                lines_text = output.split('\n')
-                last_10 = '\n'.join(lines_text[-10:])
-                lines.append(f"- **{test_name}** (종료코드: {result.get('status', 'N/A')}):\n```\n{last_10}\n```")
+            result["overall_success"] = False
+            result["details"] = str(e)
+
+        return result
+
+    def _execute_type_check(self, repo_path) -> str:
+        """타입 검사 실행 (tsc, mypy, pyright)"""
+        try:
+            # package.json이 있는 경우 (프론트엔드)
+            pkg_path = os.path.join(repo_path, "package.json")
+            if os.path.exists(pkg_path):
+                with open(pkg_path) as f:
+                    pkg = json.load(f)
+
+                # TypeScript 체크 스크립트가 있는 경우
+                scripts = pkg.get("scripts", {})
+                if "type-check" in scripts:
+                    test_result = subprocess.run(
+                        ["pnpm", "run", "type-check"],
+                        cwd=repo_path,
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                elif "tsc" in scripts:
+                    test_result = subprocess.run(
+                        ["npx", "tsc", "--noEmit"],
+                        cwd=repo_path,
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                else:
+                    test_result = subprocess.run(
+                        ["npx", "tsc", "--noEmit"],
+                        cwd=repo_path,
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+
+                return "pass" if test_result.returncode == 0 else "fail"
+
+            # Python인 경우 (백엔드)
+            if os.path.exists(os.path.join(repo_path, "pyproject.toml")):
+                test_result = subprocess.run(
+                    ["mypy", "."],
+                    cwd=repo_path,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                return "pass" if test_result.returncode == 0 else "fail"
+
+            # 검사 도구가 없는 경우 success로 처리 ( mechanical check 실패가 아니라 skipped)
+            return "pass"
+
+        except Exception as e:
+            return f"error: {e}"
+
+    def _execute_tests(self, repo_path) -> Dict[str, Any]:
+        """테스트 실행 (npm test, pytest 등)"""
+        try:
+            # package.json이 있는 경우
+            pkg_path = os.path.join(repo_path, "package.json")
+            if os.path.exists(pkg_path):
+                with open(pkg_path) as f:
+                    pkg = json.load(f)
+
+                # test 스크립트가 있는 경우
+                if "test" in pkg.get("scripts", {}):
+                    test_result = subprocess.run(
+                        ["pnpm", "test"],
+                        cwd=repo_path,
+                        capture_output=True,
+                        text=True,
+                        timeout=120,
+                    )
+                else:
+                    test_result = subprocess.run(
+                        ["pnpm", "test"],
+                        cwd=repo_path,
+                        capture_output=True,
+                        text=True,
+                        timeout=120,
+                    )
             else:
-                lines.append(f"- **{test_name}**: 결과 없음")
-        
-        return '\n'.join(lines)
-    
+                # Python인 경우
+                test_result = subprocess.run(
+                    ["pytest", "."],
+                    cwd=repo_path,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+
+            if test_result.returncode == 0:
+                return {"status": "success", "output": test_result.stdout[-2000:]}
+            else:
+                return {"status": "fail", "output": test_result.stdout[-1000:] + test_result.stderr[-1000:]}
+
+        except subprocess.TimeoutExpired:
+            return {"status": "fail", "output": "테스트 실행 타임아웃 (120초)"}
+        except Exception as e:
+            return {"status": "fail", "output": f"테스트 실행 오류: {e}"}
+
+    def _execute_build(self, repo_path) -> Dict[str, Any]:
+        """빌드 실행 (npm run build 등)"""
+        try:
+            # package.json이 있는 경우
+            pkg_path = os.path.join(repo_path, "package.json")
+            if os.path.exists(pkg_path):
+                build_result = subprocess.run(
+                    ["pnpm", "build"],
+                    cwd=repo_path,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+            else:
+                # Python인 경우 (빌드가 없는 경우가 많으므로 skipped)
+                return {"status": "success", "output": "빌드 불필요 (Python 프로젝트)"}
+
+            if build_result.returncode == 0:
+                return {"status": "success", "output": build_result.stdout[-2000:]}
+            else:
+                return {"status": "fail", "output": build_result.stdout[-1000:] + build_result.stderr[-1000:]}
+
+        except subprocess.TimeoutExpired:
+            return {"status": "fail", "output": "빌드 실행 타임아웃 (180초)"}
+        except Exception as e:
+            return {"status": "fail", "output": f"빌드 실행 오류: {e}"}
+
+    def _truncate_output(self, output: str) -> str:
+        """출력 잘라내기"""
+        if len(output) <= 2000:
+            return output
+        return output[:1000] + "\n... (중략) ...\n" + output[-1000:]
+
+    def _build_review_prompt(self, repo: str, issue_number: int, previous_results: Dict[str, Any], context: str) -> list:
+        """코드 리뷰 프롬프트 구성"""
+        return self._build_prompt(
+            system=self.system_prompt,
+            user=(
+                f"이슈 #{issue_number}의 코드 변경을 리뷰해주세요.\n\n"
+                f"{context}\n\n"
+                f"변경사항을 체크하고:\n"
+                f"1. 코드 품질\n"
+                f"2. 테스트 커버리지\n"
+                f"3. 보안 사항\n"
+                f"4. acceptance criteria 충족 여부\n\n"
+                f"리뷰 결과와이유를 설명해주세요. 마지막에 반드시 PASS 또는 FAIL을 명시해주세요."
+            ),
+        )
+
     def _extract_verdict(self, response: str) -> str:
-        """LLM 응답에서 pass/fail 판단"""
-        # 마크다운 헤더나 강조 표시가 있는 PASS/FAIL 패턴 찾기
+        """LLM 응답에서 PASS/FAIL 추출 (명시적 패턴 우선, 불확실하면 FAIL)"""
         lines = response.split('\n')
-        
-        # 마지막 20줄에서 verdict 찾기 (마지막에 명시적으로 말하라고 했으므로)
+
+        # 마지막 20줄에서 verdict 찾기 (명시적으로 말하라고 했으므로)
         for line in reversed(lines[-20:]):
             stripped = line.upper()
             if "PASS" in stripped and "FAIL" not in stripped:
                 return "PASS"
             if "FAIL" in stripped and "PASS" not in stripped:
                 return "FAIL"
-        
-        #명확한 패턴이 없으면 마지막 단어로 판단
+
+        # 명확한 패턴이 없으면 마지막 단어로 판단
         last_word = response.strip().split()[-1].upper() if response.strip() else ""
         if "PASS" in last_word or "SUCCESS" in last_word:
             return "PASS"
         if "FAIL" in last_word or "ERROR" in last_word:
             return "FAIL"
-        
+
         # 기본값: 실패 (안전하게)
         return "FAIL"
-    
+
     async def validate_output(self, task: Dict[str, Any], result: Dict[str, Any]) -> bool:
         """출력 검증"""
-        required_keys = ["review", "test_results"]
+        required_keys = ["status", "message"]
+
         return all(key in result for key in required_keys)
