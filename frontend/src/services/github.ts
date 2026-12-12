@@ -106,36 +106,9 @@ export class GitHubService {
     try {
       return await this.getIssues();
     } catch (error) {
-      console.error('GitHub API 호출 실패, 더미 데이터 사용:', error);
-      return this.getStubIssues();
+      console.error('GitHub API 호출 실패:', error);
+      return [];
     }
-  }
-
-  private getStubIssues(): Issue[] {
-    const now = new Date();
-    const stubs: Issue[] = [
-      {
-        id: 1,
-        number: 1,
-        title: '[기획] 시스템 아키텍처 설계',
-        state: 'closed',
-        labels: [{ name: 'stage/planning' }],
-        created_at: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-        updated_at: new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-        closed_at: new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000).toISOString()
-      },
-      {
-        id: 2,
-        number: 2,
-        title: '[개발] API endpoint 구현',
-        state: 'open',
-        labels: [{ name: 'stage/development' }],
-        created_at: new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-        updated_at: new Date(now.getTime() - 1 * 24 * 60 * 60 * 1000).toISOString()
-      }
-    ];
-
-    return stubs;
   }
 
   async getIssue(number: number): Promise<Issue | null> {

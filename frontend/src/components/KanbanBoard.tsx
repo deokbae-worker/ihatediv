@@ -68,11 +68,11 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
   });
 
   const columns = [
-    { id: 'pending', name: '작업 대기', image: null },
+    { id: 'pending', name: '작업 대기', image: '/images/ceo.png' },
     { id: 'planning-design', name: '기획 및 디자인', image: '/images/planning-design.png' },
     { id: 'development', name: '개발', image: '/images/development.png' },
-    { id: 'qa', name: 'QA', image: '/images/qa-report.jpg' },
-    { id: 'deploy', name: '배포', image: null }
+    { id: 'qa', name: 'QA', image: '/images/qa-report.png' },
+    { id: 'deploy', name: '배포', image: '/images/ceo.png' }
   ];
 
   const handleDragStart = (issue: Issue) => {
@@ -135,7 +135,7 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
               <span className="font-semibold text-base">{column.name}</span>
             </div>
             <span className="text-crt-dim text-sm">
-              {issuesByStage[column.id].length}
+              {issuesByStage[column.id].length === 0 ? '-' : issuesByStage[column.id].length}
             </span>
           </div>
 
