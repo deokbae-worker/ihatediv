@@ -1,0 +1,26 @@
+import { describe, it, expect } from 'vitest';
+import { applyWsMessage } from '../services/wsMessages';
+import type { ApiIssue } from '../services/api';
+
+const issues: ApiIssue[] = [
+  { id: 1, title: 'a', stage: 'planning', repo: 'o/a', labels: [], priority: '보통' },
+  { id: 1, title: 'b', stage: 'qa', repo: 'o/b', labels: [], priority: '보통' }
+];
+
+describe('applyWsMessage', () => {
+  it('단계 변경 알림을 같은 저장소의 이슈에만 적용한다', () => {
+    const next = applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'design' });
+    expect(next.map(i => i.stage)).toEqual(['design', 'qa']);
+  });
+
+  it('우선순위 변경 알림을 적용한다', () => {
+    const next = applyWsMessage(issues, { type: 'priority_updated', issue_id: 1, repo: 'o/b', priority: '높음' });
+    expect(next.map(i => i.priority)).toEqual(['보통', '높음']);
+  });
+
+  it('알 수 없거나 형식이 틀린 알림은 무시한다', () => {
+    expect(applyWsMessage(issues, { type: 'agent_started' })).toBe(issues);
+    expect(applyWsMessage(issues, { type: 'priority_updated', issue_id: 1, repo: 'o/a', priority: '긴급' })).toBe(issues);
+    expect(applyWsMessage(issues, null)).toBe(issues);
+  });
+});

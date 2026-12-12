@@ -4,6 +4,7 @@ import { axe } from 'vitest-axe';
 
 // 백엔드 API 클라이언트 목킹 (접근성 검사 시 실제 네트워크 호출 방지)
 vi.mock('../../services/api', () => ({
+  PRIORITIES: ['높음', '보통', '낮음'],
   api: {
     getIssues: vi.fn().mockResolvedValue([]),
     getRepos: vi.fn().mockResolvedValue([]),

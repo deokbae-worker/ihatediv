@@ -4,6 +4,7 @@ import App from '../App';
 
 // 백엔드 API 클라이언트 목킹 (App이 실제 사용하는 서비스)
 vi.mock('../services/api', () => ({
+  PRIORITIES: ['높음', '보통', '낮음'],
   api: {
     getIssues: vi.fn().mockResolvedValue([]),
     getRepos: vi.fn().mockResolvedValue([]),
