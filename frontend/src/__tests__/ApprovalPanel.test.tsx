@@ -23,13 +23,13 @@ describe('ApprovalPanel', () => {
 
   it('승인 버튼을 누르면 승인 API를 호출하고 결과를 알린다', async () => {
     vi.mocked(api.getApprovals)
-      .mockResolvedValueOnce([{ issue_number: 7, stage: 'deploy', requested_at: '' }])
+      .mockResolvedValueOnce([{ issue_number: 7, stage: 'deploy', requested_at: '', repo: 'deokbae-worker/ihatediv' }])
       .mockResolvedValue([]);
     const user = userEvent.setup();
     render(<ApprovalPanel />);
     await user.click(await screen.findByRole('button', { name: '승인' }));
     expect(api.respondApproval).toHaveBeenCalledWith(7, true);
-    expect(await screen.findByRole('status')).toHaveTextContent('이슈 #7 배포를 승인했습니다');
+    expect(await screen.findByRole('status')).toHaveTextContent('이슈 ihatediv#7 배포를 승인했습니다');
   });
 
   it('거부 버튼을 누르면 거부로 호출한다', async () => {

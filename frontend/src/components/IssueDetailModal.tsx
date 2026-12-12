@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useModalFocus } from '../hooks/useModalFocus';
 import { PRIORITIES, type ApiIssue, type IssuePriority } from '../services/api';
-import { displayRepo } from '../services/format';
+import { displayRepo, issueRef } from '../services/format';
 
 interface IssueDetailModalProps {
   issue: ApiIssue | null;
@@ -34,7 +34,7 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
         {/* 헤더 */}
         <div className="flex items-center justify-between px-4 py-2 border-b-2 border-crt-line">
           <h2 id="issue-detail-title" className="text-lg font-semibold text-crt-fg">
-            이슈 #{issue.id}
+            이슈 {issueRef(issue.repo, issue.id)}
           </h2>
           <button
             type="button"

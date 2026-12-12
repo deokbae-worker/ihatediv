@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type PendingApproval } from '../services/api';
-import { displayRepo } from '../services/format';
+import { issueRef } from '../services/format';
+
+// 저장소를 아는 요청은 "저장소#번호", 모르면 "#번호"로 부른다
+const approvalRef = (a: PendingApproval) => (a.repo ? issueRef(a.repo, a.issue_number) : `#${a.issue_number}`);
 
 /** 승인 대기 중인 배포 요청을 보여주고 승인·거부하는 패널 (대기 건이 없으면 표시하지 않음) */
 export function ApprovalPanel() {
@@ -34,11 +37,12 @@ export function ApprovalPanel() {
     };
   }, [load]);
 
-  const respond = async (issueNumber: number, approve: boolean) => {
+  const respond = async (target: PendingApproval, approve: boolean) => {
+    const issueNumber = target.issue_number;
     setBusy(issueNumber);
     try {
       await api.respondApproval(issueNumber, approve);
-      setMessage({ type: 'success', text: `이슈 #${issueNumber} 배포를 ${approve ? '승인' : '거부'}했습니다.` });
+      setMessage({ type: 'success', text: `이슈 ${approvalRef(target)} 배포를 ${approve ? '승인' : '거부'}했습니다.` });
       const list = await load();
       if (list) setApprovals(list);
     } catch (error) {
@@ -58,12 +62,12 @@ export function ApprovalPanel() {
         <ul className="space-y-2">
           {approvals.map(a => (
             <li key={a.issue_number} className="flex flex-wrap items-center justify-between gap-2 border border-crt-line p-2">
-              <span className="text-sm">{a.repo ? `${displayRepo(a.repo)} ` : ''}이슈 #{a.issue_number} · {a.stage}</span>
+              <span className="text-sm">이슈 {approvalRef(a)} · {a.stage}</span>
               <span className="flex gap-2">
                 <button
                   type="button"
                   disabled={busy === a.issue_number}
-                  onClick={() => void respond(a.issue_number, true)}
+                  onClick={() => void respond(a, true)}
                   className="px-3 py-1 min-h-[44px] border-2 border-crt-line bg-crt-fg/20 hover:bg-crt-fg/30 disabled:opacity-50"
                 >
                   승인
@@ -71,7 +75,7 @@ export function ApprovalPanel() {
                 <button
                   type="button"
                   disabled={busy === a.issue_number}
-                  onClick={() => void respond(a.issue_number, false)}
+                  onClick={() => void respond(a, false)}
                   className="px-3 py-1 min-h-[44px] border-2 border-crt-line hover:bg-crt-line/10 disabled:opacity-50"
                 >
                   거부
