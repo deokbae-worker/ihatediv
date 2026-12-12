@@ -72,7 +72,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
       {/* 모달 내용 */}
       <div className="relative w-full max-w-lg mx-4 border-2 border-crt-line bg-screen shadow-lg">
         {/* 헤더 */}
-        <div className="flex items-center justify-between px-4 py-3 border-b-2 border-crt-line">
+        <div className="flex items-center justify-between px-4 py-2 border-b-2 border-crt-line">
           <h2 id="issue-modal-title" className="text-lg font-semibold text-crt-fg">
             이슈 등록
           </h2>
