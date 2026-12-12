@@ -13,6 +13,15 @@ export default defineConfig({
   },
   server: {
     allowedHosts: ['ryushin0-macbookpro.tail82a564.ts.net', 'localhost'],
+    // 개발 서버에서도 API와 WebSocket이 백엔드(8000)로 가도록 프록시한다
+    // (운영은 Caddy가 API 키를 주입하므로, 개발 시에는 IHATEDIV_API_KEY 환경변수로 같은 헤더를 붙인다)
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8000',
+        headers: process.env.IHATEDIV_API_KEY ? { 'X-API-Key': process.env.IHATEDIV_API_KEY } : {},
+      },
+      '/ws': { target: 'ws://localhost:8000', ws: true },
+    },
   },
   build: {
     rollupOptions: {

@@ -1,6 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useWebSocket } from '../hooks/useWebSocket';
-import { api } from '../services/api';
+import { useState, useEffect, type Dispatch, type SetStateAction } from 'react';
+import { api, PRIORITIES, type ApiIssue, type IssuePriority } from '../services/api';
 
 // 단계 ID → 한국어 이름 매핑 (토스트 메시지용)
 const STAGE_NAMES: Record<string, string> = {
@@ -16,27 +15,24 @@ const STAGE_NAMES: Record<string, string> = {
   closed: '종료'
 };
 
-// API 타입과 동일하게 정의 (priority는 선택 사항)
-interface Issue {
-  id: number;
-  title: string;
-  stage: string;
-  repo: string;
-  priority?: string;
-  labels: string[];
-}
+// 우선순위 정렬 가중치 (높음이 칸 위쪽)
+const PRIORITY_ORDER: Record<string, number> = { 높음: 0, 보통: 1, 낮음: 2 };
+
+// 이슈 번호는 저장소마다 겹치므로 저장소+번호를 고유 키로 쓴다
+const issueKey = (issue: ApiIssue) => `${issue.repo}#${issue.id}`;
+
+type Issue = ApiIssue;
 
 interface StageBoardProps {
+  issues: Issue[];
+  setIssues: Dispatch<SetStateAction<Issue[]>>;
   onIssueClick?: (issue: Issue) => void;
 }
 
-export function StageBoard({ onIssueClick }: StageBoardProps) {
-  const [issues, setIssues] = useState<Issue[]>([]);
+export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps) {
   const [draggedIssue, setDraggedIssue] = useState<Issue | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  // WebSocket 연결은 훅이 자동 관리 (메시지는 전역 이벤트로 수신)
-  useWebSocket();
 
   // 토스트 자동 제거: 메시지가 바뀌면 3초 후 사라진다
   useEffect(() => {
@@ -44,31 +40,6 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
     const timer = setTimeout(() => setFeedback(null), 3000);
     return () => clearTimeout(timer);
   }, [feedback]);
-
-  // 이슈 목록 재조회 (WebSocket 메시지, 이슈 변경 이벤트에서 호출)
-  const loadIssues = useCallback(async () => {
-    try {
-      const data = await api.getIssues();
-      setIssues(data);
-    } catch (error) {
-      console.error('이슈 로딩 실패:', error);
-    }
-  }, []);
-
-  // 마운트 시 초기 로드, 이후에는 이벤트 수신 시마다 재로딩
-  useEffect(() => {
-    loadIssues();
-
-    // 백엔드가 보내는 WebSocket 메시지(단계 변경 등) 수신 시 재로딩
-    window.addEventListener('ws-message', loadIssues);
-    // 이슈 등록 등 로컬 변경 후에도 갱신되도록 커스텀 이벤트 수신
-    window.addEventListener('issues-changed', loadIssues);
-
-    return () => {
-      window.removeEventListener('ws-message', loadIssues);
-      window.removeEventListener('issues-changed', loadIssues);
-    };
-  }, [loadIssues]);
 
   // 단계별 이슈 그룹화 (10단계 시스템)
   const issuesByStage: Record<string, Issue[]> = {
@@ -92,6 +63,13 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
       issuesByStage.pending.push(issue);
     }
   });
+
+  // 같은 칸 안에서는 우선순위 높은 순으로 정렬 (같으면 번호 순)
+  Object.values(issuesByStage).forEach(list =>
+    list.sort((x, y) =>
+      (PRIORITY_ORDER[x.priority ?? '보통'] ?? 1) - (PRIORITY_ORDER[y.priority ?? '보통'] ?? 1) || x.id - y.id
+    )
+  );
 
   // 칸반 보드 컬럼 (10단계 시스템)
   const columns = [
@@ -117,14 +95,10 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
     // 커스텀 고스트 이미지 생성 (반투명한 카드 형태)
     const ghost = document.createElement('div');
     ghost.className = 'drag-ghost';
-    ghost.innerHTML = `
-      <div style="background: rgba(16, 185, 129, 0.15); border: 2px solid #10b981; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #10b981; max-width: 200px;">
-        <div style="font-weight: bold; margin-bottom: 4px;">#${issue.id}</div>
-        <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${issue.title}</div>
-      </div>
-    `;
-    ghost.style.position = 'absolute';
-    ghost.style.top = '-1000px';
+    ghost.style.cssText =
+      'position:absolute;top:-1000px;background:rgba(16,185,129,0.15);border:2px solid #10b981;border-radius:6px;padding:8px 12px;font-size:12px;color:#10b981;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+    // 제목은 외부 입력이므로 innerHTML이 아니라 textContent로 넣는다
+    ghost.textContent = `#${issue.id} ${issue.title}`;
     document.body.appendChild(ghost);
 
     // 드래그 이미지 설정 (마우스 포인터 기준 오프셋)
@@ -143,41 +117,55 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
     setDragOverStage(null);
   };
 
-  const handleDrop = async (newStage: string) => {
-    if (!draggedIssue) return;
-
-    const issueId = draggedIssue.id;
-    const oldStage = draggedIssue.stage;
-
-    // 드래그 상태는 즉시 해제 (API 완료까지 카드 하이라이트가 남지 않도록)
-    setDraggedIssue(null);
-    setDragOverStage(null);
+  // 단계 이동 (드래그 앤 드롭·선택 상자 공용)
+  const moveIssue = async (issue: Issue, newStage: string) => {
+    if (issue.stage === newStage) return;
+    const oldStage = issue.stage;
 
     // 낙관적 업데이트 (optimistic update)
-    setIssues(prev =>
-      prev.map(issue =>
-        issue.id === issueId ? { ...issue, stage: newStage } : issue
-      )
-    );
+    setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, stage: newStage } : i)));
 
     try {
       // 백엔드에 단계 변경 요청 (라벨 수정 + 에이전트 할당 트리거)
-      await api.updateStage(issueId, newStage);
-      setFeedback({ type: 'success', message: `이슈 #${issueId}가 ${STAGE_NAMES[newStage] ?? newStage}(으)로 이동했습니다.` });
+      await api.updateStage(issue.repo, issue.id, newStage);
+      setFeedback({ type: 'success', message: `이슈 #${issue.id}가 ${STAGE_NAMES[newStage] ?? newStage}(으)로 이동했습니다.` });
     } catch (error) {
       // 실패 시 원래 단계로 롤백
-      setIssues(prev =>
-        prev.map(issue =>
-          issue.id === issueId ? { ...issue, stage: oldStage } : issue
-        )
-      );
+      setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, stage: oldStage } : i)));
       setFeedback({ type: 'error', message: '단계 변경에 실패했습니다. 다시 시도해주세요.' });
       console.error('단계 변경 실패:', error);
     }
   };
 
+  // 우선순위 변경
+  const changePriority = async (issue: Issue, priority: IssuePriority) => {
+    const oldPriority = issue.priority;
+    if (oldPriority === priority) return;
+
+    setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, priority } : i)));
+
+    try {
+      await api.updatePriority(issue.repo, issue.id, priority);
+      setFeedback({ type: 'success', message: `이슈 #${issue.id}의 우선순위를 ${priority}(으)로 바꿨습니다.` });
+    } catch (error) {
+      setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, priority: oldPriority } : i)));
+      setFeedback({ type: 'error', message: '우선순위 변경에 실패했습니다. 다시 시도해주세요.' });
+      console.error('우선순위 변경 실패:', error);
+    }
+  };
+
+  const handleDrop = (newStage: string) => {
+    if (!draggedIssue) return;
+    const issue = draggedIssue;
+
+    // 드래그 상태는 즉시 해제 (API 완료까지 카드 하이라이트가 남지 않도록)
+    setDraggedIssue(null);
+    setDragOverStage(null);
+    void moveIssue(issue, newStage);
+  };
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 h-full" style={{ gap: '40px' }} role="application" aria-label="대시보드">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 h-full" style={{ gap: '40px' }} role="region" aria-label="대시보드">
       {columns.map((column) => (
         <div
           key={column.id}
@@ -206,21 +194,16 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
             ) : (
               issuesByStage[column.id].map(issue => (
                 <div
-                  key={issue.id}
-                  className={`rounded-md p-3 mb-2 cursor-move transition-all border border-crt-line ${
-                    draggedIssue?.id === issue.id ? 'opacity-30 scale-95' : 'hover:bg-crt-line/10'
+                  key={issueKey(issue)}
+                  className={`rounded-md p-3 mb-2 transition-all border border-crt-line ${
+                    draggedIssue && issueKey(draggedIssue) === issueKey(issue) ? 'opacity-30 scale-95' : 'hover:bg-crt-line/10'
                   }`}
                   draggable
                   onDragStart={(e) => handleDragStart(e, issue)}
+                  onDragEnd={() => { setDraggedIssue(null); setDragOverStage(null); }}
                   onClick={() => onIssueClick?.(issue)}
-                  role="button"
-                  tabIndex={0}
+                  role="group"
                   aria-label={`이슈 ${issue.id}: ${issue.title}`}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      onIssueClick?.(issue);
-                    }
-                  }}
                 >
                   <div className="flex items-start justify-between mb-2">
                     <span className="text-xs font-mono text-crt-dim">#{issue.id}</span>
@@ -240,6 +223,29 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
                       {issue.repo}
                     </p>
                   )}
+                  {/* 키보드·터치에서도 쓸 수 있도록 선택 상자로 단계·우선순위를 바꾼다 (드래그 대안) */}
+                  <div className="flex gap-2 mt-2">
+                    <select
+                      aria-label={`이슈 ${issue.id} 단계`}
+                      value={issue.stage}
+                      onChange={(e) => void moveIssue(issue, e.target.value)}
+                      className="flex-1 min-w-0 px-1 py-1 text-xs border border-crt-line bg-screen text-crt-fg"
+                    >
+                      {columns.map(c => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label={`이슈 ${issue.id} 우선순위`}
+                      value={issue.priority ?? '보통'}
+                      onChange={(e) => void changePriority(issue, e.target.value as IssuePriority)}
+                      className="flex-1 min-w-0 px-1 py-1 text-xs border border-crt-line bg-screen text-crt-fg"
+                    >
+                      {PRIORITIES.map(p => (
+                        <option key={p} value={p}>{p}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               ))
             )}

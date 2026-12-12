@@ -16,7 +16,7 @@ import json
 import asyncio
 from dotenv import load_dotenv
 from websocket import manager
-from orchestrator import Orchestrator, Stage
+from orchestrator import orchestrator, Stage
 from webhook import verify_github_signature
 from logger import get_logger
 from health import get_health_status
@@ -50,8 +50,22 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/v1")
 logger = get_logger("agent_server")
 notification_manager = get_notification_manager()
 
-# 오케스트레이터 초기화 및 시작
-orchestrator = Orchestrator()
+# 오케스트레이터는 orchestrator 모듈의 전역 인스턴스 하나만 사용한다 (큐·잠금 공유)
+
+# 에이전트가 실제로 처리하는 단계 (그 외 단계는 라벨만 바꾸고 에이전트는 실행하지 않음)
+AGENT_STAGES = {s.value for s in Stage}
+
+# 우선순위 값과 GitHub 라벨 접두사
+VALID_PRIORITIES = ("높음", "보통", "낮음")
+PRIORITY_PREFIX = "priority/"
+
+
+def _start_agent(stage: str, issue_number: int, repo: str):
+    """에이전트 단계일 때만 오케스트레이터에 작업 등록 (없는 단계는 무시)"""
+    if stage in AGENT_STAGES:
+        asyncio.create_task(
+            orchestrator.process_stage(stage=stage, issue_number=issue_number, repo=repo)
+        )
 
 
 @app.on_event("startup")
@@ -138,20 +152,18 @@ async def github_webhook(request: Request):
         sender=payload.get("sender", {}).get("login")
     )
     
-    # 작업 큐에 추가 및 에이전트 트리거 (비동기로)
-    asyncio.create_task(
-        orchestrator.process_stage(
-            stage=stage,
-            issue_number=issue_number,
-            repo=f"{repo_owner}/{repo_name}"
-        )
-    )
-    
-    # WebSocket으로 클라이언트에 알림
+    if not repo_owner or not repo_name:
+        raise HTTPException(status_code=400, detail="repository 정보가 없습니다")
+
+    # 작업 큐에 추가 및 에이전트 트리거 (에이전트가 없는 단계는 건너뜀)
+    _start_agent(stage, issue_number, repo_full_name)
+
+    # WebSocket으로 클라이언트에 알림 (저장소 포함: 번호가 저장소마다 겹치므로)
     await manager.broadcast({
         "type": "stage_changed",
         "stage": stage,
-        "issue": issue_number
+        "issue": issue_number,
+        "repo": repo_full_name
     })
     
     # 알림 전송 (단계 변경)
@@ -169,7 +181,8 @@ async def get_repos(api_key: str = Depends(verify_api_key)):
     logger.info("저장소 목록 조회 요청")
 
     try:
-        repos = orchestrator.github.get_repos()
+        # 동기 PyGithub 호출은 스레드로 보내 이벤트 루프(WebSocket)를 막지 않는다
+        repos = await asyncio.to_thread(orchestrator.github.get_repos)
 
         logger.info("저장소 목록 조회 완료", count=len(repos))
         return JSONResponse({"repos": repos})
@@ -187,6 +200,7 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
     repo = body.get("repo")  # 형식: "owner/repo"
     title = body.get("title")
     description = body.get("description", "")
+    priority = body.get("priority") or "보통"
 
     if not repo:
         raise HTTPException(status_code=400, detail="repo는 필수입니다")
@@ -194,11 +208,16 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
     if not title:
         raise HTTPException(status_code=400, detail="title은 필수입니다")
 
-    logger.info("이슈 생성 요청", repo=repo, title=title)
+    if priority not in VALID_PRIORITIES:
+        raise HTTPException(status_code=400, detail="유효하지 않은 우선순위입니다")
+
+    logger.info("이슈 생성 요청", repo=repo, title=title, priority=priority)
 
     try:
-        # GitHubClient로 이슈 생성 (PyGithub)
-        issue = orchestrator.github.create_issue(repo, title, description)
+        # 선택한 우선순위를 priority/* 라벨로 함께 저장 (동기 호출은 스레드로 실행)
+        issue = await asyncio.to_thread(
+            orchestrator.github.create_issue, repo, title, description, [f"{PRIORITY_PREFIX}{priority}"]
+        )
 
         logger.info("이슈 생성 완료", repo=repo, number=issue.get("number"))
 
@@ -230,7 +249,7 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
         # 각 저장소에서 이슈 조회 및 집계
         for repo in GITHUB_REPOS:
             try:
-                issues = orchestrator.github.get_issues(repo, state="open")
+                issues = await asyncio.to_thread(orchestrator.github.get_issues, repo, "open")
 
                 for issue in issues:
                     labels = issue.get("labels", [])
@@ -271,68 +290,94 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
 
 @app.post("/api/update-stage", response_model=StageUpdateResponse)
 async def update_stage(request: Request, api_key: str = Depends(verify_api_key)):
-    """이슈 단계 변경 (드래그 앤 드롭)"""
+    """이슈 단계 변경 (드래그 앤 드롭). repo를 보내면 해당 저장소, 없으면 기본 저장소를 사용"""
     body = await request.json()
-    
+
     issue_id = body.get("issue_id")
-    new_stage = body.get("stage")  # planning, design, development, qa, deploy
-    
+    new_stage = body.get("stage")
+    repo = body.get("repo") or GITHUB_REPO
+
     if not issue_id or not new_stage:
         raise HTTPException(status_code=400, detail="issue_id와 stage는 필수입니다")
-    
+
     # 유효한 단계인지 확인 (10단계 시스템)
     valid_stages = ["pending", "kickoff", "planning", "design", "development", "qa", "deploy", "confirm", "review", "closed"]
     if new_stage not in valid_stages:
         raise HTTPException(status_code=400, detail="유효하지 않은 단계입니다")
-    
-    logger.info("단계 변경 요청", issue_id=issue_id, new_stage=new_stage)
-    
+
+    logger.info("단계 변경 요청", issue_id=issue_id, new_stage=new_stage, repo=repo)
+
     try:
-        # GitHub에서 이슈 조회 (확인용)
-        issue = orchestrator.github.get_issue(GITHUB_REPO, issue_id)
-        
-        # 라벨에서 기존 stage/* 제거, 새 stage/* 추가
-        current_labels = issue.get("labels", [])
-        # 'stage'로 시작하는 모든 라벨 제거
-        new_labels = [l for l in current_labels if not l.startswith("stage/")]
-        # 새 단계 라벨 추가
-        new_labels.append(f"stage/{new_stage}")
-        
-        # 라벨 업데이트 (제거 + 추가)
-        for label in current_labels:
-            if label.startswith("stage/"):
-                orchestrator.github.remove_label(GITHUB_REPO, issue_id, label)
-        
-        orchestrator.github.add_labels(GITHUB_REPO, issue_id, new_labels)
-        
-        # WebSocket으로 업데이트 알림
+        # stage/* 라벨을 한 번의 호출로 교체 (중간 실패로 라벨이 사라지는 것을 방지)
+        await asyncio.to_thread(
+            orchestrator.github.replace_label_group, repo, issue_id, "stage/", f"stage/{new_stage}"
+        )
+
+        # 변경이 끝난 뒤에 알린다 (클라이언트 재조회 시 최신 상태가 보이도록)
         await manager.broadcast({
             "type": "issue_updated",
             "issue_id": issue_id,
+            "repo": repo,
             "new_stage": new_stage
         })
-        
-        # 오케스트레이터에 단계 변경 알림 (에이전트 할당 트리거)
-        asyncio.create_task(
-            orchestrator.process_stage(
-                stage=new_stage,
-                issue_number=issue_id,
-                repo=GITHUB_REPO
-            )
-        )
-        
+
+        # 에이전트가 있는 단계만 작업 등록
+        _start_agent(new_stage, issue_id, repo)
+
         logger.info("단계 변경 완료", issue_id=issue_id, new_stage=new_stage)
-        
+
         return JSONResponse({
             "status": "success",
             "issue_id": issue_id,
             "new_stage": new_stage,
             "message": f"이슈 #{issue_id}의 단계가 {new_stage}(으)로 변경되었습니다"
         })
-        
+
     except Exception as e:
         logger.error("단계 변경 실패", issue_id=issue_id, error=str(e))
         raise HTTPException(status_code=500, detail=f"단계 변경 실패: {str(e)}")
+
+
+@app.post("/api/update-priority")
+async def update_priority(request: Request, api_key: str = Depends(verify_api_key)):
+    """이슈 우선순위 변경 (priority/* 라벨 교체). repo는 필수: 이슈 번호가 저장소마다 겹치기 때문"""
+    body = await request.json()
+
+    issue_id = body.get("issue_id")
+    repo = body.get("repo")
+    priority = body.get("priority")
+
+    if not issue_id or not repo:
+        raise HTTPException(status_code=400, detail="issue_id와 repo는 필수입니다")
+
+    if priority not in VALID_PRIORITIES:
+        raise HTTPException(status_code=400, detail="유효하지 않은 우선순위입니다")
+
+    logger.info("우선순위 변경 요청", issue_id=issue_id, repo=repo, priority=priority)
+
+    try:
+        await asyncio.to_thread(
+            orchestrator.github.replace_label_group, repo, issue_id, PRIORITY_PREFIX, f"{PRIORITY_PREFIX}{priority}"
+        )
+
+        await manager.broadcast({
+            "type": "priority_updated",
+            "issue_id": issue_id,
+            "repo": repo,
+            "priority": priority
+        })
+
+        return JSONResponse({
+            "status": "success",
+            "issue_id": issue_id,
+            "repo": repo,
+            "priority": priority
+        })
+
+    except Exception as e:
+        logger.error("우선순위 변경 실패", issue_id=issue_id, repo=repo, error=str(e))
+        raise HTTPException(status_code=500, detail=f"우선순위 변경 실패: {str(e)}")
+
 
 @app.get("/health")
 async def health():
@@ -430,47 +475,28 @@ async def health_notifications():
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
-    """WebSocket 연결 (실시간 업데이트)"""
+    """WebSocket 연결 (실시간 업데이트). 클라이언트의 ping에 pong으로 응답"""
     await manager.connect(websocket)
     logger.info("WebSocket 클라이언트 연결됨")
-    
+
     try:
         while True:
-            # 클라이언트로부터 메시지 수신 (양방향 통신)
             data = await websocket.receive_text()
-            
-            # 받은 메시지 처리 (예: 상태 요청)
             try:
                 message = json.loads(data)
-                
-                #ping 응답
                 if message.get("type") == "ping":
                     await websocket.send_text(json.dumps({"type": "pong"}))
-            
             except json.JSONDecodeError:
                 logger.warning("잘못된 JSON 메시지 수신", message=data)
-    
     except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        # 예기치 못한 오류에도 연결이 목록에 남지 않도록 아래 finally에서 정리
+        logger.warning("WebSocket 오류", error=str(e))
+    finally:
         manager.disconnect(websocket)
         logger.info("WebSocket 클라이언트 연결 해제")
 
-@app.websocket("/ws/updates")
-async def websocket_updates(websocket: WebSocket):
-    """실시간 업데이트 전용 WebSocket"""
-    await manager.connect(websocket)
-    
-    try:
-        # 연결 유지 (클라이언트는 메시지 전송하지 않음, 수신만)
-        while True:
-            await websocket.receive_text()
-    
-    except WebSocketDisconnect:
-        manager.disconnect(websocket)
-
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
 
 # ============================================================================
 # 승인 메커니즘 API (Approval Mechanism)
@@ -558,7 +584,7 @@ async def get_approval_history(issue_number: int, api_key: str = Depends(verify_
 
 
 @app.post("/api/approval/request")
-async def request_approval(request: Request):
+async def request_approval(request: Request, api_key: str = Depends(verify_api_key)):
     """승인 요청 생성 (오케스트레이터에서 사용)"""
     from approval import get_approval_queue
 
@@ -574,3 +600,9 @@ async def request_approval(request: Request):
     result = queue.request_approval(issue_number, stage)
 
     return JSONResponse({"status": "success", "approval": result})
+
+
+# uvicorn 직접 실행은 모든 라우트가 등록된 뒤 파일 맨 끝에서 시작한다
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
