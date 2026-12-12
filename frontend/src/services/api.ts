@@ -28,6 +28,12 @@ export interface CreatedIssue {
   body: string;
 }
 
+export interface PendingApproval {
+  issue_number: number;
+  stage: string;
+  requested_at: string;
+}
+
 const API_BASE = '/api';
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -83,6 +89,20 @@ export const api = {
     await request('/update-priority', {
       method: 'POST',
       body: JSON.stringify({ repo, issue_id: issueId, priority })
+    });
+  },
+
+  /** 승인 대기 목록 조회 */
+  async getApprovals(): Promise<PendingApproval[]> {
+    const data = await request<{ approvals: PendingApproval[] }>('/approvals');
+    return data.approvals;
+  },
+
+  /** 배포 승인 또는 거부 */
+  async respondApproval(issueNumber: number, approve: boolean, comment = ''): Promise<void> {
+    await request(`/approval/${issueNumber}/${approve ? 'approve' : 'reject'}`, {
+      method: 'POST',
+      body: JSON.stringify({ comment })
     });
   }
 };

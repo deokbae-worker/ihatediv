@@ -4,6 +4,7 @@ import { IssueModal } from './components/IssueModal';
 import { ErrorBoundary } from './components/error/ErrorBoundary';
 import { ConnectionStatus } from './components/ConnectionStatus';
 import { AgentSummary } from './components/AgentSummary';
+import { ApprovalPanel } from './components/ApprovalPanel';
 import { api, type ApiIssue } from './services/api';
 import { useWebSocket } from './hooks/useWebSocket';
 
@@ -58,6 +59,9 @@ function App() {
 
         {/* 현황판: 에이전트별 이슈 요약 */}
         <AgentSummary issues={issues} />
+
+        {/* 배포 승인 대기 (대기 건이 있을 때만 표시) */}
+        <ApprovalPanel />
 
         {/* 칸반 보드 */}
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
