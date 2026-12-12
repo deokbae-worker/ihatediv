@@ -882,3 +882,50 @@ https://ryushin0-macbookpro.tail82a564.ts.net/
 3. **성능 모니터링**: Lighthouse, Web Vitals 측정 후 **번들 크기 budgets** 설정
 
 전반적으로 **견고한 구조와 좋은 코드 품질**을 가지고 있으며, 문서화(WBS, API, ARCHITECTURE)도 잘 되어 있습니다. 유지보수와 확장성이 높은 설계입니다.
+
+---
+
+## 검수 및 안정화 (2026-12-13)
+
+상세 내용은 루트 `REPORT.md` 참고. 모든 항목은 PR로 병합했다(#68~#87과 이후 PR).
+
+### 실시간 통신
+- [x] LLM(`AsyncOpenAI`)·GitHub·헬스 체크의 동기 호출을 스레드/비동기로 전환(이벤트 루프 차단 제거)
+- [x] WebSocket 연결을 `App` 한 곳으로 통합(탭당 1개), 하트비트(ping/pong), 의도적 종료 시 재연결 금지, 탭 복귀·네트워크 복구 시 즉시 재연결
+- [x] 서버 방송: 죽은 연결 정리, 병렬 전송과 타임아웃, 에이전트 진행 이벤트(`agent_started/finished/failed`)
+- [x] 알림에 담긴 변경을 화면에 즉시 적용(반영 지연 단축)
+
+### 긴급도(구 우선순위)
+- [x] 긴급도 변경 API(`POST /api/update-priority`, 저장소 필수)와 상세 창 UI
+- [x] 이슈 등록 시 선택한 긴급도를 `priority/*` 라벨로 저장
+- [x] 같은 칸 안에서 긴급도 순 정렬
+- [x] 화면·문서 표기를 "긴급도"로 변경(라벨·코드 이름은 유지)
+
+### 단계 이동·UI
+- [x] 드래그 앤 드롭을 `@dnd-kit/react`로 교체(마우스·터치·펜)
+- [x] 카드의 선택 상자 제거, "상세보기" 버튼과 상세 창(상세 내용 표시, 등록 창과 같은 디자인)
+- [x] 카드·칸에서 `border-radius` 제거, 토스트를 등록 버튼 높이·디자인에 통일
+- [x] 저장소 표기에서 `deokbae-worker/` 제거, 맨 위로 버튼 추가
+- [x] 이슈 등록 모달 접근성(포커스 관리, `Escape`, 로딩 실패 안내), 공용 훅 `useModalFocus`
+- [x] API 응답 Zod 검증, 린트 경고 0건
+
+### 백엔드 정합성
+- [x] `GitHubClient.add_comment`·`replace_label_group` 구현, 속도 제한 시 `sleep` 제거
+- [x] `update-stage`에 `repo` 전달(멀티 저장소), 에이전트 없는 단계 이동 시 작업 등록 생략
+- [x] GitHub 이슈 API가 돌려주는 PR을 이슈 목록에서 제외
+- [x] 승인: 승인 시 배포 재개, 실행 뒤 승인 소진, 승인 요청에 저장소 저장(DB 자동 마이그레이션), 대시보드 승인 패널
+- [x] 웹훅 비밀값이 없으면 웹훅 거부, `approval/request` 인증 추가
+- [x] 에이전트 모델이 `DEFAULT_MODEL`을 따르도록 수정, `.env` 로드 순서 수정
+- [x] `python main.py` 실행 시 승인 API가 등록되지 않던 문제와 Orchestrator 중복 생성 수정
+
+### 운영
+- [x] 기동 스크립트 로그 리다이렉션 수정, Tailscale Serve(tailnet 전용)로 전환(Funnel 끔)
+- [x] Caddy SPA 폴백 순서 수정, Vite 개발 서버에 `/api`·`/ws` 프록시
+- [x] 중복 파일(루트 로고·`check.png`·`src/types`)과 SQLite 런타임 파일(`*.db-shm`, `*.db-wal`) 정리
+- [x] 저장소의 열린 이슈 13개 영구 삭제(사용자 요청)
+
+### 남은 과제
+- [ ] 실제 LLM(LM Studio, qwen 모델)으로 에이전트 전체 흐름 실행 검증
+- [ ] `/ws` 인증(현재는 tailnet 전용이라 미적용)
+- [ ] GitHub 웹훅 재사용 여부 결정(쓰려면 Caddy 경로와 외부 공개 필요)
+- [ ] 10단계 중 에이전트가 없는 단계(대기·착수·확인·재고·종료)의 자동화 범위 정의

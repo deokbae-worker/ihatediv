@@ -21,8 +21,8 @@ vi.mock('../services/api', async (importOriginal) => {
 });
 
 const baseIssues: ApiIssue[] = [
-  { id: 1, title: '낮은 일', stage: 'planning', repo: 'o/a', priority: '낮음', labels: [] },
-  { id: 2, title: '급한 일', stage: 'planning', repo: 'o/a', priority: '높음', labels: [] },
+  { id: 1, title: '낮은 일', stage: 'planning', repo: 'deokbae-worker/a', priority: '낮음', labels: [], body: '첫 줄\n둘째 줄' },
+  { id: 2, title: '급한 일', stage: 'planning', repo: 'deokbae-worker/a', priority: '높음', labels: [] },
   { id: 1, title: '다른 저장소 일', stage: 'qa', repo: 'o/b', priority: '보통', labels: [] }
 ];
 
@@ -52,38 +52,38 @@ describe('StageBoard', () => {
     expect(screen.getAllByText('이슈가 없습니다').length).toBeGreaterThan(0);
   });
 
-  it('같은 칸에서는 우선순위가 높은 이슈가 위에 온다', () => {
+  it('같은 칸에서는 긴급도가 높은 이슈가 위에 온다', () => {
     render(<Harness initial={baseIssues} />);
     const cards = screen.getAllByRole('group');
     const planning = cards.filter(c => c.getAttribute('aria-label')?.includes('이슈 2') || c.getAttribute('aria-label')?.includes('낮은 일'));
     expect(planning[0]).toHaveAccessibleName('이슈 2: 급한 일');
   });
 
-  it('상세 창에서 우선순위를 바꾸면 저장소와 함께 API를 호출한다', async () => {
+  it('상세 창에서 긴급도를 바꾸면 저장소와 함께 API를 호출한다', async () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
     await user.click(screen.getByRole('button', { name: '이슈 2 상세 열기' }));
     expect(screen.getByRole('dialog', { name: '이슈 #2' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '낮음' }));
-    expect(api.updatePriority).toHaveBeenCalledWith('o/a', 2, '낮음');
+    expect(api.updatePriority).toHaveBeenCalledWith('deokbae-worker/a', 2, '낮음');
     // 선택하면 창이 닫힌다
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('우선순위 변경이 실패하면 원래 값으로 되돌리고 오류를 알린다', async () => {
+  it('긴급도 변경이 실패하면 원래 값으로 되돌리고 오류를 알린다', async () => {
     vi.mocked(api.updatePriority).mockRejectedValueOnce(new Error('fail'));
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
     await user.click(screen.getByRole('button', { name: '이슈 2 상세 열기' }));
     await user.click(screen.getByRole('button', { name: '낮음' }));
     // dnd-kit도 안내용 status 영역을 만들므로 메시지 글자로 찾는다
-    expect(await screen.findByText('우선순위 변경에 실패했습니다. 다시 시도해주세요.')).toBeInTheDocument();
+    expect(await screen.findByText('긴급도 변경에 실패했습니다. 다시 시도해주세요.')).toBeInTheDocument();
     // 되돌려졌는지 상세 창을 다시 열어 확인
     await user.click(screen.getByRole('button', { name: '이슈 2 상세 열기' }));
     expect(screen.getByRole('button', { name: '높음' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('카드에는 단계·우선순위 선택 상자가 없다', () => {
+  it('카드에는 단계·긴급도 선택 상자가 없다', () => {
     render(<Harness initial={baseIssues} />);
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
@@ -94,5 +94,32 @@ describe('StageBoard', () => {
     await user.click(screen.getByRole('button', { name: '이슈 2 상세 열기' }));
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('저장소 표시에서 deokbae-worker/ 는 뺀다', () => {
+    render(<Harness initial={baseIssues} />);
+    expect(screen.getAllByText('a').length).toBeGreaterThan(0);
+    expect(screen.queryByText('deokbae-worker/a')).not.toBeInTheDocument();
+  });
+
+  it('상세 창에 단계 아래로 상세 내용을 보여 준다', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={baseIssues} />);
+    await user.click(screen.getAllByRole('button', { name: '이슈 1 상세 열기' })[0]);
+    const body = screen.getByRole('region', { name: '상세 내용' });
+    expect(body).toHaveTextContent('첫 줄');
+    expect(body).toHaveTextContent('둘째 줄');
+  });
+
+  it('상세 내용이 없으면 안내 문구를 보여 준다', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={baseIssues} />);
+    await user.click(screen.getByRole('button', { name: '이슈 2 상세 열기' }));
+    expect(screen.getByRole('region', { name: '상세 내용' })).toHaveTextContent('내용이 없습니다');
+  });
+
+  it('카드 버튼 이름은 상세보기이다', () => {
+    render(<Harness initial={baseIssues} />);
+    expect(screen.getAllByRole('button', { name: /상세 열기/ })[0]).toHaveTextContent('상세보기');
   });
 });

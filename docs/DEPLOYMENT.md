@@ -71,3 +71,12 @@ launchctl load ~/Library/LaunchAgents/com.ihatediv.agent-server.plist
 2. **Git 기반 롤백:** 문제가 된 커밋을 `git revert <commit-hash>`로 되돌린 뒤 `main`에 병합하여 재배포합니다.
 3. **서비스 재시작:** `./start_agent_server.sh`로 서버를 재시작합니다.
 4. 롤백 완료 후 장애 원인을 기록합니다.
+
+---
+
+## 7. 노출 방식과 서버 관리 (2026-12-13)
+- **Tailscale Serve(tailnet 전용)**를 쓴다. Funnel(인터넷 공개)은 끈다. `./scripts/start-servers.sh start`가 `tailscale funnel reset` 후 `tailscale serve --bg 8080`을 실행한다.
+- 따라서 GitHub 웹훅은 서버에 닿지 않는다. 에이전트는 대시보드에서 단계를 옮길 때 실행된다.
+- `./scripts/start-servers.sh status`로 백엔드·빌드·Caddy·Funnel 상태를 확인한다(Funnel이 켜져 있으면 경고).
+- 백엔드는 `uvicorn main:app`으로 뜨고 로그는 `logs/backend.log`에 쌓인다.
+- 코드를 바꾼 뒤에는 `stop` → `start`로 재기동해야 새 프런트엔드 빌드와 백엔드가 적용된다.

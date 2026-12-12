@@ -12,9 +12,24 @@ import { applyWsMessage } from './services/wsMessages';
 function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [issues, setIssues] = useState<ApiIssue[]>([]);
+  // 스크롤을 내린 상태에서만 "맨 위로" 버튼을 보여 준다
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   // WebSocket 연결은 앱 전체에서 여기 한 곳에서만 만든다 (탭당 1개)
   const ws = useWebSocket();
+
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 200);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // 맨 위로 이동 (동작 줄이기 설정이면 부드러운 스크롤 없이 바로 이동)
+  const scrollToTop = () => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  };
 
   // 이슈 데이터를 가져온다 (실패하면 null)
   const fetchIssues = useCallback(async () => {
@@ -82,6 +97,19 @@ function App() {
             <StageBoard issues={issues} setIssues={setIssues} />
           </ErrorBoundary>
         </main>
+
+        {/* 맨 위로 버튼: 이슈 등록 버튼 바로 위, 같은 크기 */}
+        {showScrollTop && (
+          <button
+            type="button"
+            onClick={scrollToTop}
+            className="fixed right-4 w-14 h-14 bg-crt-fg/20 border-2 border-crt-line text-crt-fg shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-2xl font-bold"
+            style={{ bottom: 'calc(1rem + 3.5rem + 0.5rem + env(safe-area-inset-bottom, 0px))' }}
+            aria-label="맨 위로"
+          >
+            ↑
+          </button>
+        )}
 
         {/* 플로팅 버튼 (우측 하단): 형광 투명색 바탕, safe area 대응 */}
         <button

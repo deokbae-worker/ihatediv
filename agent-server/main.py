@@ -55,7 +55,7 @@ notification_manager = get_notification_manager()
 # 에이전트가 실제로 처리하는 단계 (그 외 단계는 라벨만 바꾸고 에이전트는 실행하지 않음)
 AGENT_STAGES = {s.value for s in Stage}
 
-# 우선순위 값과 GitHub 라벨 접두사
+# 긴급도(화면 표기) 값과 GitHub 라벨 접두사 (라벨 이름 priority/* 는 기존 호환을 위해 유지)
 VALID_PRIORITIES = ("높음", "보통", "낮음")
 PRIORITY_PREFIX = "priority/"
 
@@ -277,6 +277,7 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
                         "stage": stage,
                         "repo": issue.get("repo", repo),
                         "priority": priority,
+                        "body": issue.get("body", ""),
                         "labels": labels
                     })
             except Exception as repo_error:

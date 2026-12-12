@@ -112,7 +112,9 @@ class GitHubClient:
                     "repo": repo,
                     "labels": [label.name for label in issue.labels]
                 }
+                # GitHub 이슈 API는 PR도 이슈로 돌려주므로 PR은 제외한다
                 for issue in issues
+                if not issue.pull_request
             ]
         except GithubException as e:
             self._handle_github_error(e, "이슈 목록 조회")

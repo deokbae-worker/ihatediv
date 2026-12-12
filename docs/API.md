@@ -277,3 +277,34 @@ GET /health/notifications
    ```bash
    curl http://localhost:8000/health
    ```
+
+---
+
+## 추가된 엔드포인트와 메시지 (2026-12-13)
+
+모든 `/api/*`는 `X-API-Key` 인증이 필요하다(Caddy가 주입).
+
+### 이슈 목록 (`GET /api/issues`) 응답 변경
+각 이슈에 `priority`(긴급도: 높음/보통/낮음)와 `body`(상세 내용)가 포함된다. PR은 제외한다.
+
+### 이슈 등록 (`POST /api/issues`)
+본문 `{repo, title, description, priority?}`. `priority`는 `높음|보통|낮음`(기본 `보통`)이며 `priority/<값>` 라벨로 저장된다. 그 외 값은 400.
+
+### 단계 변경 (`POST /api/update-stage`)
+본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. 에이전트가 있는 단계(planning·design·development·qa·deploy)만 작업이 등록된다.
+
+### 긴급도 변경 (`POST /api/update-priority`)
+본문 `{issue_id, repo, priority}`(`repo` 필수). `priority/*` 라벨을 교체하고 `priority_updated`를 방송한다.
+
+### 승인
+- `GET /api/approvals`: 대기 목록(`issue_number`, `stage`, `requested_at`, `repo`)
+- `POST /api/approval/{issue}/approve`: 승인하고 배포 단계를 이어서 실행(본문 `repo` 생략 시 요청에 저장된 저장소)
+- `POST /api/approval/{issue}/reject`: 거부
+- `POST /api/approval/request`: 승인 요청 생성(인증 필요)
+
+### WebSocket 메시지 (`/ws`)
+클라이언트: `{"type":"ping"}` → 서버 `{"type":"pong"}`.
+서버 방송: `issue_created`, `issue_updated`(`issue_id`,`repo`,`new_stage`), `priority_updated`(`issue_id`,`repo`,`priority`), `stage_changed`, `approval_updated`, `agent_started`·`agent_finished`·`agent_failed`(`stage`,`issue`,`repo`).
+
+### 웹훅 (`POST /webhook/github`)
+`GITHUB_WEBHOOK_SECRET`이 없으면 503으로 거부하고, 서명이 틀리면 401.

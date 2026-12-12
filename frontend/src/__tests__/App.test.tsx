@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, act } from '@testing-library/react';
 import App from '../App';
 
 // 백엔드 API 클라이언트 목킹 (App이 실제 사용하는 서비스)
@@ -28,5 +28,20 @@ describe('App', () => {
   it('이슈 등록 플로팅 버튼이 표시된다', () => {
     render(<App />);
     expect(screen.getByRole('button', { name: '이슈 등록' })).toBeInTheDocument();
+  });
+
+  it('맨 위로 버튼은 스크롤을 내렸을 때만 보인다', () => {
+    render(<App />);
+    expect(screen.queryByRole('button', { name: '맨 위로' })).not.toBeInTheDocument();
+    act(() => {
+      Object.defineProperty(window, 'scrollY', { value: 500, configurable: true });
+      window.dispatchEvent(new Event('scroll'));
+    });
+    expect(screen.getByRole('button', { name: '맨 위로' })).toBeInTheDocument();
+    act(() => {
+      Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+      window.dispatchEvent(new Event('scroll'));
+    });
+    expect(screen.queryByRole('button', { name: '맨 위로' })).not.toBeInTheDocument();
   });
 });

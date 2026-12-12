@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type PendingApproval } from '../services/api';
+import { displayRepo } from '../services/format';
 
 /** 승인 대기 중인 배포 요청을 보여주고 승인·거부하는 패널 (대기 건이 없으면 표시하지 않음) */
 export function ApprovalPanel() {
@@ -57,7 +58,7 @@ export function ApprovalPanel() {
         <ul className="space-y-2">
           {approvals.map(a => (
             <li key={a.issue_number} className="flex flex-wrap items-center justify-between gap-2 border border-crt-line p-2">
-              <span className="text-sm">{a.repo ? `${a.repo} ` : ''}이슈 #{a.issue_number} · {a.stage}</span>
+              <span className="text-sm">{a.repo ? `${displayRepo(a.repo)} ` : ''}이슈 #{a.issue_number} · {a.stage}</span>
               <span className="flex gap-2">
                 <button
                   type="button"
