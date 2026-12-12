@@ -60,18 +60,22 @@ agent-server/
 ```
 frontend/
 ├── src/
-│   ├── App.tsx          # 메인 앱 (탭 내비게이션)
+│   ├── App.tsx          # 메인 앱 (대시보드 단일 페이지)
 │   │
 │   ├── components/      # UI 컴포넌트
-│   │   ├── KanbanBoard.tsx      # 작업보드 (칸반 보드)
-│   │   ├── FlowDiagram.tsx     # 흐름도 (작업 단계 시각화)
-│   │   └── PerformanceReview.tsx # 성과 지표 (완료율, 응답 시간)
+│   │   ├── KanbanBoard.tsx      # 대시보드 (칸반 보드, 5단계)
+│   │   ├── IssueModal.tsx      # 이슈 등록 모달 팝업
+│   │   └── ApprovalPanel.tsx   # 승인 대기열 (미사용)
 │   │
 │   ├── hooks/           # React 훅
 │   │   └── useWebSocket.ts    # WebSocket 연결 관리
 │   │
 │   └── styles/          # CSS 스타일
-│       └── global.css   # 전역 스타일 (다크 모드, 반응형)
+│       └── global.css   # 전역 스타일 (CRT 테마, 반응형)
+│
+├── public/
+│   ├── fonts/           # 픽셀 글꼴 (Galmuri11, GalmuriMono11)
+│   └── images/          # 프로필 사진 (단계별 담당자)
 │
 └── tests/               # 테스트 코드
     ├── App.test.tsx     # 앱 컴포넌트 테스트
