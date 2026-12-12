@@ -20,16 +20,11 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
   const [draggedIssue, setDraggedIssue] = useState<Issue | null>(null);
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const { isConnected, connect, disconnect } = useWebSocket();
+  // WebSocket 연결은 훅이 자동 관리 (메시지는 전역 이벤트로 수신)
+  useWebSocket();
 
-  // WebSocket으로 이슈 데이터 수신
+  // WebSocket 메시지 리스너 설정 (연결 여부와 무관하게 항상 등록)
   useEffect(() => {
-    if (!isConnected) return;
-
-    // 초기 데이터 요청
-    connect();
-
-    // 메시지 핸들러
     const handleMessage = (data: unknown) => {
       if (typeof data === 'object' && data !== null && 'type' in data) {
         const msg = data as { type: string; data?: Issue[] };
@@ -48,9 +43,8 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
 
     return () => {
       window.removeEventListener('ws-message', listener);
-      disconnect();
     };
-  }, [isConnected, connect, disconnect]);
+  }, []);
 
   // 단계별 이슈 그룹화 (10단계 시스템)
   const issuesByStage: Record<string, Issue[]> = {

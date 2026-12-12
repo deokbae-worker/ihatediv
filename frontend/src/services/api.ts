@@ -30,20 +30,16 @@ export interface CreatedIssue {
 const API_BASE = '/api';
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  // API 키를环境变量에서读取 (Caddy注入을等待하지 않고直接发送)
-  const apiKey = import.meta.env.VITE_IHATEDIV_API_KEY || '';
-  
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
-      ...(apiKey && { 'X-API-Key': apiKey }),
       ...options?.headers
     }
   });
 
   if (!response.ok) {
-    throw new Error(`API 요청 실패: ${response.status}`);
+    throw new Error(`API 요청 실패: ${response.status} ${response.statusText}`);
   }
 
   return response.json();

@@ -13,6 +13,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<'높음' | '보통' | '낮음'>('보통');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // 모달이 열릴 때마다 저장소 목록을 다시 가져와 추가·삭제를 즉시 반영한다
   useEffect(() => {
@@ -34,6 +35,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
     if (!repo || !title.trim()) return;
 
     setIsSubmitting(true);
+    setError(null);
     try {
       // 선택한 저장소에 이슈를 생성한다 (백엔드 프록시 경유)
       await api.createIssue(repo, title.trim(), description, priority);
@@ -44,8 +46,10 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
       setDescription('');
       setPriority('보통');
       onClose();
-    } catch (error) {
-      console.error('이슈 등록 실패:', error);
+    } catch (err) {
+      // 실패 사유를 사용자에게 보여준다 (조용히 실패하지 않도록)
+      console.error('이슈 등록 실패:', err);
+      setError(err instanceof Error ? err.message : '이슈 등록에 실패했습니다.');
     } finally {
       setIsSubmitting(false);
     }
@@ -157,6 +161,12 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
               ))}
             </div>
           </div>
+
+          {error && (
+            <p role="alert" className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm">
+              {error}
+            </p>
+          )}
 
           <div className="flex gap-2">
             <button

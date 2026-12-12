@@ -16,7 +16,15 @@ export interface UseWebSocketReturn extends WebSocketStatus {
 const MAX_RECONNECT_ATTEMPTS = 10;
 const BASE_RECONNECT_DELAY = 1000;
 
-export function useWebSocket(url: string = 'ws://localhost:8000/ws'): UseWebSocketReturn {
+interface UseWebSocketOptions {
+  /** 마운트 시 자동 연결 (기본값: true) */
+  autoConnect?: boolean;
+}
+
+export function useWebSocket(url?: string, options: UseWebSocketOptions = {}): UseWebSocketReturn {
+  const { autoConnect = true } = options;
+  // 현재 접속한 호스트를 기준으로 WebSocket URL 결정 (https면 wss, http면 ws)
+  const wsUrl = url ?? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`;
   const [status, setStatus] = useState<WebSocketStatus>({
     isConnected: false,
     reconnectAttempts: 0,
@@ -84,7 +92,7 @@ export function useWebSocket(url: string = 'ws://localhost:8000/ws'): UseWebSock
   const connect = useCallback(() => {
     if (ws.current?.readyState === WebSocket.OPEN) return;
 
-    ws.current = new WebSocket(url);
+    ws.current = new WebSocket(wsUrl);
 
     ws.current.onopen = () => {
       setStatus({
@@ -115,7 +123,7 @@ export function useWebSocket(url: string = 'ws://localhost:8000/ws'): UseWebSock
     ws.current.onerror = () => {
       setStatus(prev => ({ ...prev, isConnected: false }));
     };
-  }, [url, scheduleReconnect, stopCountdown]);
+  }, [scheduleReconnect, stopCountdown]);
 
   // connectRef를 통해 최신 connect 함수에 접근 (의존성 없이 참조)
   useEffect(() => {
@@ -133,14 +141,18 @@ export function useWebSocket(url: string = 'ws://localhost:8000/ws'): UseWebSock
     }
   }, [stopCountdown]);
 
+  // 마운트 시 자동 연결, 언마운트 시 해제
   useEffect(() => {
+    if (autoConnect) {
+      connectRef.current();
+    }
     return () => {
       disconnect();
       if (countdownInterval.current) {
         clearInterval(countdownInterval.current);
       }
     };
-  }, [disconnect]);
+  }, [autoConnect, disconnect]);
 
   return { ...status, connect, disconnect };
 }
