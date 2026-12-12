@@ -3,6 +3,14 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.8.1 - 2026-12-13
+
+### 수정
+- 배포 승인(`/api/approval/{번호}/approve`) 시 보류된 배포 단계를 이어서 실행(본문에 `repo`를 보내면 해당 저장소)
+
+### 변경
+- 기동 스크립트가 Tailscale Funnel(인터넷 공개) 대신 Serve(tailnet 전용)를 사용
+
 ## 0.8.0 - 2026-12-13
 
 ### 추가

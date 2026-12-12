@@ -37,9 +37,11 @@ case "${1:-start}" in
     caddy start --config "$PROJECT_DIR/scripts/Caddyfile" > "$LOG_DIR/caddy.log" 2>&1 &
     echo $! > "$LOG_DIR/caddy.pid"
 
-    # 4. Tailscale Funnel (포트 8080 노출)
-    echo "  → Tailscale Funnel 설정 중..."
-    tailscale funnel --bg 8080 > "$LOG_DIR/funnel.log" 2>&1 || true
+    # 4. Tailscale Serve (포트 8080을 tailnet 안에서만 노출, 인터넷 공개 Funnel은 쓰지 않음)
+    # Funnel은 주소만 알면 누구나 API를 쓸 수 있어 끈다 (2026-12-13 결정)
+    echo "  → Tailscale Serve 설정 중 (tailnet 전용)..."
+    tailscale funnel reset > "$LOG_DIR/funnel.log" 2>&1 || true
+    tailscale serve --bg 8080 >> "$LOG_DIR/funnel.log" 2>&1 || true
 
     echo "✅ 모든 서버가 시작되었습니다."
     echo "  → https://ryushin0-macbookpro.tail82a564.ts.net/"
@@ -90,11 +92,11 @@ case "${1:-start}" in
       echo "  ❌ Caddy (포트 8080): 중지됨"
     fi
 
-    # Tailscale Funnel
+    # Tailscale: Serve(tailnet 전용)만 켜져 있어야 하고, Funnel(인터넷 공개)은 꺼져 있어야 한다
     if tailscale funnel status 2>/dev/null | grep -q "Funnel on"; then
-      echo "  ✅ Tailscale Funnel: 활성화"
+      echo "  ⚠️  Tailscale Funnel: 켜져 있음 (인터넷에 공개됨, 끄세요)"
     else
-      echo "  ❌ Tailscale Funnel: 비활성화"
+      echo "  ✅ Tailscale Funnel: 꺼짐 (tailnet 전용)"
     fi
     ;;
 
