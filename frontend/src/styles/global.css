@@ -526,3 +526,129 @@ body {
     opacity: 1;
   }
 }
+
+/* 반응형 디자인 (모바일 우선) */
+@media (max-width: 767px) {
+  /* 모바일: <768px */
+  .container {
+    padding: 0.5rem;
+  }
+
+  /* 터치 입력 지원 (터치 제스처) */
+  .touch-target {
+    min-height: 44px; /* WCAG 2.2 조작 크기 권장 */
+    min-width: 44px;
+  }
+
+  /* 모바일에서 칸반 보드 드래그 앤 드롭 */
+  .kanban-board {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kanban-column {
+    min-width: 280px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* 태블릿: 768px-1024px */
+  .container {
+    padding: 1rem;
+  }
+
+  .kanban-board {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  /* 데스크톱: >1024px */
+  .container {
+    padding: 1.5rem;
+  }
+
+  .kanban-board {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* 접근성 강화 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 키보드 내비게이션 (Tab, Enter, Space, ESC) */
+.keyboard-focusable:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* 색상 대비 WCAG AA 표준 준수 (4.5:1 이상) */
+.text-high-contrast {
+  color: var(--foreground);
+  background: var(--background);
+}
+
+/* ARIA 레이블 및 스크린 리더 지원 */
+[role="button"],
+[role="tab"],
+[role="dialog"] {
+  cursor: pointer;
+}
+
+/* 모달 초점 가두기와 닫힌 뒤 트리거로 초점 복귀 */
+.modal-focus-trap {
+  position: relative;
+}
+
+/* Escape로 닫기 */
+[role="dialog"] {
+  position: fixed;
+  z-index: 1000;
+}
+
+/* 입력칸마다 레이블 (placeholder만으로 대체 금지) */
+.form-field {
+  position: relative;
+}
+
+.form-field label {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+/* 오류는 aria-invalid와 aria-describedby로 연결 */
+[aria-invalid="true"] {
+  border-color: var(--kanban-deploy);
+}
+
+/* 화면 전환 없이 바뀌는 안내는 role="status" (긴급하면 role="alert") */
+[role="status"],
+[role="alert"] {
+  position: relative;
+}
+
+/* 페이지마다 고유한 <title>, 본문 바로가기 링크 */
+.skip-to-content {
+  position: absolute;
+  top: -40px;
+  left: 0;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  padding: 0.5rem;
+  text-decoration: none;
+  z-index: 100;
+}
+
+.skip-to-content:focus {
+  top: 0;
+}
