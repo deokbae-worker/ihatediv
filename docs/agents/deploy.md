@@ -47,7 +47,7 @@
 - qa: 테스트통과
 
 출력 (배포):
-## 🚀 배포
+## 배포
 
 이슈 #1019의 작업이 deploy 되었습니다.
 
@@ -58,6 +58,6 @@
 - **Duration**: 2 분
 
 ### CI/CD Pipeline
-✅ Build 및 Push (GitHub Actions)
-✅ Test (unit, integration)
-✅ Deploy (Vercel etl.)
+Build 및 Push (GitHub Actions)
+Test (unit, integration)
+Deploy (Vercel etl.)
