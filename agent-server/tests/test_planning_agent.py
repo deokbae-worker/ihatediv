@@ -123,3 +123,13 @@ PASSWORD: test1234
         # Then
         assert result["status"] == "error"
         assert "형식" in result["message"]
+
+
+def test_agent_model_follows_default_model_env(monkeypatch):
+    """AGENT_MODEL이 없으면 .env의 DEFAULT_MODEL을 따른다"""
+    from agents.planning import PlanningAgent
+    monkeypatch.delenv("AGENT_MODEL", raising=False)
+    monkeypatch.setenv("DEFAULT_MODEL", "my-local-model")
+    assert PlanningAgent(Mock(), Mock()).model == "my-local-model"
+    monkeypatch.setenv("AGENT_MODEL", "agent-only-model")
+    assert PlanningAgent(Mock(), Mock()).model == "agent-only-model"

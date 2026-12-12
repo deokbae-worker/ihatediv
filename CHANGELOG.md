@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.11.1 - 2026-12-13
+
+### 수정
+- 에이전트가 `.env`의 `DEFAULT_MODEL`을 무시하고 고정 모델명(`qwen2.5-coder-32b`)을 쓰던 문제: `AGENT_MODEL`이 없으면 `DEFAULT_MODEL`을 따름
+
 ## 0.11.0 - 2026-12-13
 
 ### 추가
