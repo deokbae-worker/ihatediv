@@ -79,10 +79,10 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="flex items-center justify-center w-8 h-8 text-crt-dim hover:text-crt-fg transition-colors"
+            className="flex items-center justify-center px-2 py-1 text-crt-dim hover:text-crt-fg transition-colors"
             aria-label="닫기"
           >
-            <span className="block text-3xl leading-none">&#10005;</span>
+            <span className="block text-2xl leading-none">&#10005;</span>
           </button>
         </div>
 
