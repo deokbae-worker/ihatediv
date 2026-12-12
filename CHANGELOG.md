@@ -7,6 +7,22 @@
 
 ---
 
+## [0.7.0] - 2026-12-12
+
+### Added
+- **백엔드 API 엔드포인트**: `GET /api/repos`(저장소 목록), `POST /api/issues`(이슈 생성) 추가. 프론트엔드는 더 이상 GitHub API를 직접 호출하지 않음
+- **API Key 주입**: Caddy가 `X-API-Key` 헤더를 자동 주입하므로 브라우저에 토큰을 노출하지 않음. `start-servers.sh`가 `.env`에서 키를 읽어 export
+
+### Changed
+- **이슈 등록 모달**: 저장소 목록을 `/api/repos`에서, 이슈 생성을 `POST /api/issues`로 호출 (기존 `githubService.fetchRepos()` 직접 호출 제거)
+- **칸반 보드 단계 변경**: `/api/update-stage` 엔드포인트 사용 (존재하지 않는 `/api/issues/{id}/stage` 경로 제거)
+- **API 클라이언트 신규 생성**: `frontend/src/services/api.ts` — 백엔드 `/api/*` 호출 전담
+
+### Removed
+- **App.css**: 미사용 스타일 파일 삭제 (tailwind.config.js는 데드 코드로 유지)
+
+---
+
 ## [0.6.0] - 2026-12-12
 
 ### Added

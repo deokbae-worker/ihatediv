@@ -1,16 +1,19 @@
 :8080 {
-    # API 및 WebSocket → 백엔드 (포트 8000)
-    handle /api/* {
-        reverse_proxy localhost:8000
-    }
-    handle /ws/* {
-        reverse_proxy localhost:8000
-    }
+	# API 및 WebSocket → 백엔드 (포트 8000)
+	# X-API-Key 헤더를 주입하여 브라우저에 키를 노출하지 않는다
+	handle /api/* {
+		reverse_proxy localhost:8000 {
+			header_up X-API-Key {env.IHATEDIV_API_KEY}
+		}
+	}
+	handle /ws/* {
+		reverse_proxy localhost:8000
+	}
 
-    # 정적 파일 (프론트엔드 빌드) → frontend/dist
-    handle {
-        root * /Users/ryushin0/Documents/Archive/Workspace/ihatediv/frontend/dist
-        file_server
-        try_files {path} /index.html
-    }
+	# 정적 파일 (프론트엔드 빌드) → frontend/dist
+	handle {
+		root * /Users/ryushin0/Documents/Archive/Workspace/ihatediv/frontend/dist
+		file_server
+		try_files {path} /index.html
+	}
 }

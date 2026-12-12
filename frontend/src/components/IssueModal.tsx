@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { githubService, type RepoInfo } from '../services/github';
+import { api, type RepoInfo } from '../services/api';
 
 interface IssueModalProps {
   isOpen: boolean;
@@ -17,7 +17,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   useEffect(() => {
     if (!isOpen) return;
 
-    githubService.fetchRepos().then(list => {
+    api.getRepos().then(list => {
       setRepos(list);
       // 저장된 선택이 여전히 유효하면 유지, 목록에 없으면 첫 항목으로 초기화
       setRepo(prev => (prev && list.some(r => r.full_name === prev) ? prev : list[0]?.full_name ?? ''));
@@ -32,15 +32,8 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
 
     setIsSubmitting(true);
     try {
-      // 선택한 저장소에 이슈를 생성한다
-      const [owner, name] = repo.split('/');
-      const response = await fetch(`/api/issues`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ owner, repo: name, title, description })
-      });
-
-      if (!response.ok) throw new Error('이슈 생성 실패');
+      // 선택한 저장소에 이슈를 생성한다 (백엔드 프록시 경유)
+      await api.createIssue(repo, title.trim(), description);
 
       // 성공 시 폼 초기화 및 닫기
       setRepo('');

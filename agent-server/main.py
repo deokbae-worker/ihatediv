@@ -145,6 +145,55 @@ async def github_webhook(request: Request):
         "issue": issue_number
     })
 
+@app.get("/api/repos")
+async def get_repos(api_key: str = Depends(verify_api_key)):
+    """계정의 저장소 목록 조회 (이슈 등록 모달용)"""
+    logger.info("저장소 목록 조회 요청")
+
+    try:
+        repos = orchestrator.github.get_repos()
+
+        logger.info("저장소 목록 조회 완료", count=len(repos))
+        return JSONResponse({"repos": repos})
+
+    except Exception as e:
+        logger.error("저장소 목록 조회 실패", error=str(e))
+        raise HTTPException(status_code=500, detail=f"저장소 목록 조회 실패: {str(e)}")
+
+
+@app.post("/api/issues")
+async def create_issue(request: Request, api_key: str = Depends(verify_api_key)):
+    """이슈 생성 (저장소별 동적 호출)"""
+    body = await request.json()
+
+    repo = body.get("repo")  # 형식: "owner/repo"
+    title = body.get("title")
+    description = body.get("description", "")
+
+    if not repo:
+        raise HTTPException(status_code=400, detail="repo는 필수입니다")
+
+    if not title:
+        raise HTTPException(status_code=400, detail="title은 필수입니다")
+
+    logger.info("이슈 생성 요청", repo=repo, title=title)
+
+    try:
+        # GitHubClient로 이슈 생성 (PyGithub)
+        issue = orchestrator.github.create_issue(repo, title, description)
+
+        logger.info("이슈 생성 완료", repo=repo, number=issue.get("number"))
+
+        return JSONResponse({
+            "status": "success",
+            "issue": issue
+        })
+
+    except Exception as e:
+        logger.error("이슈 생성 실패", repo=repo, error=str(e))
+        raise HTTPException(status_code=500, detail=f"이슈 생성 실패: {str(e)}")
+
+
 @app.get("/api/issues")
 async def get_issues(api_key: str = Depends(verify_api_key)):
     """이슈 목록 조회 (대시보드용)"""
