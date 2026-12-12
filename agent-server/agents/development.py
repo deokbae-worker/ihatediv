@@ -38,14 +38,33 @@ When generating code changes, you MUST use the following format exactly:
 Only output the file changes needed. Do not include explanations outside the file blocks.
 """
 
+    def _build_prompt(self, system: str, user: str, previous_results=None) -> str:
+        """프롬프트 생성"""
+        prompt = user
+        
+        if previous_results:
+            context = ""
+            for stage_name, result in previous_results.items():
+                content = result.get('message', '') or str(result)
+                context += f"\n[{stage_name} 단계 결과]\n{content[:500]}\n"
+            prompt = f"{context}\n---\n{prompt}"
+        
+        return prompt
+
     async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
         """작업 실행 (워크스페이스에서 코드 수정 → 커밋 → 푸시 → PR)"""
         issue_number = task.get("issue_number")
         repo = task.get("repo", "")
-        previous_results = task.get('previous_results', {})
 
-        if not repo or '/' not in repo:
-            return {"status": "error", "message": "저장소 정보가 없습니다. 'owner/repo' 형식이어야 합니다."}
+        # 저장소 정보 검증
+        if not repo:
+            return {"status": "error", "message": "저장소 정보가 없습니다. 'owner/repo' 형식이어야 합니다.", "data": None}
+        if '/' not in repo:
+            return {"status": "error", "message": "저장소 형식이 올바르지 않습니다. 'owner/repo' 형식이어야 합니다.", "data": None}
+
+        # 이슈 번호 검증
+        if not issue_number:
+            return {"status": "info", "message": "이슈 번호가 없습니다. 작업을 진행할 수 없습니다.", "data": None}
 
         owner, name = repo.split('/', 1)
 
@@ -63,7 +82,7 @@ Only output the file changes needed. Do not include explanations outside the fil
                 f"파일내용\n"
                 f"===END_FILE===",
             ),
-            previous_results=previous_results if previous_results else None,
+            previous_results=task.get('previous_results') or None,
         )
 
         response = await self.llm.chat(prompt, model=self.model)
@@ -72,32 +91,33 @@ Only output the file changes needed. Do not include explanations outside the fil
         changes = self._parse_changes(response)
 
         if not changes:
-            return {"status": "error", "message": "코드 변경이 없습니다. LLM 응답을 확인하세요."}
+            return {"status": "error", "message": "코드 변경이 없습니다. LLM 응답을 확인하세요.", "data": None}
 
         # 정책 검증 (보호 경로, 파일 수 상한)
         validation_ok, reason = policy.validate_changes(changes)
         if not validation_ok:
-            return {"status": "error", "message": f"정책 위반: {reason}"}
+            return {"status": "error", "message": f"정책 위반: {reason}", "data": None}
 
         token = os.getenv("GITHUB_TOKEN", "")
-        repo_path = self.workspace.ensure_repo(owner, name, token)
-
-        # 브랜치 생성 (이슈 번호 기반)
-        branch_name = f"agent/issue-{issue_number}-{self._slug(issue['title'])}"
-        self.workspace.create_branch(repo_path, branch_name)
-
-        # 코드 변경 적용
-        changed_files = self._apply_changes(repo_path, changes)
-
-        # 커밋
-        commit_message = f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}"
-        self.workspace.commit_changes(repo_path, commit_message)
-
-        # 푸시
+        
         try:
+            repo_path = self.workspace.ensure_repo(owner, name, token)
+
+            # 브랜치 생성 (이슈 번호 기반)
+            branch_name = f"agent/issue-{issue_number}-{self._slug(issue['title'])}"
+            self.workspace.create_branch(repo_path, branch_name)
+
+            # 코드 변경 적용
+            changed_files = self._apply_changes(repo_path, changes)
+
+            # 커밋
+            commit_message = f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}"
+            self.workspace.commit_changes(repo_path, commit_message)
+
+            # 푸시
             self.workspace.push_branch(repo_path, branch_name, token)
         except Exception as e:
-            return {"status": "error", "message": f"푸시 실패: {str(e)}"}
+            return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
 
         # PR 생성
         pr_url = ""
@@ -121,9 +141,7 @@ Only output the file changes needed. Do not include explanations outside the fil
         return {
             "status": "success",
             "message": f"코드 변경 완료 (브랜치: {branch_name}, 파일 {len(changed_files)}개)",
-            "files_changed": changed_files,
-            "branch": branch_name,
-            "pr_url": pr_url,
+            "data": {"files_changed": changed_files, "branch": branch_name, "pr_url": pr_url},
         }
 
     def _parse_changes(self, response: str) -> List[Dict[str, Any]]:

@@ -75,7 +75,7 @@ GitHub 이슈 조회 (단계별 보드용)
   "issues": [
     {
       "id": 1,
-      "title": "US-3:设备安装页",
+      "title": "US-3: 기기 설치 페이지",
       "stage": "planning",
       "labels": ["story", "feat", "stage/planning"]
     }

@@ -39,6 +39,9 @@ ALLOWED_COMMIT_TYPES = [
 # 허용되는 최대 변경 라인 수
 MAX_DIFF_LINES = 1000
 
+# 명령어 최대 길이 (shell injection 방지)
+MAX_COMMAND_LENGTH = 500
+
 
 class PolicyError(Exception):
     """정책 위반 오류"""
@@ -128,7 +131,7 @@ ALLOWED_EXTENSIONS = {
     ".html", ".xml", ".sh", ".bash", ".gitignore",
 }
 
-# 차단할危险的 확장자 (실행 파일 등)
+# 차단할 위험한 확장자 (실행 파일 등)
 DANGEROUS_EXTENSIONS = {
     ".exe", ".bat", ".cmd", ".sh", ".bin",
     ".dll", ".so", ".dylib", ".app", ".deb",
@@ -172,7 +175,7 @@ def validate_code_content(content: str) -> None:
     for pattern in FORBIDDEN_CODE_PATTERNS:
         if re.search(pattern, content, re.IGNORECASE):
             raise PolicyError(
-                "コード에 위험한 패턴이 감지되었습니다. "
+                "코드에 위험한 패턴이 감지되었습니다. "
                 "subprocess, eval, exec 등의 동적 코드 실행"
             )
 
@@ -182,7 +185,7 @@ def validate_file_content(file_path: str, content: str) -> None:
     # 1. 확장자 검사
     validate_extension(file_path)
 
-    # 2. 코드 내용 검사 (危险한 함수 사용)
+    # 2. 코드 내용 검사 (위험한 함수 사용)
     validate_code_content(content)
 
     # 3. 인증 파일 접근 차단 (이름에 'secret', 'token' 등 포함)
@@ -191,7 +194,7 @@ def validate_file_content(file_path: str, content: str) -> None:
 
     for dangerous in dangerous_names:
         if dangerous in path_name:
-            raise PolicyError(f"认证 파일에 대한 접근이 차단됩니다: {file_path}")
+            raise PolicyError(f"인증 파일에 대한 접근이 차단됩니다: {file_path}")
 
 
 def validate_command(command: str) -> None:
@@ -212,6 +215,3 @@ def validate_command(command: str) -> None:
                 f"위험한 shell 문자가 포함되어 있습니다: {char}"
             )
 
-
-# 전역 인스턴스 (재정의)
-manager = WorkspaceManager()

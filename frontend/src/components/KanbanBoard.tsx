@@ -47,28 +47,32 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
     };
   }, [isConnected, connect, disconnect]);
 
-  // 단계별 이슈 그룹화
+  // 단계별 이슈 그룹화 (작업 대기, 기획 및 디자인, 개발, QA, 배포)
   const issuesByStage: Record<string, Issue[]> = {
-    planning: [],
-    design: [],
+    pending: [],
+    'planning-design': [],
     development: [],
     qa: [],
     deploy: []
   };
 
   issues.forEach(issue => {
-    const stage = issue.stage?.toLowerCase() || 'planning';
+    const stage = issue.stage?.toLowerCase() || 'pending';
     if (issuesByStage[stage]) {
       issuesByStage[stage].push(issue);
+    } else if (stage === 'planning' || stage === 'design') {
+      issuesByStage['planning-design'].push(issue);
+    } else {
+      issuesByStage.pending.push(issue);
     }
   });
 
   const columns = [
-    { id: 'planning', name: '기획', emoji: '📋' },
-    { id: 'design', name: '디자인', emoji: '🎨' },
-    { id: 'development', name: '개발', emoji: '💻' },
-    { id: 'qa', name: 'QA', emoji: '⚙️' },
-    { id: 'deploy', name: '배포', emoji: '🚀' }
+    { id: 'pending', name: '작업 대기', image: '/images/ceo.png' },
+    { id: 'planning-design', name: '기획 및 디자인', image: '/images/planning-design.png' },
+    { id: 'development', name: '개발', image: '/images/development.png' },
+    { id: 'qa', name: 'QA', image: '/images/qa-report.png' },
+    { id: 'deploy', name: '배포', image: '/images/ceo.png' }
   ];
 
   const handleDragStart = (issue: Issue) => {
@@ -106,34 +110,45 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
   };
 
   return (
-    <div className="kanban-board" role="application" aria-label="칸반 보드">
-      {columns.map(column => (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 h-full" role="application" aria-label="대시보드">
+      {columns.map((column, columnIndex) => (
         <div
           key={column.id}
-          className="kanban-column"
+          className="rounded-lg p-4 flex flex-col"
           data-stage={column.id}
           onDragOver={handleDragOver}
           onDrop={() => handleDrop(column.id)}
         >
-          <div className="kanban-column-header">
-            <span className="kanban-column-title">
-              {column.emoji} {column.name}
-            </span>
-            <span className="kanban-count">
-              {issuesByStage[column.id].length}
+          <div className="flex items-center justify-between mb-4 pb-2 border-b-2 border-crt-line">
+            <div className="flex items-center gap-2">
+              {column.image ? (
+                <img
+                  src={column.image}
+                  alt=""
+                  className="w-8 h-8 rounded-full object-cover"
+                />
+              ) : (
+                <span className="w-8 h-8 rounded-full border-2 border-crt-line flex items-center justify-center text-xs">
+                  {columnIndex + 1}
+                </span>
+              )}
+              <span className="font-semibold text-base">{column.name}</span>
+            </div>
+            <span className="text-crt-dim text-sm">
+              {issuesByStage[column.id].length === 0 ? '-' : issuesByStage[column.id].length}
             </span>
           </div>
 
-          <div className="kanban-cards" data-stage={column.id}>
+          <div className="flex-1 overflow-y-auto" data-stage={column.id}>
             {issuesByStage[column.id].length === 0 ? (
-              <div className="kanban-empty">
+              <div className="text-center text-crt-dim py-8">
                 <p>이슈가 없습니다</p>
               </div>
             ) : (
               issuesByStage[column.id].map(issue => (
                 <div
                   key={issue.id}
-                  className="kanban-card"
+                  className="rounded-md p-3 mb-2 cursor-move hover:bg-crt-line/10 transition-colors border border-crt-line"
                   draggable
                   onDragStart={() => handleDragStart(issue)}
                   onClick={() => onIssueClick?.(issue)}
@@ -146,19 +161,19 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
                     }
                   }}
                 >
-                  <div className="kanban-card-header">
-                    <span className="kanban-id">#{issue.id}</span>
+                  <div className="flex items-start justify-between mb-2">
+                    <span className="text-xs font-mono text-crt-dim">#{issue.id}</span>
                     {issue.labels && issue.labels.length > 0 && (
-                      <div className="kanban-labels">
+                      <div className="flex gap-1">
                         {issue.labels.slice(0, 2).map((label: string) => (
-                          <span key={label} className="kanban-label">
+                          <span key={label} className="text-xs text-crt-dim px-2 py-1 rounded">
                             {label}
                           </span>
                         ))}
                       </div>
                     )}
                   </div>
-                  <h4 className="kanban-title">{issue.title}</h4>
+                  <h4 className="text-sm font-medium">{issue.title}</h4>
                 </div>
               ))
             )}
@@ -167,8 +182,8 @@ export function KanbanBoard({ onIssueClick }: KanbanBoardProps) {
       ))}
 
       {draggedIssue && (
-        <div className="kanban-drag-overlay">
-          🔄 "{draggedIssue.title}" 이동 중
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 btn-inverse px-4 py-2 rounded-lg shadow-lg">
+          "{draggedIssue.title}" 이동 중
         </div>
       )}
     </div>

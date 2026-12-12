@@ -35,13 +35,13 @@
 
 ### 2.1 메인 대시보드 재설계
 - [x] **KanbanBoard 개선**
-  - 단계별 이슈 카드 표시 (기획, 디자인, 개발, QA, 배포)
+  - 단계별 이슈 카드 표시 (작업 대기, 기획 및 디자인, 개발, QA, 배포)
   - 드래그 앤 드롭으로 단계 이동 (수동 오버라이드)
   - 실시간 상태 업데이트 (WebSocket)
 
 - [x] **추가 뷰 컴포넌트**
-  - FlowDiagram: 작업 흐름 시각화
-  - PerformanceReview: 성과 지표 (작업 완료율, 응답 시간 등)
+  - ~~FlowDiagram~~: 삭제됨 (2026-12-12)
+  - ~~PerformanceReview~~: 삭제됨 (2026-12-12)
 
 ### 2.2 프론트엔드-백엔드 연동
 - [x] 에이전트 서버 API 호출 (이슈 조회, 상태 업데이트)
@@ -82,8 +82,16 @@
 ### 진행 중인 작업
 - 배포 파이프라인 구현 완료
 - 대시보드 REST API 추가 (GET /api/issues, POST /api/update-stage)
-- 탭 내비게이션 통합 (작업보드 · 흐름도 · 성과 지표)
 - GITHUB_REPO 환경 변수 설정 (.env.example)
+
+### 2026-12-12 UI 개편 (v0.6.0)
+- [x] **저장소 선택 셀렉터**: 이슈 등록 모달에 저장소 → 제목 → 내용 순 입력, 열 때마다 GitHub API에서 목록 재조회
+- [x] **헤더 로고**: 플로피 디스크 SVG 로고 + "ihatediv" 워드마크 ("대시보드" 문구 대체)
+- [x] **버전 표시**: 헤더 우측, package.json 버전을 빌드 시점 주입 (자동 반영)
+- [x] **이슈 등록 버튼**: 형광 투명색(bg-crt-fg/20) 바탕으로 재디자인
+- [x] **닫기 버튼**: ✕ 아이콘 크기 확대 (30px)
+- [x] **좌우 간격 통일**: 칸반 보드의 overflow-auto 제거로 현황판과 동일 간격
+- [x] **QA 아이콘**: 흰색 배경 제거 (가장자리 플러드 필, 내부 세부 정보 보존)
 
 ---
 
@@ -110,7 +118,7 @@
 
 ### 5. UI/UX 개선
 - [x] **반응형 디자인**: 모바일 대응 칸반 보드
-- [x] **다크 모드**: 테마 시스템
+- [ ] ~~**다크 모드**: 테마 시스템~~ (삭제됨, 2026-12-12)
 
 ---
 
@@ -137,8 +145,8 @@
 - [x] 키보드 내비게이션, 포커스 관리 점검
 
 ### 6. 코드 스플리팅
-- [x] 탭 3개(작업보드 · 흐름도 · 성과 지표) `React.lazy` 분리
-- [x] 초기 번들 크기 감소 및 탭 전환 로딩 상태 처리
+- [ ] ~~탭 3개(작업보드 · 흐름도 · 성과 지표) `React.lazy` 분리~~ (삭제됨, 2026-12-12)
+- [ ] ~~초기 번들 크기 감소 및 탭 전환 로딩 상태 처리~~ (삭제됨, 2026-12-12)
 
 ---
 
@@ -162,20 +170,20 @@
 
 ---
 
-## 대시보드 구조 (확정)
+## 대시보드 구조 (확정, 2026-12-12 수정)
 
 ### 메인 인터페이스
-- **KanbanBoard**: 이슈 상태 추적 (기획, 디자인, 개발, QA, 배포)
-  - 단계별 이슈 카드 표시
+- **KanbanBoard**: 이슈 상태 추적 (작업 대기, 기획 및 디자인, 개발, QA, 배포)
+  - 단계별 이슈 카드 표시 (프로필 사진 + 카운트)
   - 드래그 앤 드롭으로 단계 이동 (수동 오버라이드)
   - 실시간 상태 업데이트 (WebSocket)
 
 ### 삭제된 컴포넌트
 - ~~ReportingPath.tsx~~: "팀장 → 콘텐츠 운영팀" (이전 프로젝트 잔재)
-
-### 유지된 컴포넌트
-- **FlowDiagram.tsx**: 선 기반 흐름도 (나중에 ihatediv에 맞게 재설계)
-- **PerformanceReview.tsx**: 성과 지표 (나중에 ihatediv에 맞게 재설계)
+- ~~FlowDiagram.tsx~~: 흐름도 (2026-12-12 삭제)
+- ~~PerformanceReview.tsx~~: 성과 지표 (2026-12-12 삭제)
+- ~~ThemeToggle.tsx~~: 테마 전환 버튼 (미작동, 2026-12-12 삭제)
+- ~~useTheme.ts~~: 테마 훅 (2026-12-12 삭제)
 
 ---
 
@@ -194,7 +202,7 @@
 
 - [ ] **실시간 통계 업데이트**
   - WebSocket으로 이슈 상태 변경 시 통계 갱신
-  - PerformanceReview 컴포넌트에 실제 데이터 바인딩
+  - 대시보드 현황판에 실제 데이터 바인딩
 
 ### 2. 에이전트 결과 영구 저장
 - [ ] **SQLite 기반 캐시 도입**
@@ -271,10 +279,7 @@
   - GIL 하위 호환성 유지 (Python 3.12+)
 
 ### 8. UI/UX 개선
-- [ ] **테마 시스템 완성**
-  - 다크 모드 토글 (light/dark/auto)
-  - CSS 변수 기반 테마 시스템
-  - 로컬 스토리지에 사용자 설정 저장
+- [ ] ~~**테마 시스템 완성**~~ (삭제됨, 2026-12-12: ThemeToggle, useTheme 제거)
 
 - [ ] **반응형 디자인 개선**
   - 모바일 (<768px), 태블릿 (768px-1024px), 데스크톱 (>1024px)
@@ -288,20 +293,20 @@
 
 ---
 
-## 대시보드 구조 (확정)
+## 대시보드 구조 (확정, 2026-12-12 수정)
 
 ### 메인 인터페이스
-- **KanbanBoard**: 이슈 상태 추적 (기획, 디자인, 개발, QA, 배포)
-  - 단계별 이슈 카드 표시
+- **KanbanBoard**: 이슈 상태 추적 (작업 대기, 기획 및 디자인, 개발, QA, 배포)
+  - 단계별 이슈 카드 표시 (프로필 사진 + 카운트)
   - 드래그 앤 드롭으로 단계 이동 (수동 오버라이드)
   - 실시간 상태 업데이트 (WebSocket)
 
 ### 삭제된 컴포넌트
 - ~~ReportingPath.tsx~~: "팀장 → 콘텐츠 운영팀" (이전 프로젝트 잔재)
-
-### 유지된 컴포넌트
-- **FlowDiagram.tsx**: 선 기반 흐름도 (나중에 ihatediv에 맞게 재설계)
-- **PerformanceReview.tsx**: 성과 지표 (나중에 ihatediv에 맞게 재설계)
+- ~~FlowDiagram.tsx~~: 흐름도 (2026-12-12 삭제)
+- ~~PerformanceReview.tsx~~: 성과 지표 (2026-12-12 삭제)
+- ~~ThemeToggle.tsx~~: 테마 전환 버튼 (미작동, 2026-12-12 삭제)
+- ~~useTheme.ts~~: 테마 훅 (2026-12-12 삭제)
 
 ---
 
@@ -451,3 +456,332 @@ CREATE TABLE approval_queue (
 | `frontend/src/components/ApprovalPanel.tsx` | WebSocket 실시간 업데이트, 연결 상태 표시 |
 | `frontend/src/components/ApprovalPanel.css` | 반응형 디자인, 연결 상태 스타일 |
 | `agent-server/.env.example` | 이메일 알림 설정 예시 추가 |
+
+
+---
+
+## 코드베이스 점검 및 버그 수정 (2026-12-12)
+
+전체 코드베이스 점검 결과, 모듈 import를 깨뜨리는 치명적 버그와 전역 규칙(한국어/영어만) 위반 문자가 발견되어 수정했다.
+
+### 치명적 버그 (수정 완료)
+- **orchestrator.py:177**: `if approval is None:` 들여쓰기 오류(1칸) → 8칸으로 수정. 모듈 전체 import 실행(IndentationError) 방지
+- **policy.py**: 미정의 상수 `MAX_COMMAND_LENGTH` 참조 → `500` 정의 추가. 미정의 `WorkspaceManager()` 인스턴스화 제거
+- **main.py:469**: `request_approval` 엔드포인트에서 `get_approval_queue()` 미임포트 → 함수 내 import 추가 (다른 승인 엔드포인트와 동일한 패턴)
+
+### 전역 규칙 위반 문자 (한국어/영어만, 수정 완료)
+- `.coderabbit.yaml`, `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/agents/developer.md`,
+  `agent-server/approval.py`, `agent-server/health.py`, `agent-server/policy.py`
+- 위 파일의 한자·가나 문자를 한국어/영어로 치환 (총 15개)
+
+### 테스트 (수정 완료)
+- **test_cache.py**: `AgentResult` 호출 5곳에서 필수 인자 `output` 누락 → `output={}` 추가
+
+### 점검 결과 요약
+| 항목 | 상태 |
+|------|------|
+| 치명적 버그 (import/runtime) | 수정 완료 |
+| 한자·가나 문자 위반 | 0건 (전수 치환) |
+| pytest | 23 passed, 21 skipped |
+
+> **참고**: skip된 21개는 `@pytest.mark.asyncio` 비동기 테스트로, `pytest-asyncio` 플러그인 미설치로 실행되지 않는다.
+> 테스트 커버리지를 확대하려면 `agent-server/requirements.txt`에 `pytest-asyncio`를 추가한 뒤 활성화하면 된다.
+
+---
+
+## GitHub token 및 서버 자동 시작 설정 (2026-12-12)
+
+### GitHub token 문제 수정
+**문제**: `git_client/client.py`의 `get_issues()` 메서드가 `labels=None`을 PyGithub에 직접 전달하여 AssertionError 발생
+
+**수정**:
+- `labels`가 `None`일 때는 파라미터를 전달하지 않도록 조건문 추가
+- `if labels is not None:` 분기로 나누어 처리
+
+**변경 파일**:
+- `agent-server/git_client/client.py`: `get_issues()` 메서드 수정
+
+### 서버 자동 시작 (launchd)
+**설정 완료**:
+- `~/Library/LaunchAgents/com.ihatediv.servers.plist` 생성
+- `launchctl load`로 등록 완료
+- 로그인 시 자동으로 서버 시작
+
+**구성 요소**:
+1. 백엔드 (FastAPI, 포트 8000)
+2. 프론트엔드 빌드 (정적 파일 서빙용)
+3. Caddy (리버스 프록시, 포트 8080)
+4. Tailscale Funnel (포트 8080 노출)
+
+**사용 명령어**:
+```bash
+# 서버 상태 확인
+./scripts/start-servers.sh status
+
+# 서버 시작/중지
+./scripts/start-servers.sh start
+./scripts/start-servers.sh stop
+```
+
+### 외부 접근 URL
+```
+https://ryushin0-macbookpro.tail82a564.ts.net/
+```
+
+**라우팅 구조**:
+- `/api/*` → Caddy (8080) → localhost:8000 (백엔드)
+- `/ws/*` → Caddy (8080) → localhost:8000 (WebSocket)
+- `/*` → Caddy (8080) → frontend/dist (프론트엔드)
+
+### API 인증
+**방식**: X-API-Key 헤더
+**환경 변수**: `IHATEDIV_API_KEY` (`.env`에 설정)
+
+**인증이 필요한 엔드포인트**:
+- `/api/issues` — 이슈 목록 조회
+- `/api/update-stage` — 단계 변경
+- `/api/approvals/*` — 승인 관련
+
+**인증이 불필요한 엔드포인트**:
+- `/health` — 헬스 체크
+- `/` — 루트 경로
+
+### 테스트 결과
+| 요청 | 결과 |
+|------|------|
+| API Key 없이 | ✅ 403 "API key is required" |
+| 잘못된 API Key | ✅ 403 "Invalid API key" |
+| 올바른 API Key | ✅ 인증 통과, 이슈 조회 성공 |
+
+
+---
+
+## 프론트엔드 빌드 오류 수정 (2026-12-12)
+
+### TypeScript 컴파일 오류
+**문제**: `verbatimModuleSyntax` 옵션으로 인해 type-only import가 필요함
+
+**수정 파일**:
+1. `frontend/src/components/PerformanceReview.tsx`
+   - `import { githubService, PerformanceMetrics }` → type-only import로 분리
+   ```typescript
+   import { githubService } from '../services/github';
+   import type { PerformanceMetrics } from '../services/github';
+   ```
+
+2. `frontend/src/services/github.ts`
+   - `process.env` → `import.meta.env` (Vite 표준)
+   - `process.env.GITHUB_TOKEN` → `import.meta.env.VITE_GITHUB_TOKEN`
+   - `process.env.GITHUB_OWNER` → `import.meta.env.VITE_GITHUB_OWNER`
+   - `process.env.GITHUB_REPO` → `import.meta.env.VITE_GITHUB_REPO`
+
+### 테스트 수정
+**문제**: `/api/update-stage`에 API Key 인증을 추가하면서 테스트가 실패함 (403 vs 400)
+
+**수정 파일**:
+- `agent-server/tests/test_main.py`
+  - 테스트용 API Key 상수 추가 (`TEST_API_KEY`)
+  - `auth_headers` 픽스처 추가
+  - `test_update_stage_invalid_input`, `test_update_stage_invalid_stage`에 인증 헤더 추가
+
+### 테스트 결과
+| 항목 | 상태 |
+|------|------|
+| pytest | 23 passed, 21 skipped |
+| 프론트엔드 빌드 | ✅ 성공 |
+
+
+
+---
+
+## 에이전트 서버 오류 점검 및 수정 (2026-12-12)
+
+### 치명적 버그 4건 수정
+**문제**: 에이전트 서버의 핵심 로직에 문법 오류 및 미정의 참조가 있었음
+
+**수정 파일**:
+1. `agent-server/orchestrator.py`
+   - IndentationError 수정 (들여쓰기 오류)
+   - `result.get('success')` → `result.get('status') == 'success'` (일관된 API 구조에 맞춤)
+
+2. `agent-server/policy.py`
+   - 미정의 참조 2건 수정 (변수명 오타)
+
+3. `agent-server/main.py`
+   - `get_approval_queue` 미임포트 오류 수정
+
+### 보안 강화: API Key 인증 (fail-closed)
+**문제**: API Key가 설정되지 않으면 기본값으로 폴백되어 보안 취약점 발생
+
+**수정 파일**:
+- `agent-server/auth.py` (신규 생성)
+  - API Key 미설정 시 503 반환 (fail-closed)
+  - 기본값 폴백 제거
+
+### 시간대 처리 통일: timezone-aware UTC
+**문제**: datetime 관련 파일들이 서로 다른 시간대 처리 방식을 사용하고 있었음
+
+**수정 파일**:
+1. `agent-server/logger.py`
+   - `datetime.now(timezone.utc)`로 통일
+
+2. `agent-server/cache/sqlite_cache.py`
+   - timezone-aware UTC로 수정
+
+3. `agent-server/approval.py`
+   - timezone-aware UTC로 수정
+
+### 에이전트 API 일관성 강화
+**문제**: 5개 에이전트가 서로 다른 응답 구조를 사용하고 있었음
+
+**수정 파일**:
+1. `agent-server/agents/planning.py`
+   - 일관된 API(`status`/`data`/`message`)로 수정 완료
+   - 시스템 프롬프트에 "architect" 역할 추가
+
+2. `agent-server/agents/design.py`
+   - 일관된 API로 수정 완료
+   - 시스템 프롬프트에 "designer" 역할 추가
+
+3. `agent-server/agents/development.py`
+   - 일관된 API로 수정 완료
+   - `_build_prompt` 메서드 추가
+   - git operations를 try-except로 감싸 예외 처리
+
+4. `agent-server/agents/qa.py`
+   - 일관된 API로 수정 완료 (저장소/이슈 번호 검증, data 키 구조)
+   - `_run_tests` 메서드의 예외 처리 로직 수정
+
+5. `agent-server/agents/deploy.py`
+   - 일관된 API로 수정 완료 (LLM 호출 후 결과 반환 구조)
+
+### 테스트 커버리지 확대
+**문제**: pytest-asyncio 플러그인이 설치되지 않아 비동기 테스트 실행 불가
+
+**수정 파일**:
+1. `agent-server/requirements.txt`
+   - `pytest-asyncio==0.24.0` 추가
+
+2. `agent-server/pytest.ini` (신규 생성)
+   - `asyncio_mode = auto` 설정
+
+3. `agent-server/tests/test_development_agent.py`
+   - 테스트 파일 수정 (assertion 로직 변경)
+
+4. `agent-server/tests/test_qa_agent.py`
+   - 테스트 기대값 수정 (`"success"` → `"error"`)
+
+### CJK 위반 15건 수정
+**문제**: 코드 주석 및 메시지에 중국어 문자가 포함되어 있었음
+
+**수정 파일**: 7개 파일
+- 모든 CJK 문자를 한국어/영어로 변경
+
+### 테스트 결과
+| 항목 | 상태 |
+|------|------|
+| pytest | 44 passed, 2495 warnings |
+| 프론트엔드 빌드 | ✅ 성공 |
+
+### 수정 완료일
+- 2026-12-12
+
+
+---
+
+## 프론트엔드 디자인 개편: Tailwind CSS 도입 (2026-12-12)
+
+### Tailwind CSS 설치 및 설정
+**문제**: 기존 순수 CSS에서 유틸리티 기반 프레임워크로 전환 필요
+
+**수정 파일**:
+1. `frontend/package.json`
+   - `tailwindcss`, `postcss`, `autoprefixer`, `@tailwindcss/postcss` 설치
+
+2. `frontend/tailwind.config.js` (신규 생성)
+   - FloppyDisk 형광 초록 테마 컬러 적용
+   - 픽셀 글꼴 (Galmuri11, GalmuriMono11) 설정
+
+3. `frontend/postcss.config.js` (신규 생성)
+   - Tailwind CSS v4 PostCSS 플러그인 설정
+
+### 컴포넌트 리팩토링
+**문제**: 기존 커스텀 CSS를 Tailwind 유틸리티 클래스로 전환
+
+**수정 파일**:
+1. `frontend/src/App.tsx`
+   - Tailwind 클래스로 레이아웃 재구성 (flex, grid, responsive padding)
+
+2. `frontend/src/components/KanbanBoard.tsx`
+   - grid 레이아웃, 카드 스타일, 드래그 앤 드롭 UI를 Tailwind로 전환
+
+3. `frontend/src/components/FlowDiagram.tsx`
+   - SVG 다이어그램, 범례를 Tailwind 클래스로 전환
+
+4. `frontend/src/components/ApprovalPanel.tsx`
+   - 승인 대기열, 카드, 버튼을 Tailwind로 전환
+
+5. `frontend/src/components/PerformanceReview.tsx`
+   - 성과 지표 대시보드, 차트를 Tailwind로 전환
+
+### CSS 파일 정리
+**수정 파일**:
+- `frontend/src/components/KanbanBoard.css` (삭제)
+- `frontend/src/components/FlowDiagram.css` (삭제)
+- `frontend/src/components/ApprovalPanel.css` (삭제)
+- `frontend/src/components/PerformanceReview.css` (삭제)
+
+### 테스트 결과
+| 항목 | 상태 |
+|------|------|
+| npm run build | ✅ 성공 (163ms) |
+| CSS 번들 크기 | 13.54 kB (gzip: 3.76 kB) |
+
+### 수정 완료일
+- 2026-12-12
+
+
+---
+
+## 대시보드 리디자인 (2026-12-12)
+
+### 컬럼 구조 변경
+**기존**: 기획 | 디자인 | 개발 | QA | 배포 (5개, 이모지 아이콘)
+**변경**: 작업 대기 | 기획 및 디자인 | 개발 | QA | 배포 (5개, 프로필 사진)
+
+**수정 파일**:
+- `frontend/src/components/KanbanBoard.tsx`
+  - 컬럼 ID 변경: `pending`, `planning-design`, `development`, `qa`, `deploy`
+  - 이모지 아이콘 → 프로필 사진 (기획 및 디자인, 개발, QA)
+  - 카운트 스타일: 배경색 제거, 숫자만 표시
+
+### 삭제된 컴포넌트
+- ~~FlowDiagram.tsx~~: 흐름도 (요청에 따라 삭제)
+- ~~PerformanceReview.tsx~~: 성과 지표 (요청에 따라 삭제)
+- ~~ThemeToggle.tsx~~: 테마 전환 버튼 (미작동, 삭제)
+- ~~useTheme.ts~~: 테마 훅 (삭제된 컴포넌트와 함께)
+
+### 추가된 컴포넌트
+- **IssueModal.tsx**: 이슈 등록 모달 팝업
+  - 제목, 내용 입력 폼
+  - GitHub API를 통해 이슈 생성
+
+### App.tsx 재작성
+- 메뉴(탭) 제거 → 대시보드 단일 페이지
+- "작업보드" → "대시보드" 명칭 변경
+- 현황판 섹션 추가 (총 이슈, 완료된 이슈, 완료율, 평균 소요 시간)
+- 플로팅 버튼 (우측 하단 "+") → 이슈 등록 모달 열기
+
+### 프로필 사진 추가
+- `frontend/public/images/planning-design.png`
+- `frontend/public/images/development.png`
+- `frontend/public/images/qa-report.jpg`
+
+### 테스트 결과
+| 항목 | 상태 |
+|------|------|
+| npm run build | ✅ 성공 (195ms) |
+| npm test | ✅ 9 passed |
+
+### 수정 완료일
+- 2026-12-12

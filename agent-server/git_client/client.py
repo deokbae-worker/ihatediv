@@ -82,7 +82,12 @@ class GitHubClient:
         try:
             self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
-            issues = repo_obj.get_issues(state=state, labels=labels)
+            
+            # labels가 None이면 전달하지 않음 (PyGithub는 None을 받지 않음)
+            if labels is not None:
+                issues = repo_obj.get_issues(state=state, labels=labels)
+            else:
+                issues = repo_obj.get_issues(state=state)
             
             return [
                 {

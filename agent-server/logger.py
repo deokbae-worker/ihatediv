@@ -6,7 +6,7 @@ JSON 형식 로그, 에이전트 실행 결과 추적
 import os
 import json
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from enum import Enum
 
@@ -33,7 +33,7 @@ class StructuredLogger:
     def _log(self, level: LogLevel, message: str, **kwargs):
         """내부 로깅 메서드"""
         log_entry = {
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "level": level.value,
             "logger": self.name,
             "message": message,

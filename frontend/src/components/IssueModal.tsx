@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react';
+import { githubService, type RepoInfo } from '../services/github';
+
+interface IssueModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export function IssueModal({ isOpen, onClose }: IssueModalProps) {
+  const [repos, setRepos] = useState<RepoInfo[]>([]);
+  const [repo, setRepo] = useState('');
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // 모달이 열릴 때마다 저장소 목록을 다시 가져와 추가·삭제를 즉시 반영한다
+  useEffect(() => {
+    if (!isOpen) return;
+
+    githubService.fetchRepos().then(list => {
+      setRepos(list);
+      // 저장된 선택이 여전히 유효하면 유지, 목록에 없으면 첫 항목으로 초기화
+      setRepo(prev => (prev && list.some(r => r.full_name === prev) ? prev : list[0]?.full_name ?? ''));
+    });
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!repo || !title.trim()) return;
+
+    setIsSubmitting(true);
+    try {
+      // 선택한 저장소에 이슈를 생성한다
+      const [owner, name] = repo.split('/');
+      const response = await fetch(`/api/issues`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ owner, repo: name, title, description })
+      });
+
+      if (!response.ok) throw new Error('이슈 생성 실패');
+
+      // 성공 시 폼 초기화 및 닫기
+      setRepo('');
+      setTitle('');
+      setDescription('');
+      onClose();
+    } catch (error) {
+      console.error('이슈 등록 실패:', error);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="issue-modal-title"
+    >
+      {/* 배경 오버레이 */}
+      <div
+        className="absolute inset-0 bg-black/85"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      {/* 모달 내용 */}
+      <div className="relative w-full max-w-lg mx-4 border-2 border-crt-line bg-screen shadow-lg">
+        {/* 헤더 */}
+        <div className="flex items-center justify-between px-4 py-3 border-b-2 border-crt-line">
+          <h2 id="issue-modal-title" className="text-lg font-semibold text-crt-fg">
+            새 이슈 등록
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 -m-1 text-crt-dim hover:text-crt-fg transition-colors"
+            aria-label="닫기"
+          >
+            <span className="block text-3xl leading-none">&#10005;</span>
+          </button>
+        </div>
+
+        {/* 폼: 저장소 - 제목 - 내용 순 */}
+        <form onSubmit={handleSubmit} className="p-4 space-y-4">
+          <div>
+            <label htmlFor="issue-repo" className="block text-sm text-crt-dim mb-1">
+              저장소
+            </label>
+            <select
+              id="issue-repo"
+              value={repo}
+              onChange={(e) => setRepo(e.target.value)}
+              className="w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg"
+              required
+            >
+              {repos.length === 0 && <option value="">저장소를 불러오는 중...</option>}
+              {repos.map((r) => (
+                <option key={r.full_name} value={r.full_name}>
+                  {r.full_name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="issue-title" className="block text-sm text-crt-dim mb-1">
+              제목
+            </label>
+            <input
+              id="issue-title"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg"
+              placeholder="이슈 제목을 입력하세요"
+              required
+            />
+          </div>
+
+          <div>
+            <label htmlFor="issue-description" className="block text-sm text-crt-dim mb-1">
+              내용
+            </label>
+            <textarea
+              id="issue-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={4}
+              className="w-full px-3 py-2 border-2 border-crt-line bg-screen text-crt-fg focus:border-crt-fg"
+              placeholder="이슈 내용을 입력하세요"
+            />
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 px-4 py-2 border-2 border-crt-line text-crt-fg hover:bg-crt-line/10 transition-colors"
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting || !repo || !title.trim()}
+              className="flex-1 px-4 py-2 bg-crt-fg/20 border-2 border-crt-line text-crt-fg font-semibold hover:bg-crt-fg/30 transition-colors disabled:opacity-50"
+            >
+              {isSubmitting ? '등록 중...' : '등록'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

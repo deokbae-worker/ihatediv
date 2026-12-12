@@ -27,6 +27,12 @@ export interface PerformanceMetrics {
   stageData: StageMetrics[];
 }
 
+export interface RepoInfo {
+  name: string;
+  full_name: string;
+  private: boolean;
+}
+
 const STAGES = ['planning', 'design', 'development', 'qa', 'deploy'] as const;
 
 export class GitHubService {
@@ -45,8 +51,8 @@ export class GitHubService {
   private get headers() {
     return {
       Accept: 'application/vnd.github.v3+json',
-      ...(process.env.GITHUB_TOKEN && {
-        Authorization: `Bearer ${process.env.GITHUB_TOKEN}`
+      ...(import.meta.env.VITE_GITHUB_TOKEN && {
+        Authorization: `Bearer ${import.meta.env.VITE_GITHUB_TOKEN}`
       })
     };
   }
@@ -102,40 +108,35 @@ export class GitHubService {
     return null;
   }
 
+  /**
+   * 계정의 저장소 목록을 조회한다. 저장소가 추가·삭제되면 다음 호출 때 그대로 반영되도록
+   * 응답을 캐싱하지 않고 매번 GitHub API를 다시 호출한다.
+   */
+  async fetchRepos(): Promise<RepoInfo[]> {
+    const response = await fetch(
+      `https://api.github.com/users/${this.owner}/repos?per_page=100&sort=updated`,
+      { headers: this.headers }
+    );
+
+    if (!response.ok) {
+      throw new Error(`GitHub 저장소 목록 조회 실패: ${response.status}`);
+    }
+
+    const data = await response.json();
+    return data.map((repo: any) => ({
+      name: repo.name,
+      full_name: repo.full_name,
+      private: Boolean(repo.private)
+    }));
+  }
+
   async fetchIssues(): Promise<Issue[]> {
     try {
       return await this.getIssues();
     } catch (error) {
-      console.error('GitHub API 호출 실패, 더미 데이터 사용:', error);
-      return this.getStubIssues();
+      console.error('GitHub API 호출 실패:', error);
+      return [];
     }
-  }
-
-  private getStubIssues(): Issue[] {
-    const now = new Date();
-    const stubs: Issue[] = [
-      {
-        id: 1,
-        number: 1,
-        title: '[기획] 시스템 아키텍처 설계',
-        state: 'closed',
-        labels: [{ name: 'stage/planning' }],
-        created_at: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-        updated_at: new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-        closed_at: new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000).toISOString()
-      },
-      {
-        id: 2,
-        number: 2,
-        title: '[개발] API endpoint 구현',
-        state: 'open',
-        labels: [{ name: 'stage/development' }],
-        created_at: new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-        updated_at: new Date(now.getTime() - 1 * 24 * 60 * 60 * 1000).toISOString()
-      }
-    ];
-
-    return stubs;
   }
 
   async getIssue(number: number): Promise<Issue | null> {
@@ -291,6 +292,6 @@ export class GitHubService {
 }
 
 export const githubService = new GitHubService(
-  process.env.GITHUB_OWNER || 'deokbae-worker',
-  process.env.GITHUB_REPO || 'ihatediv'
+  import.meta.env.VITE_GITHUB_OWNER || 'deokbae-worker',
+  import.meta.env.VITE_GITHUB_REPO || 'ihatediv'
 );

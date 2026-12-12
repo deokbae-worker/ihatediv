@@ -4,8 +4,9 @@ GitHub 웹훅을 받아서 에이전트를 트리거하는 오케스트레이터
 구조화된 로깅, 헬스 체크, 외부 알림 포함
 """
 
-from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect, Header
+from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect, Header, Depends
 from fastapi.responses import JSONResponse
+from auth import verify_api_key
 import os
 import json
 import asyncio
@@ -145,7 +146,7 @@ async def github_webhook(request: Request):
     })
 
 @app.get("/api/issues")
-async def get_issues():
+async def get_issues(api_key: str = Depends(verify_api_key)):
     """이슈 목록 조회 (대시보드용)"""
     logger.info("이슈 목록 조회 요청")
     
@@ -177,7 +178,7 @@ async def get_issues():
         raise HTTPException(status_code=500, detail=f"이슈 조회 실패: {str(e)}")
 
 @app.post("/api/update-stage")
-async def update_stage(request: Request):
+async def update_stage(request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 단계 변경 (드래그 앤 드롭)"""
     body = await request.json()
     
@@ -375,7 +376,7 @@ if __name__ == "__main__":
 # ============================================================================
 
 @app.get("/api/approvals")
-async def get_approvals():
+async def get_approvals(api_key: str = Depends(verify_api_key)):
     """대기 중인 승인 요청 목록 (FIFO)"""
     from approval import get_approval_queue
 
@@ -387,7 +388,7 @@ async def get_approvals():
 
 
 @app.get("/api/approval/{issue_number}")
-async def get_approval_status(issue_number: int):
+async def get_approval_status(issue_number: int, api_key: str = Depends(verify_api_key)):
     """특정 이슈의 승인 상태 조회"""
     from approval import get_approval_queue
 
@@ -401,7 +402,7 @@ async def get_approval_status(issue_number: int):
 
 
 @app.post("/api/approval/{issue_number}/approve")
-async def approve_issue(issue_number: int, request: Request):
+async def approve_issue(issue_number: int, request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 승인"""
     from approval import get_approval_queue
 
@@ -423,7 +424,7 @@ async def approve_issue(issue_number: int, request: Request):
 
 
 @app.post("/api/approval/{issue_number}/reject")
-async def reject_issue(issue_number: int, request: Request):
+async def reject_issue(issue_number: int, request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 거부"""
     from approval import get_approval_queue
 
@@ -445,7 +446,7 @@ async def reject_issue(issue_number: int, request: Request):
 
 
 @app.get("/api/approval/history/{issue_number}")
-async def get_approval_history(issue_number: int):
+async def get_approval_history(issue_number: int, api_key: str = Depends(verify_api_key)):
     """이슈의 승인/거부 히스토리 조회"""
     from approval import get_approval_queue
 
@@ -458,6 +459,8 @@ async def get_approval_history(issue_number: int):
 @app.post("/api/approval/request")
 async def request_approval(request: Request):
     """승인 요청 생성 (오케스트레이터에서 사용)"""
+    from approval import get_approval_queue
+
     body = await request.json()
 
     issue_number = body.get("issue_number")

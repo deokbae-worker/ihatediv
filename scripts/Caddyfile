@@ -1,0 +1,16 @@
+:8080 {
+    # API 및 WebSocket → 백엔드 (포트 8000)
+    handle /api/* {
+        reverse_proxy localhost:8000
+    }
+    handle /ws/* {
+        reverse_proxy localhost:8000
+    }
+
+    # 정적 파일 (프론트엔드 빌드) → frontend/dist
+    handle {
+        root * /Users/ryushin0/Documents/Archive/Workspace/ihatediv/frontend/dist
+        file_server
+        try_files {path} /index.html
+    }
+}

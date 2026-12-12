@@ -1,0 +1,96 @@
+#!/bin/bash
+# ihatediv 서버 시작 스크립트
+# 사용법: ./scripts/start-servers.sh [start|stop|status]
+
+set -e
+
+PROJECT_DIR="/Users/ryushin0/Documents/Archive/Workspace/ihatediv"
+LOG_DIR="$PROJECT_DIR/logs"
+mkdir -p "$LOG_DIR"
+
+case "${1:-start}" in
+  start)
+    echo "🚀 ihatediv 서버 시작 중..."
+
+    # 1. 백엔드 (FastAPI, 포트 8000)
+    echo "  → 백엔드 시작 (포트 8000)..."
+    cd "$PROJECT_DIR/agent-server"
+    nohup venv/bin/python main.py > "$LOG_DIR/backend.log 2>&1" &
+    echo $! > "$LOG_DIR/backend.pid"
+
+    # 2. 프론트엔드 빌드 (정적 파일 서빙용)
+    echo "  → 프론트엔드 빌드 중..."
+    cd "$PROJECT_DIR/frontend"
+    npm run build > "$LOG_DIR/build.log 2>&1"
+
+    # 3. Caddy (리버스 프록시, 포트 8080)
+    echo "  → Caddy 시작 (포트 8080)..."
+    caddy start --config "$PROJECT_DIR/scripts/Caddyfile" > "$LOG_DIR/caddy.log 2>&1" &
+    echo $! > "$LOG_DIR/caddy.pid"
+
+    # 4. Tailscale Funnel (포트 8080 노출)
+    echo "  → Tailscale Funnel 설정 중..."
+    tailscale funnel --bg 8080 > "$LOG_DIR/funnel.log 2>&1" || true
+
+    echo "✅ 모든 서버가 시작되었습니다."
+    echo "  → https://ryushin0-macbookpro.tail82a564.ts.net/"
+    ;;
+
+  stop)
+    echo "🛑 서버 중지 중..."
+
+    # PID 파일에서 프로세스 종료
+    for pidfile in "$LOG_DIR"/*.pid; do
+      if [ -f "$pidfile" ]; then
+        pid=$(cat "$pidfile")
+        if kill -0 "$pid" 2>/dev/null; then
+          kill "$pid" 2>/dev/null || true
+        fi
+        rm -f "$pidfile"
+      fi
+    done
+
+    # Caddy 중지
+    caddy stop 2>/dev/null || true
+
+    echo "✅ 모든 서버가 중지되었습니다."
+    ;;
+
+  status)
+    echo "📊 서버 상태:"
+    echo ""
+
+    # 백엔드
+    if lsof -i :8000 >/dev/null 2>&1; then
+      echo "  ✅ 백엔드 (포트 8000): 실행 중"
+    else
+      echo "  ❌ 백엔드 (포트 8000): 중지됨"
+    fi
+
+    # 프론트엔드 (정적 파일)
+    if [ -d "$PROJECT_DIR/frontend/dist" ]; then
+      echo "  ✅ 프론트엔드 빌드: 존재"
+    else
+      echo "  ❌ 프론트엔드 빌드: 없음 (npm run build 실행 필요)"
+    fi
+
+    # Caddy
+    if lsof -i :8080 >/dev/null 2>&1; then
+      echo "  ✅ Caddy (포트 8080): 실행 중"
+    else
+      echo "  ❌ Caddy (포트 8080): 중지됨"
+    fi
+
+    # Tailscale Funnel
+    if tailscale funnel status 2>/dev/null | grep -q "Funnel on"; then
+      echo "  ✅ Tailscale Funnel: 활성화"
+    else
+      echo "  ❌ Tailscale Funnel: 비활성화"
+    fi
+    ;;
+
+  *)
+    echo "사용법: $0 {start|stop|status}"
+    exit 1
+    ;;
+esac

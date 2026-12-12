@@ -70,3 +70,62 @@ uvicorn main:app --reload
 ### GitHub API 인증 실패
 - **원인:** `GITHUB_TOKEN`이 만료되었거나 권한이 없는 경우
 - **해결:** GitHub Personal Access Token 재발급 후 `.env` 파일 업데이트
+
+## 7. 서버 자동 시작 및 외부 접근 (2026-12-12 추가)
+
+### launchd 서비스 등록
+서버를 자동으로 시작하려면 launchd 설정을 사용합니다:
+
+```bash
+# launchd 에이전트 등록
+launchctl load ~/Library/LaunchAgents/com.ihatediv.servers.plist
+
+# 상태 확인
+./scripts/start-servers.sh status
+
+# 서버 시작/중지
+./scripts/start-servers.sh start
+./scripts/start-servers.sh stop
+```
+
+### Tailscale Funnel을 통한 외부 접근
+로컬 머신에서 실행 중인 서버를 외부에서 접근할 수 있도록 Tailscale Funnel을 사용합니다:
+
+```bash
+# Caddy 리버스 프록시 설정
+caddy start --config scripts/Caddyfile
+
+# Tailscale Funnel 활성화
+tailscale funnel --bg 8080
+```
+
+**외부 접근 URL**:
+```
+https://ryushin0-macbookpro.tail82a564.ts.net/
+```
+
+**라우팅 구조**:
+- `/api/*` → Caddy (8080) → localhost:8000 (백엔드)
+- `/ws/*` → Caddy (8080) → localhost:8000 (WebSocket)
+- `/*` → Caddy (8080) → frontend/dist (프론트엔드)
+
+### API 인증
+모든 API 엔드포인트는 X-API-Key 헤더를 요구합니다:
+
+```bash
+# 환경 변수 설정 (.env)
+IHATEDIV_API_KEY=your-secret-key-here
+
+# API 요청 예시
+curl -H "X-API-Key: your-secret-key" http://localhost:8000/api/issues
+```
+
+**인증이 필요한 엔드포인트**:
+- `/api/issues` — 이슈 목록 조회
+- `/api/update-stage` — 단계 변경
+- `/api/approvals/*` — 승인 관련
+
+**인증이 불필요한 엔드포인트**:
+- `/health` — 헬스 체크
+- `/` — 루트 경로
+

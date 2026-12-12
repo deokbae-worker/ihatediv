@@ -19,7 +19,7 @@ def check_llm_connection() -> Dict[str, Any]:
     
     try:
         client = OpenAI(base_url=base_url, api_key=api_key)
-        #一个简单的 테스트 호출 (모델 목록 조회)
+        # 간단한 테스트 호출 (모델 목록 조회)
         models = client.models.list()
         
         response_time = (time.time() - start_time) * 1000  # ms
