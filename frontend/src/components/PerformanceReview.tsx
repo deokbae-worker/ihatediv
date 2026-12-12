@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 
 interface PerformanceMetrics {
   totalIssues: number;
@@ -11,33 +11,21 @@ interface PerformanceMetrics {
   }>;
 }
 
+const INITIAL_METRICS: PerformanceMetrics = {
+  totalIssues: 25,
+  completedIssues: 15,
+  averageCompletionTime: "2일 3시간 40분",
+  stageData: [
+    { stage: 'planning', count: 5, avgHours: 2 },
+    { stage: 'design', count: 4, avgHours: 3.5 },
+    { stage: 'development', count: 6, avgHours: 7 },
+    { stage: 'qa', count: 3, avgHours: 1.5 },
+    { stage: 'deploy', count: 2, avgHours: 0.5 }
+  ]
+};
+
 export function PerformanceReview() {
-  const [metrics, setMetrics] = useState<PerformanceMetrics | null>(null);
-
-  // 실제 데이터는 API에서 가져와야 함
-  useEffect(() => {
-    // 예시 데이터 (실제로는 API 호출)
-    setMetrics({
-      totalIssues: 25,
-      completedIssues: 15,
-      averageCompletionTime: "2일 3시간 40분",
-      stageData: [
-        { stage: 'planning', count: 5, avgHours: 2 },
-        { stage: 'design', count: 4, avgHours: 3.5 },
-        { stage: 'development', count: 6, avgHours: 7 },
-        { stage: 'qa', count: 3, avgHours: 1.5 },
-        { stage: 'deploy', count: 2, avgHours: 0.5 }
-      ]
-    });
-  }, []);
-
-  if (!metrics) {
-    return (
-      <div className="performance-review" role="region" aria-label="성과 지표 로딩 중">
-        <p>로딩 중...</p>
-      </div>
-    );
-  }
+  const [metrics] = useState<PerformanceMetrics>(INITIAL_METRICS);
 
   const completionRate = metrics.totalIssues > 0
     ? Math.round((metrics.completedIssues / metrics.totalIssues) * 100)

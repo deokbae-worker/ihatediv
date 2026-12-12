@@ -15,6 +15,25 @@ export function useWebSocket(url: string = 'ws://localhost:8000/ws'): UseWebSock
   const reconnectAttempts = useRef(0);
   const reconnectTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // 순환 참조(connect <-> scheduleReconnect) 방지를 위한 ref
+  const connectRef = useRef<() => void>(() => {});
+
+  const scheduleReconnect = useCallback(() => {
+    if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
+      console.error('[ws] 최대 재연결 시도 횟수 초과');
+      return;
+    }
+
+    const delay = BASE_RECONNECT_DELAY * Math.pow(2, reconnectAttempts.current);
+    reconnectAttempts.current += 1;
+
+    console.log(`[ws] ${delay}ms 후 재연결 시도 (${reconnectAttempts.current}/${MAX_RECONNECT_ATTEMPTS})`);
+
+    reconnectTimeout.current = setTimeout(() => {
+      connectRef.current();
+    }, delay);
+  }, []);
+
   const connect = useCallback(() => {
     if (ws.current?.readyState === WebSocket.OPEN) return;
 
@@ -42,22 +61,11 @@ export function useWebSocket(url: string = 'ws://localhost:8000/ws'): UseWebSock
     ws.current.onerror = () => {
       setIsConnected(false);
     };
-  }, [url]);
+  }, [url, scheduleReconnect]);
 
-  const scheduleReconnect = useCallback(() => {
-    if (reconnectAttempts.current >= MAX_RECONNECT_ATTEMPTS) {
-      console.error('[ws] 최대 재연결 시도 횟수 초과');
-      return;
-    }
-
-    const delay = BASE_RECONNECT_DELAY * Math.pow(2, reconnectAttempts.current);
-    reconnectAttempts.current += 1;
-
-    console.log(`[ws] ${delay}ms 후 재연결 시도 (${reconnectAttempts.current}/${MAX_RECONNECT_ATTEMPTS})`);
-
-    reconnectTimeout.current = setTimeout(() => {
-      connect();
-    }, delay);
+  // connectRef를 통해 최신 connect 함수에 접근 (의존성 없이 참조)
+  useEffect(() => {
+    connectRef.current = connect;
   }, [connect]);
 
   const disconnect = useCallback(() => {
