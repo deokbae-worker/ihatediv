@@ -5,11 +5,7 @@
 			path /ws
 			path /ws/*
 		}
-		reverse_proxy @websocket localhost:8000 {
-			# WebSocket upgrade 요청을正确地 전달
-			header_up Connection "Upgrade"
-			header_up Upgrade "websocket"
-		}
+		reverse_proxy @websocket localhost:8000
 
 		handle /api/* {
 			reverse_proxy localhost:8000 {

@@ -47,8 +47,13 @@
 - [x] 에이전트 서버 API 호출 (이슈 조회, 상태 업데이트)
 - [x] WebSocket 연결 (실시간 업데이트)
   - [x] Caddy 프록시 설정 수정 (2026-12-13)
+    - `Connection: Upgrade`, `Upgrade: websocket` 헤더 명시적 전달
+    - `/ws` 및 `/ws/*` 경로에 대한 WebSocket 프록시 설정 강화
   - [x] WebSocket 연결 안정화 (Upgrade 헤더 명시적 전달)
   - [x] ConnectionStatus 컴포넌트 개선
+    - 연결됨: 초록 점 + "실시간"
+    - 재연결 중: 노란색 점 + 시도 횟수/남은 시간
+    - 끊김: 빨간색 점 + "연결 끊김"
 
 ---
 
@@ -88,6 +93,9 @@
 - GITHUB_REPO 환경 변수 설정 (.env.example)
 - **단계별 담당자 매핑 수정**: 재고→QA, 종료→check.png (2026-12-12)
 - **LLM 모델 설정 문서화**: gemma-4-26b-a4b (기획/디자인), qwen4-35b-a3b (개발/QA)
+- **WebSocket 실시간 갱신 수정**: Caddy 프록시 설정 강화 (2026-12-13)
+  - WebSocket upgrade 헤더 명시적 전달
+  - ConnectionStatus 컴포넌트 상태 표시 개선
 
 ### 배포 완료 (2026-12-12)
 - [x] **v0.9.0 배포**: PR #53 병합, 서버 재시작 완료
