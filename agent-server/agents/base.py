@@ -15,7 +15,8 @@ class BaseAgent(ABC):
     def __init__(self, llm_client, github_client):
         self.llm = llm_client
         self.github = github_client
-        self.model = os.getenv("AGENT_MODEL", "qwen2.5-coder-32b")
+        # 에이전트 전용 모델(AGENT_MODEL)이 없으면 .env의 DEFAULT_MODEL을 따른다 (LLM 클라이언트와 같은 설정을 쓰도록)
+        self.model = os.getenv("AGENT_MODEL") or os.getenv("DEFAULT_MODEL") or "qwen2.5-coder-32b"
     
     async def gh(self, method: str, *args, **kwargs):
         """동기 GitHub 호출을 스레드로 보내 이벤트 루프(WebSocket·API)가 멈추지 않게 한다"""
@@ -47,7 +48,7 @@ class BaseAgent(ABC):
             # 이전 단계의 결과를 컨텍스트로 추가
             context += "\n\n[이전 단계 결과]\n"
             for stage, result in previous_results.items():
-                if stage != "design":  # design 단계는 riêngly 처리
+                if stage != "design":  # design 단계는 별도로 처리
                     context += f"\n[{stage} 단계 결과]\n"
                     if isinstance(result, dict):
                         # review 또는 code 필드가 있으면 사용
