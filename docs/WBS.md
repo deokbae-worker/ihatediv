@@ -394,3 +394,60 @@ CREATE TABLE approval_queue (
     UNIQUE(issue_number, stage)
 );
 ```
+
+---
+
+## Phase 5: 알림 및 버그 수정 (우선순위: 높음)
+
+### 1. 이메일 알림 기능
+- [x] **EmailProvider 클래스** (`agent-server/notification.py`)
+  - SMTP를 통한 이메일 전송 (HTML + 텍스트 동시)
+  - level별 제목 접두사 (`[INFO]`, `[WARNING]`, `[ERROR]`)
+  - `send_approval_request()`: 승인 요청 이메일
+  - `send_approval_result()`: 승인/거부 결과 알림
+
+- [x] **환경 변수 설정** (`.env.example`)
+  - `EMAIL_SMTP_SERVER`: SMTP 서버 주소
+  - `EMAIL_SMTP_PORT`: SMTP 포트 (기본: 587)
+  - `EMAIL_USERNAME`: SMTP 사용자 이름
+  - `EMAIL_PASSWORD`: SMTP 비밀번호 (앱 비밀번호 권장)
+  - `EMAIL_FROM`: 발신자 이메일
+  - `EMAIL_RECIPIENTS`: 수신자 목록 (쉼표로 구분)
+
+### 2. 승인 메커니즘 버그 수정
+- [x] **SQLite 연결 관리** (`agent-server/approval.py`)
+  - 싱글턴 + RLock으로 스레드 안전성 확보
+  - WAL 모드 (`PRAGMA journal_mode=WAL`)로 동시성 개선
+  - `busy_timeout=5000`으로 `database is locked` 오류 방지
+
+- [x] **서버 재시작 시 상태 복원** (`agent-server/orchestrator.py`)
+  - `_restore_pending_approvals()`: 대기 중인 승인 요청을 큐에 재추가
+  - `start()` 메서드에서 자동 호출
+
+- [x] **거부 후 재시도 로직** (`agent-server/orchestrator.py`)
+  - `_handle_rejected_deploy()`: 거부 사유를 반영한 재요청
+  - `retry_count` 필드로 재시도 횟수 추적
+
+- [x] **WebSocket 실시간 업데이트** (`frontend/src/components/ApprovalPanel.tsx`)
+  - `useWebSocket` 훅으로 실시간 승인 상태 갱신
+  - 연결 상태 표시 (연결됨/연결 끊김)
+  - 재시도 횟수 표시
+
+### 3. 알림 채널 통합
+- [x] **NotificationManager** (`agent-server/notification.py`)
+  - 이메일, Slack, 웹훅 동시 전송
+  - `send_approval_request()`: 승인 요청 알림 (이메일 + Slack)
+  - `send_approval_result()`: 승인/거부 결과 알림
+
+---
+
+## 수정된 파일 요약 (PR #48)
+
+| 파일 | 변경 내용 |
+|------|----------|
+| `agent-server/approval.py` | SQLite 연결 풀, 스레드 안전 락, retry_count 필드 |
+| `agent-server/orchestrator.py` | 서버 재시작 시 상태 복원, 거부 후 재시도 로직 |
+| `agent-server/notification.py` | EmailProvider 클래스 추가 (SMTP) |
+| `frontend/src/components/ApprovalPanel.tsx` | WebSocket 실시간 업데이트, 연결 상태 표시 |
+| `frontend/src/components/ApprovalPanel.css` | 반응형 디자인, 연결 상태 스타일 |
+| `agent-server/.env.example` | 이메일 알림 설정 예시 추가 |
