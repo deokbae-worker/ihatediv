@@ -543,7 +543,8 @@ async def approve_issue(issue_number: int, request: Request, api_key: str = Depe
     result = queue.respond_to_approval(issue_number, "deploy", approved=True, comment=comment)
 
     # 승인되면 보류돼 있던 배포 단계를 이어서 실행 (저장소는 본문에서, 없으면 기본 저장소)
-    _start_agent("deploy", issue_number, body.get("repo") or GITHUB_REPO)
+    stored = queue.get_approval_status(issue_number, "deploy") or {}
+    _start_agent("deploy", issue_number, body.get("repo") or stored.get("repo") or GITHUB_REPO)
 
     # WebSocket으로 업데이트 알림
     await manager.broadcast({
@@ -603,7 +604,7 @@ async def request_approval(request: Request, api_key: str = Depends(verify_api_k
         raise HTTPException(status_code=400, detail="issue_number는 필수입니다")
 
     queue = get_approval_queue()
-    result = queue.request_approval(issue_number, stage)
+    result = queue.request_approval(issue_number, stage, body.get("repo"))
 
     return JSONResponse({"status": "success", "approval": result})
 

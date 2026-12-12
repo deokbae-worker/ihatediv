@@ -52,13 +52,17 @@ class ApprovalQueue:
                         UNIQUE(issue_number, stage)
                     )
                 """)
+                # 기존 DB에는 repo 컬럼이 없으므로 없으면 추가 (저장소별 승인 재개용)
+                columns = [row[1] for row in conn.execute("PRAGMA table_info(approval_queue)")]
+                if "repo" not in columns:
+                    conn.execute("ALTER TABLE approval_queue ADD COLUMN repo TEXT")
                 conn.execute("""
                     CREATE INDEX IF NOT EXISTS idx_approval_status 
                     ON approval_queue(status)
                 """)
                 conn.commit()
 
-    def request_approval(self, issue_number: int, stage: str = "deploy") -> Dict[str, Any]:
+    def request_approval(self, issue_number: int, stage: str = "deploy", repo: Optional[str] = None) -> Dict[str, Any]:
         """승인 요청 생성"""
         now = datetime.now(timezone.utc).isoformat()
 
@@ -66,18 +70,19 @@ class ApprovalQueue:
             with self._get_connection() as conn:
                 # 기존 요청이 있으면 업데이트, 없으면 생성
                 conn.execute("""
-                    INSERT INTO approval_queue (issue_number, stage, status, requested_at)
-                    VALUES (?, ?, 'pending', ?)
+                    INSERT INTO approval_queue (issue_number, stage, status, requested_at, repo)
+                    VALUES (?, ?, 'pending', ?, ?)
                     ON CONFLICT(issue_number, stage) 
-                    DO UPDATE SET status = 'pending', requested_at = ?, retry_count = 0
-                """, (issue_number, stage, now, now))
+                    DO UPDATE SET status = 'pending', requested_at = ?, retry_count = 0, repo = ?
+                """, (issue_number, stage, now, repo, now, repo))
                 conn.commit()
 
         return {
             "issue_number": issue_number,
             "stage": stage,
             "status": "pending",
-            "requested_at": now
+            "requested_at": now,
+            "repo": repo
         }
 
     def get_pending_approvals(self) -> List[Dict[str, Any]]:
