@@ -45,7 +45,7 @@ export function AgentSummary({ issues }: AgentSummaryProps) {
 
   return (
     <section className="px-4 py-6 sm:px-6 lg:px-8" aria-label="현황판">
-      <div className="border-2 border-crt-line p-4">
+      <div className="border-2 border-crt-line">
         {/* 상단: 총 이슈 수 */}
         <div className="flex items-center justify-between mb-4">
           <div>

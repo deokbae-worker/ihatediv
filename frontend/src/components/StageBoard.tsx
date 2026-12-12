@@ -153,7 +153,7 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
       {columns.map((column, columnIndex) => (
         <div
           key={column.id}
-          className={`rounded-lg p-4 flex flex-col transition-colors ${
+          className={`rounded-lg flex flex-col transition-colors ${
             dragOverStage === column.id ? 'bg-crt-line/20 border-2 border-crt-fg' : ''
           }`}
           data-stage={column.id}

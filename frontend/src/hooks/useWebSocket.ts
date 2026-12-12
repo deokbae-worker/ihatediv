@@ -123,7 +123,7 @@ export function useWebSocket(url?: string, options: UseWebSocketOptions = {}): U
     ws.current.onerror = () => {
       setStatus(prev => ({ ...prev, isConnected: false }));
     };
-  }, [scheduleReconnect, stopCountdown]);
+  }, [scheduleReconnect, stopCountdown, wsUrl]);
 
   // connectRef를 통해 최신 connect 함수에 접근 (의존성 없이 참조)
   useEffect(() => {

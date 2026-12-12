@@ -7,6 +7,7 @@ Slack, 이메일 등 외부 채널로 상태 알림 전송
 
 import os
 import json
+import time
 import asyncio
 import smtplib
 from email.mime.text import MIMEText
@@ -246,11 +247,74 @@ class SlackProvider(NotificationProvider):
         return await self.send("테스트 알림입니다", level="info")
 
 
+class NotificationRetryQueue:
+    """실패한 알림 재시도 큐 (지수 백오프)
+
+    전송 실패한 알림을 보관하고, 다음 send() 호출 시 지수 백오프(1s, 2s, 4s)로
+    최대 3회까지 재시도한다. 그 이상 실패하면 큐에서 폐기한다.
+    """
+
+    MAX_RETRIES = 3
+    BASE_DELAY_S = 1.0  # 시도별 기본 지연: 1s, 2s, 4s
+
+    def __init__(self):
+        # [{message, level, attempt, next_attempt_at}] — next_attempt_at은 time.monotonic() 기준
+        self._pending: List[Dict[str, Any]] = []
+
+    def _delay_for(self, attempt: int) -> float:
+        """지수 백오프 지연 계산 (1s, 2s, 4s)"""
+        return self.BASE_DELAY_S * (2 ** attempt)
+
+    def add(self, message: str, level: str):
+        """실패한 알림을 큐에 추가 (중복 방지)"""
+        for item in self._pending:
+            if item["message"] == message and item["level"] == level:
+                return  # 이미 대기 중이면 중복 추가 안 함
+        self._pending.append({
+            "message": message,
+            "level": level,
+            "attempt": 0,
+            # 첫 재시도까지 1초 대기 (지수 백오프)
+            "next_attempt_at": time.monotonic() + self._delay_for(0),
+        })
+
+    def pending_count(self) -> int:
+        return len(self._pending)
+
+    async def process_pending(self, manager: "NotificationManager") -> Dict[str, int]:
+        """만료된 재시도 항목을 처리. 성공/실패 횟수 반환"""
+        results = {"success": 0, "failed": 0}
+        now = time.monotonic()
+
+        # 아직 대기 시간이지 않은 항목은 다음 주기로 넘김
+        due = [item for item in self._pending if now >= item["next_attempt_at"]]
+        not_due = [item for item in self._pending if now < item["next_attempt_at"]]
+
+        for item in due:
+            item["attempt"] += 1
+
+            if item["attempt"] > self.MAX_RETRIES:
+                results["failed"] += 1
+                continue  # 최대 재시도 초과 — 큐에서 폐기
+
+            success = await manager._broadcast(item["message"], item["level"])
+            if success:
+                results["success"] += 1
+            else:
+                # 실패하면 다음 시도를 위해 지수 백오프로 대기 시간 재계산
+                item["next_attempt_at"] = now + self._delay_for(item["attempt"])
+                not_due.append(item)
+
+        self._pending = not_due
+        return results
+
+
 class NotificationManager:
     """알림 관리자를 통한 통합 알림 전송"""
     
     def __init__(self):
         self.providers: Dict[str, NotificationProvider] = {}
+        self._retry_queue = NotificationRetryQueue()  # 실패한 알림 재시도 큐
         self._load_providers()
     
     def _load_providers(self):
@@ -277,10 +341,24 @@ class NotificationManager:
         """알림 설정 여부"""
         return len(self.providers) > 0
     
+    async def _broadcast(self, message: str, level: str) -> bool:
+        """모든 제공자에게 알림 전송 (재시도 큐와 공유). 하나라도 성공하면 True"""
+        any_success = False
+
+        for name, provider in self.providers.items():
+            try:
+                success = await provider.send(message, level)
+                if success:
+                    any_success = True
+            except Exception as e:
+                print(f"알림 전송 실패 ({name}): {e}")
+
+        return any_success
+
     async def send(self, message: str, level: str = "info") -> Dict[str, bool]:
-        """모든 제공자에게 알림 전송"""
+        """모든 제공자에게 알림 전송. 실패한 메시지는 재시도 큐에 자동 추가"""
         results = {}
-        
+
         for name, provider in self.providers.items():
             try:
                 success = await provider.send(message, level)
@@ -288,7 +366,15 @@ class NotificationManager:
             except Exception as e:
                 results[name] = False
                 print(f"알림 전송 실패 ({name}): {e}")
-        
+
+        # 실패한 경우 재시도 큐에 추가 (다음 send() 호출 시 지수 백오프로 재시도)
+        if not any(results.values()):
+            self._retry_queue.add(message, level)
+
+        # 매 send() 호출 시 대기 중인 재시도도 함께 처리 (백오프는 큐에서 관리)
+        if self._retry_queue.pending_count() > 0:
+            await self._retry_queue.process_pending(self)
+
         return results
     
     async def send_stage_update(self, stage: str, issue_number: int, success: bool):
