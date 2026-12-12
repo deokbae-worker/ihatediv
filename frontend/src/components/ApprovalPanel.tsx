@@ -47,7 +47,7 @@ export function ApprovalPanel() {
         <ul className="space-y-2">
           {approvals.map(a => (
             <li key={a.issue_number} className="flex flex-wrap items-center justify-between gap-2 border border-crt-line p-2">
-              <span className="text-sm">이슈 #{a.issue_number} · {a.stage}</span>
+              <span className="text-sm">{a.repo ? `${a.repo} ` : ''}이슈 #{a.issue_number} · {a.stage}</span>
               <span className="flex gap-2">
                 <button
                   type="button"

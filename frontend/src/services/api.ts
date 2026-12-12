@@ -32,6 +32,7 @@ export interface PendingApproval {
   issue_number: number;
   stage: string;
   requested_at: string;
+  repo?: string | null;
 }
 
 const API_BASE = '/api';
