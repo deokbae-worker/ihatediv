@@ -3,6 +3,14 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.11.0 - 2026-12-13
+
+### 추가
+- API 응답을 Zod로 검증(형식이 틀리면 화면에 잘못된 데이터가 들어가지 않고 오류로 처리), 서버 오류 사유(`detail`)를 메시지에 표시
+
+### 수정
+- 린트 경고 `set-state-in-effect` 해소(초기 로딩을 취소 가능한 비동기 함수로 변경)
+
 ## 0.10.1 - 2026-12-13
 
 ### 수정
