@@ -125,6 +125,16 @@ class ApprovalQueue:
             "comment": comment
         }
 
+    def consume_approval(self, issue_number: int, stage: str = "deploy") -> None:
+        """승인을 사용 처리 (승인된 건만). 다음 배포 때는 새 승인을 받도록 한다"""
+        with self._lock:
+            with self._get_connection() as conn:
+                conn.execute("""
+                    UPDATE approval_queue SET status = 'consumed'
+                    WHERE issue_number = ? AND stage = ? AND status = 'approved'
+                """, (issue_number, stage))
+                conn.commit()
+
     def get_approval_status(self, issue_number: int, stage: str = "deploy") -> Optional[Dict[str, Any]]:
         """특정 이슈/단계의 승인 상태 조회"""
         with self._lock:

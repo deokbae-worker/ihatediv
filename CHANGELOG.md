@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.8.2 - 2026-12-13
+
+### 수정
+- 배포를 실행하면 승인을 소진해, 다음 배포 때 다시 승인을 받도록 수정
+
 ## 0.8.1 - 2026-12-13
 
 ### 수정
