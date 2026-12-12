@@ -734,3 +734,49 @@ https://ryushin0-macbookpro.tail82a564.ts.net/
 
 ### 수정 완료일
 - 2026-12-12
+
+
+---
+
+## 대시보드 리디자인 (2026-12-12)
+
+### 컬럼 구조 변경
+**기존**: 기획 | 디자인 | 개발 | QA | 배포 (5개, 이모지 아이콘)
+**변경**: 작업 대기 | 기획 및 디자인 | 개발 | QA | 배포 (5개, 프로필 사진)
+
+**수정 파일**:
+- `frontend/src/components/KanbanBoard.tsx`
+  - 컬럼 ID 변경: `pending`, `planning-design`, `development`, `qa`, `deploy`
+  - 이모지 아이콘 → 프로필 사진 (기획 및 디자인, 개발, QA)
+  - 카운트 스타일: 배경색 제거, 숫자만 표시
+
+### 삭제된 컴포넌트
+- ~~FlowDiagram.tsx~~: 흐름도 (요청에 따라 삭제)
+- ~~PerformanceReview.tsx~~: 성과 지표 (요청에 따라 삭제)
+- ~~ThemeToggle.tsx~~: 테마 전환 버튼 (미작동, 삭제)
+- ~~useTheme.ts~~: 테마 훅 (삭제된 컴포넌트와 함께)
+
+### 추가된 컴포넌트
+- **IssueModal.tsx**: 이슈 등록 모달 팝업
+  - 제목, 내용 입력 폼
+  - GitHub API를 통해 이슈 생성
+
+### App.tsx 재작성
+- 메뉴(탭) 제거 → 대시보드 단일 페이지
+- "작업보드" → "대시보드" 명칭 변경
+- 현황판 섹션 추가 (총 이슈, 완료된 이슈, 완료율, 평균 소요 시간)
+- 플로팅 버튼 (우측 하단 "+") → 이슈 등록 모달 열기
+
+### 프로필 사진 추가
+- `frontend/public/images/planning-design.png`
+- `frontend/public/images/development.png`
+- `frontend/public/images/qa-report.jpg`
+
+### 테스트 결과
+| 항목 | 상태 |
+|------|------|
+| npm run build | ✅ 성공 (195ms) |
+| npm test | ✅ 9 passed |
+
+### 수정 완료일
+- 2026-12-12

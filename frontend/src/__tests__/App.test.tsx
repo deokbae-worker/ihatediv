@@ -1,23 +1,33 @@
-import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
-import App from '../App'
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import App from '../App';
+
+// GitHub 서비스 목킹
+vi.mock('../services/github', () => ({
+  githubService: {
+    fetchIssues: vi.fn().mockResolvedValue([]),
+    getIssuesStats: vi.fn().mockResolvedValue({
+      totalIssues: 0,
+      completedIssues: 0,
+      averageCompletionTime: '0시간',
+      stageData: []
+    })
+  }
+}));
 
 describe('App', () => {
-  it('헤더에 ihatediv 타이틀이 표시된다', () => {
-    render(<App />)
-    expect(screen.getByRole('heading', { name: 'ihatediv' })).toBeInTheDocument()
-  })
+  it('헤더에 대시보드 타이틀이 표시된다', () => {
+    render(<App />);
+    expect(screen.getByRole('heading', { name: '대시보드' })).toBeInTheDocument();
+  });
 
-  it('3개의 탭 버튼이 표시된다', () => {
-    render(<App />)
-    expect(screen.getByRole('button', { name: '작업보드' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '흐름도' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '성과 지표' })).toBeInTheDocument()
-  })
+  it('현황판 섹션이 표시된다', () => {
+    render(<App />);
+    expect(screen.getByLabelText('현황판')).toBeInTheDocument();
+  });
 
-  it('기본적으로 작업보드 탭이 활성화되어 있다', () => {
-    render(<App />)
-    const kanbanBtn = screen.getByRole('button', { name: '작업보드' })
-    expect(kanbanBtn).toHaveClass('active')
-  })
-})
+  it('이슈 등록 플로팅 버튼이 표시된다', () => {
+    render(<App />);
+    expect(screen.getByRole('button', { name: '이슈 등록' })).toBeInTheDocument();
+  });
+});
