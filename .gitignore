@@ -46,3 +46,7 @@ frontend/test-results/
 *.db
 *.sqlite
 *.sqlite3
+
+# SQLite 보조 파일 (WAL 모드 실행 중 생성되는 런타임 파일)
+*.db-shm
+*.db-wal
