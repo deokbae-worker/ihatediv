@@ -27,6 +27,12 @@ export interface PerformanceMetrics {
   stageData: StageMetrics[];
 }
 
+export interface RepoInfo {
+  name: string;
+  full_name: string;
+  private: boolean;
+}
+
 const STAGES = ['planning', 'design', 'development', 'qa', 'deploy'] as const;
 
 export class GitHubService {
@@ -100,6 +106,28 @@ export class GitHubService {
       }
     }
     return null;
+  }
+
+  /**
+   * 계정의 저장소 목록을 조회한다. 저장소가 추가·삭제되면 다음 호출 때 그대로 반영되도록
+   * 응답을 캐싱하지 않고 매번 GitHub API를 다시 호출한다.
+   */
+  async fetchRepos(): Promise<RepoInfo[]> {
+    const response = await fetch(
+      `https://api.github.com/users/${this.owner}/repos?per_page=100&sort=updated`,
+      { headers: this.headers }
+    );
+
+    if (!response.ok) {
+      throw new Error(`GitHub 저장소 목록 조회 실패: ${response.status}`);
+    }
+
+    const data = await response.json();
+    return data.map((repo: any) => ({
+      name: repo.name,
+      full_name: repo.full_name,
+      private: Boolean(repo.private)
+    }));
   }
 
   async fetchIssues(): Promise<Issue[]> {

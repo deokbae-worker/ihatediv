@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 플로피 디스크: 오른쪽 위 모서리를 비스듬히 자른 classic 형태 -->
+  <path d="M8 4h36l12 12v40a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z"
+        fill="none" stroke="#39ff14" stroke-width="4" stroke-linejoin="round"/>
+  <!-- shutter(금속 슬라이더): 위쪽 오른쪽에 위치 -->
+  <path d="M36 4v16H20V4" fill="none" stroke="#39ff14" stroke-width="4" stroke-linejoin="round"/>
+  <!-- 라벨(하단 사각형) -->
+  <rect x="14" y="32" width="36" height="20" fill="none" stroke="#39ff14" stroke-width="4"/>
+</svg>

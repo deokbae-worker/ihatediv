@@ -41,9 +41,13 @@ function App() {
   return (
     <ErrorBoundary>
       <div className="flex flex-col min-h-screen bg-crt-bg text-crt-fg font-pixel">
-        {/* 헤더 */}
-        <header className="flex items-center justify-between px-4 py-3 border-b-2 border-crt-line sm:px-6 lg:px-8">
-          <h1 className="text-big font-semibold glow">대시보드</h1>
+        {/* 헤더: 로고(좌) - 버전(우) */}
+        <header className="flex items-center justify-between gap-4 px-4 py-3 border-b-2 border-crt-line sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2">
+            <img src="/images/logo.svg" alt="" className="w-7 h-7 shrink-0" />
+            <span className="text-big font-semibold glow">ihatediv</span>
+          </div>
+          <span className="text-crt-dim">v{__APP_VERSION__}</span>
         </header>
 
         {/* 현황판 (상단 요약) */}
@@ -75,18 +79,18 @@ function App() {
           </div>
         </section>
 
-        {/* 칸반 보드 */}
-        <main className="flex-1 overflow-auto px-4 py-6 sm:px-6 lg:px-8">
+        {/* 칸반 보드: 현황판과 좌우 간격을 동일하게 유지 */}
+        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <ErrorBoundary>
             <KanbanBoard />
           </ErrorBoundary>
         </main>
 
-        {/* 플로팅 버튼 (우측 하단) */}
+        {/* 플로팅 버튼 (우측 하단): 형광 투명색 바탕 */}
         <button
           type="button"
           onClick={() => setIsModalOpen(true)}
-          className="fixed bottom-4 right-4 w-14 h-14 bg-phosphor text-screen rounded-full shadow-lg hover:opacity-80 transition-opacity z-40 flex items-center justify-center text-2xl font-bold"
+          className="fixed bottom-4 right-4 w-14 h-14 bg-crt-fg/20 border-2 border-crt-line text-crt-fg rounded-full shadow-lg hover:bg-crt-fg/30 transition-colors z-40 flex items-center justify-center text-2xl font-bold"
           aria-label="이슈 등록"
         >
           +
