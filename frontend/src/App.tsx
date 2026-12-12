@@ -15,36 +15,42 @@ function App() {
   // WebSocket 연결은 앱 전체에서 여기 한 곳에서만 만든다 (탭당 1개)
   const ws = useWebSocket();
 
-  // 이슈 데이터 로드 (재로딩 함수는 참조 안정성을 위해 useCallback 사용)
-  const loadIssues = useCallback(async () => {
+  // 이슈 데이터를 가져온다 (실패하면 null)
+  const fetchIssues = useCallback(async () => {
     try {
-      const data = await api.getIssues();
-      setIssues(data);
+      return await api.getIssues();
     } catch (error) {
       console.error('이슈 로딩 실패:', error);
+      return null;
     }
   }, []);
 
   // 마운트 시 초기 로드, 이후에는 WebSocket 메시지 또는 이슈 변경 이벤트 수신 시 재로딩
   useEffect(() => {
-    loadIssues();
+    let cancelled = false;
+    const refresh = async () => {
+      const data = await fetchIssues();
+      if (!cancelled && data) setIssues(data);
+    };
+    void refresh();
 
     // 짧은 시간에 메시지가 몰려도 재조회는 한 번만 한다 (GitHub API 호출 절약)
     let timer: ReturnType<typeof setTimeout> | null = null;
     const scheduleReload = () => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(loadIssues, 300);
+      timer = setTimeout(refresh, 300);
     };
 
     window.addEventListener('ws-message', scheduleReload);
     window.addEventListener('issues-changed', scheduleReload);
 
     return () => {
+      cancelled = true;
       if (timer) clearTimeout(timer);
       window.removeEventListener('ws-message', scheduleReload);
       window.removeEventListener('issues-changed', scheduleReload);
     };
-  }, [loadIssues]);
+  }, [fetchIssues]);
 
   return (
     <ErrorBoundary>

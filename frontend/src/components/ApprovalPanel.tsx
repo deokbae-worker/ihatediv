@@ -10,18 +10,27 @@ export function ApprovalPanel() {
 
   const load = useCallback(async () => {
     try {
-      setApprovals(await api.getApprovals());
+      return await api.getApprovals();
     } catch (error) {
       console.error('승인 목록 로딩 실패:', error);
+      return null;
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    // 언마운트 뒤에 상태를 바꾸지 않도록 취소 플래그를 둔다
+    let cancelled = false;
+    const refresh = async () => {
+      const list = await load();
+      if (!cancelled && list) setApprovals(list);
+    };
+    void refresh();
     // 에이전트가 승인을 요청하거나 다른 화면에서 처리돼도 갱신되도록 WebSocket 메시지마다 다시 읽는다
-    const onMessage = () => void load();
-    window.addEventListener('ws-message', onMessage);
-    return () => window.removeEventListener('ws-message', onMessage);
+    window.addEventListener('ws-message', refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('ws-message', refresh);
+    };
   }, [load]);
 
   const respond = async (issueNumber: number, approve: boolean) => {
@@ -29,7 +38,8 @@ export function ApprovalPanel() {
     try {
       await api.respondApproval(issueNumber, approve);
       setMessage({ type: 'success', text: `이슈 #${issueNumber} 배포를 ${approve ? '승인' : '거부'}했습니다.` });
-      await load();
+      const list = await load();
+      if (list) setApprovals(list);
     } catch (error) {
       console.error('승인 처리 실패:', error);
       setMessage({ type: 'error', text: '처리에 실패했습니다. 다시 시도해주세요.' });

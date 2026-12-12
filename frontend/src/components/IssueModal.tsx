@@ -26,8 +26,8 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   useEffect(() => {
     if (!isOpen) return;
 
-    setRepoError(null);
     api.getRepos().then(list => {
+      setRepoError(null);
       // deokbae-worker/deokbae-worker 저장소는 목록에서 제외한다
       const filtered = list.filter(r => r.full_name !== 'deokbae-worker/deokbae-worker');
       setRepos(filtered);
