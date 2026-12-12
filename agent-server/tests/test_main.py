@@ -203,3 +203,21 @@ def test_github_client_has_add_comment():
     """에이전트가 호출하는 add_comment가 실제 GitHubClient에 존재한다"""
     from git_client.client import GitHubClient
     assert callable(getattr(GitHubClient, "add_comment", None))
+
+
+def test_approve_resumes_deploy(client, auth_headers):
+    """승인하면 배포 단계 작업이 등록된다"""
+    with patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "approved"}), \
+         patch("main._start_agent") as mock_start:
+        response = client.post("/api/approval/7/approve", json={"repo": "o/r"}, headers=auth_headers)
+    assert response.status_code == 200
+    mock_start.assert_called_once_with("deploy", 7, "o/r")
+
+
+def test_reject_does_not_start_deploy(client, auth_headers):
+    """거부하면 배포를 시작하지 않는다"""
+    with patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "rejected"}), \
+         patch("main._start_agent") as mock_start:
+        response = client.post("/api/approval/7/reject", json={}, headers=auth_headers)
+    assert response.status_code == 200
+    mock_start.assert_not_called()

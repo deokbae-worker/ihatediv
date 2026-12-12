@@ -539,6 +539,9 @@ async def approve_issue(issue_number: int, request: Request, api_key: str = Depe
     queue = get_approval_queue()
     result = queue.respond_to_approval(issue_number, "deploy", approved=True, comment=comment)
 
+    # 승인되면 보류돼 있던 배포 단계를 이어서 실행 (저장소는 본문에서, 없으면 기본 저장소)
+    _start_agent("deploy", issue_number, body.get("repo") or GITHUB_REPO)
+
     # WebSocket으로 업데이트 알림
     await manager.broadcast({
         "type": "approval_updated",
