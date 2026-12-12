@@ -55,7 +55,7 @@ Always respond in your target language.
         previous_results = task.get('previous_results', {})
 
         # 이슈 내용 조회
-        issue = self.github.get_issue(repo, issue_number)
+        issue = await self.gh("get_issue", repo, issue_number)
 
         # 이전 단계(개발) 결과를 컨텍스트로 전달
         context = ""
@@ -80,7 +80,7 @@ Always respond in your target language.
             )
 
             # 코멘트 등록
-            self.github.add_comment(repo, issue_number, failure_msg)
+            await self.gh("add_comment", repo, issue_number, failure_msg)
 
             return {
                 "status": "error",
@@ -101,7 +101,7 @@ Always respond in your target language.
             llm_response = await self.llm.chat(review_prompt, model=self.model)
         except Exception as e:
             error_msg = f"리뷰 중 오류 발생: {str(e)}"
-            self.github.add_comment(repo, issue_number, f"❌ 오류 발생: {error_msg}")
+            await self.gh("add_comment", repo, issue_number, f"❌ 오류 발생: {error_msg}")
             return {"status": "error", "message": error_msg, "data": None}
 
         # 4. 최종 판정
@@ -116,10 +116,10 @@ Always respond in your target language.
             result = f"❌ 최종 판정: FAIL\n\n{llm_response}"
 
         # 코멘트 등록
-        self.github.add_comment(repo, issue_number, result)
+        await self.gh("add_comment", repo, issue_number, result)
 
         # 라벨 변경 (qa → deploy)
-        self.github.add_labels(repo, issue_number, ['stage/deploy'])
+        await self.gh("add_labels", repo, issue_number, ['stage/deploy'])
         self.workspace.cleanup(repo)
 
         return {

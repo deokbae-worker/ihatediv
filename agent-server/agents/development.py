@@ -69,7 +69,7 @@ Only output the file changes needed. Do not include explanations outside the fil
         owner, name = repo.split('/', 1)
 
         # 이슈 내용 조회
-        issue = self.github.get_issue(repo, issue_number)
+        issue = await self.gh("get_issue", repo, issue_number)
 
         # LLM에게 코드 변경안 생성 요청 (이전 단계 결과가 있으면 컨텍스트로 전달)
         prompt = self._build_prompt(
@@ -122,7 +122,7 @@ Only output the file changes needed. Do not include explanations outside the fil
         # PR 생성
         pr_url = ""
         try:
-            pr_data = self.github.create_pr(
+            pr_data = await self.gh("create_pr", 
                 repo,
                 title=f"feat: {issue['title'][:50]}",
                 body=self._pr_body(issue_number, changed_files),
@@ -135,8 +135,8 @@ Only output the file changes needed. Do not include explanations outside the fil
             pr_url = f"(PR 생성 실패: {str(e)})"
 
         # 다음 단계로 라벨 변경 (development → qa)
-        self.github.add_labels(repo, issue_number, ['stage/qa'])
-        self.github.remove_label(repo, issue_number, 'stage/development')
+        await self.gh("add_labels", repo, issue_number, ['stage/qa'])
+        await self.gh("remove_label", repo, issue_number, 'stage/development')
 
         return {
             "status": "success",

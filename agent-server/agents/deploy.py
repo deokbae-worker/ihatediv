@@ -37,7 +37,7 @@ Always respond in your target language.
             return {"status": "info", "message": "이슈 번호가 없습니다. 작업을 진행할 수 없습니다.", "data": None}
 
         # 이슈 조회
-        issue = self.github.get_issue(repo, issue_number)
+        issue = await self.gh("get_issue", repo, issue_number)
         
         # 이전 단계 결과를 컨텍스트로 전달
         context = ""

@@ -75,7 +75,7 @@ async def startup_event():
     await orchestrator.start()
     
     # 헬스 체크 및 알림 전송 (서버 시작)
-    health = get_health_status()
+    health = await asyncio.to_thread(get_health_status)
     logger.info("시작 헬스 체크", **health)
 
 @app.on_event("shutdown")
@@ -384,7 +384,7 @@ async def health():
     """전체 헬스 체크 (컴포넌트 상태 및 외부 API 연결 확인)"""
     logger.info("헬스 체크 요청")
     
-    health_status = get_health_status()
+    health_status = await asyncio.to_thread(get_health_status)
     status_code = 200 if health_status["status"] == "healthy" else 503
     
     return JSONResponse(
@@ -397,7 +397,7 @@ async def health_llm():
     """LLM 서비스 헬스 체크"""
     from health import check_llm_connection
     
-    llm_status = check_llm_connection()
+    llm_status = await asyncio.to_thread(check_llm_connection)
     status_code = 200 if llm_status["status"] == "healthy" else 503
     
     return JSONResponse(
@@ -410,7 +410,7 @@ async def health_github():
     """GitHub API 헬스 체크 (Rate limit 정보 포함)"""
     from health import check_github_connection
     
-    github_status = check_github_connection()
+    github_status = await asyncio.to_thread(check_github_connection)
     
     # Rate limit 정보 포함
     response = {
@@ -427,7 +427,7 @@ async def health_github():
         response["user"] = github_status["user"]
     
     # 전체health getStatus
-    overall_health = get_health_status()
+    overall_health = await asyncio.to_thread(get_health_status)
     response["overall"] = overall_health["status"]
     response["components"] = {
         "llm": overall_health["components"]["llm"]["status"],

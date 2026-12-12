@@ -181,13 +181,24 @@ class Orchestrator:
         # 이전 단계의 결과 조회 (에이전트 간 데이터 흐름)
         previous_results = self.issue_results.get(task.issue_number, {})
 
+        repo = f"{task.repo_owner}/{task.repo_name}"
+        await self._notify("agent_started", task, repo)
+
         # 에이전트 실행 (이전 결과를 컨텍스트로 전달)
-        result = await agent.execute({
-            'stage': task.stage.value,
-            'issue_number': task.issue_number,
-            'repo': f"{task.repo_owner}/{task.repo_name}",
-            'previous_results': previous_results
-        })
+        try:
+            result = await agent.execute({
+                'stage': task.stage.value,
+                'issue_number': task.issue_number,
+                'repo': repo,
+                'previous_results': previous_results
+            })
+        except Exception as e:
+            # 실패해도 화면이 알 수 있게 알리고, 워커는 계속 돌도록 예외를 다시 던진다
+            await self._notify("agent_failed", task, repo, error=str(e))
+            raise
+
+        # 에이전트가 라벨(단계)을 바꿨을 수 있으므로 대시보드가 다시 읽도록 알린다
+        await self._notify("agent_finished", task, repo, status=result.get('status', 'unknown'))
 
         # 결과 저장 (메모리 + SQLite 영구 캐시)
         if task.issue_number not in self.issue_results:
@@ -214,6 +225,20 @@ class Orchestrator:
         # 다음 단계로 전달
         if result.get('status') == 'success':
             print(f"작업 완료: {task.stage}")
+
+    async def _notify(self, event: str, task: Task, repo: str, **extra):
+        """에이전트 진행 상황을 WebSocket으로 알림 (알림 실패가 작업을 막지 않도록 예외는 삼킨다)"""
+        try:
+            from websocket import manager
+            await manager.broadcast({
+                "type": event,
+                "stage": task.stage.value,
+                "issue": task.issue_number,
+                "repo": repo,
+                **extra
+            })
+        except Exception as e:
+            print(f"진행 알림 실패 (무시): {e}")
 
     def _check_approval(self, issue_number: int) -> Dict[str, Any]:
         """승인 상태 확인 (ApprovalQueue에서)"""
