@@ -311,7 +311,9 @@ class Orchestrator:
         queue = get_approval_queue()
 
         # 승인 요청 생성
-        request_data = queue.request_approval(task.issue_number, task.stage.value)
+        request_data = queue.request_approval(
+            task.issue_number, task.stage.value, f"{task.repo_owner}/{task.repo_name}"
+        )
 
         # 이슈에 승인 요청 코멘트 생성
         body = f"""

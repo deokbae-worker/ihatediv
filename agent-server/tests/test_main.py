@@ -238,3 +238,12 @@ def test_webhook_rejects_bad_signature(client):
             headers={"X-Hub-Signature-256": "sha256=bad"}
         )
     assert response.status_code == 401
+
+
+def test_approve_uses_stored_repo(client, auth_headers):
+    """본문에 repo가 없으면 승인 요청에 저장된 저장소로 배포를 재개한다"""
+    with patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "approved"}), \
+         patch("approval.ApprovalQueue.get_approval_status", return_value={"repo": "o/stored"}), \
+         patch("main._start_agent") as mock_start:
+        client.post("/api/approval/9/approve", json={}, headers=auth_headers)
+    mock_start.assert_called_once_with("deploy", 9, "o/stored")
