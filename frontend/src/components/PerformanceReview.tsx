@@ -1,31 +1,54 @@
-import { useState } from 'react';
-
-interface PerformanceMetrics {
-  totalIssues: number;
-  completedIssues: number;
-  averageCompletionTime: string; // 예: "2일 3시간 40분"
-  stageData: Array<{
-    stage: string;
-    count: number;
-    avgHours: number;
-  }>;
-}
+import { useState, useEffect } from 'react';
+import { githubService, PerformanceMetrics } from '../services/github';
 
 const INITIAL_METRICS: PerformanceMetrics = {
-  totalIssues: 25,
-  completedIssues: 15,
-  averageCompletionTime: "2일 3시간 40분",
+  totalIssues: 0,
+  completedIssues: 0,
+  averageCompletionTime: '0시간',
   stageData: [
-    { stage: 'planning', count: 5, avgHours: 2 },
-    { stage: 'design', count: 4, avgHours: 3.5 },
-    { stage: 'development', count: 6, avgHours: 7 },
-    { stage: 'qa', count: 3, avgHours: 1.5 },
-    { stage: 'deploy', count: 2, avgHours: 0.5 }
+    { stage: 'planning', count: 0, avgHours: 0 },
+    { stage: 'design', count: 0, avgHours: 0 },
+    { stage: 'development', count: 0, avgHours: 0 },
+    { stage: 'qa', count: 0, avgHours: 0 },
+    { stage: 'deploy', count: 0, avgHours: 0 }
   ]
 };
 
+const STAGE_LABELS: Record<string, string> = {
+  planning: '기획',
+  design: '디자인',
+  development: '개발',
+  qa: 'QA',
+  deploy: '배포'
+};
+
 export function PerformanceReview() {
-  const [metrics] = useState<PerformanceMetrics>(INITIAL_METRICS);
+  const [metrics, setMetrics] = useState<PerformanceMetrics>(INITIAL_METRICS);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    async function loadStats() {
+      try {
+        const issues = await githubService.fetchIssues();
+        const stats = await githubService.getIssuesStats(issues);
+        setMetrics(stats);
+      } catch (error) {
+        console.error('통계 로딩 실패:', error);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    loadStats();
+  }, []);
+
+  if (isLoading) {
+    return (
+      <div className="performance-review" role="region" aria-label="로딩 중">
+        <p>통계를 불러오는 중...</p>
+      </div>
+    );
+  }
 
   const completionRate = metrics.totalIssues > 0
     ? Math.round((metrics.completedIssues / metrics.totalIssues) * 100)
@@ -61,10 +84,10 @@ export function PerformanceReview() {
       {/* 단계별 분포 */}
       <section className="stage-section" aria-labelledby="stage-distribution">
         <h3 id="stage-distribution">단계별 분포</h3>
-        <div className="stage-chart" role="img" aria-label={`단계별 이슈 분포: ${metrics.stageData.map(s => `${s.stage} ${s.count}`).join(', ')}`}>
+        <div className="stage-chart" role="img" aria-label={`단계별 이슈 분포: ${metrics.stageData.map(s => `${STAGE_LABELS[s.stage] || s.stage} ${s.count}`).join(', ')}`}>
           {metrics.stageData.map((stage, index) => (
             <div key={stage.stage} className="stage-row">
-              <span className="stage-name">{stage.stage}</span>
+              <span className="stage-name">{STAGE_LABELS[stage.stage] || stage.stage}</span>
               <div className="stage-bar">
                 <div
                   className="stage-fill"
@@ -86,7 +109,7 @@ export function PerformanceReview() {
         <div className="time-list">
           {metrics.stageData.map((stage) => (
             <div key={stage.stage} className="time-item">
-              <span>{stage.stage}</span>
+              <span>{STAGE_LABELS[stage.stage] || stage.stage}</span>
               <span>{stage.avgHours}h</span>
             </div>
           ))}
