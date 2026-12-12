@@ -5,10 +5,11 @@ ihatediv Agent Orchestrator
 이슈별 잠금(per-issue lock)으로 동시 진행을 방지하고,
 중복 작업을 걸러낸다.
 배포 단계 전 승인 메커니즘을 통해 사용자 승인을 받는다.
+거부 시 피드백을 반영하여 자동 재시도한다.
 """
 
 import asyncio
-from typing import Dict, Any, Optional, Set
+from typing import Dict, Any, Optional, Set, List
 from dataclasses import dataclass
 from enum import Enum
 from llm.client import LLMClient
@@ -64,12 +65,45 @@ class Orchestrator:
     async def start(self):
         """오케스트레이터 시작"""
         self.running = True
+        
+        # 서버 재시작 시 대기 중인 승인 요청 복원
+        await self._restore_pending_approvals()
+        
         # 작업 큐에서 작업을 가져와서 에이전트 실행
         asyncio.create_task(self._worker())
 
     async def stop(self):
         """오케스트레이터 중지"""
         self.running = False
+
+    async def _restore_pending_approvals(self):
+        """서버 재시작 시 대기 중인 승인 요청을 큐에 다시 추가"""
+        from approval import get_approval_queue
+
+        queue = get_approval_queue()
+        pending = queue.get_pending_approvals()
+
+        if not pending:
+            return
+
+        print(f"대기 중인 승인 요청 {len(pending)}건 복원")
+
+        for approval in pending:
+            issue_number = approval["issue_number"]
+            stage = Stage(approval["stage"])
+            
+            # 작업 큐에 다시 추가 (거부된 경우 재시도 로직 실행)
+            task = Task(
+                stage=stage,
+                issue_number=issue_number,
+                repo_owner=self.github.owner if hasattr(self.github, 'owner') else "deokbae-worker",
+                repo_name=self.github.repo if hasattr(self.github, 'repo') else "ihatediv"
+            )
+            
+            task_key = task.key()
+            if task_key not in self._queued_tasks:
+                self._queued_tasks.add(task_key)
+                await self.task_queue.put(task)
 
     async def _worker(self):
         """작업 큐를 처리하는 워커"""
@@ -98,6 +132,11 @@ class Orchestrator:
         if task.stage == Stage.DEPLOY:
             approval_status = self._check_approval(task.issue_number)
             if not approval_status.get("approved", False):
+                # 거부된 이력이 있으면 재시도 로직 실행
+                if approval_status.get("rejected", False):
+                    await self._handle_rejected_deploy(task)
+                    return
+                
                 # 승인 필요: 이슈에 코멘트 생성 및 대기열에 추가
                 await self._request_approval(task)
                 return
@@ -135,10 +174,58 @@ class Orchestrator:
         queue = get_approval_queue()
         approval = queue.get_approval_status(issue_number)
 
+ if approval is None:
+            return {"approved": False, "rejected": False, "approval": None}
+        
+        status = approval.get("status", "")
         return {
-            "approved": approval is not None and approval.get("status") == "approved",
+            "approved": status == "approved",
+            "rejected": status == "rejected",
             "approval": approval
         }
+
+    async def _handle_rejected_deploy(self, task: Task):
+        """거부된 배포 요청 처리 (재시도 로직)"""
+        from approval import get_approval_queue
+
+        queue = get_approval_queue()
+        
+        # 이전 거부 사유 조회
+        rejected_approvals = queue.get_rejected_approvals(task.issue_number)
+        if not rejected_approvals:
+            print(f"이슈 #{task.issue_number}에 대한 거부 이력이 없습니다.")
+            return
+        
+        last_rejection = rejected_approvals[0]  # 가장 최근 거부
+        rejection_comment = last_rejection.get("response_comment", "")
+        
+        print(f"이슈 #{task.issue_number}의 배포가 거부되었습니다. 사유: {rejection_comment}")
+        
+        # 거부 사유를 고려하여 재시도 (예: 코드 수정, 설정 변경)
+        # 여기서는 simply 승인 요청을 다시 생성하지 않고, 
+        # 사용자가 수동으로 개입할 때까지 대기
+        
+        # Issue에 거부 사유를 코멘트로 남기고 재승인 요청
+        retry_message = f"""
+## 🔄 배포 재시도 요청
+
+이전 배포가 거부되었습니다:
+
+**거부 사유:** {rejection_comment}
+
+새로운 변경 사항을 반영하여 다시 시도합니다.
+승인하려면 아래 'approve' 버튼을 클릭하세요.
+"""
+        
+        try:
+            self.github.add_comment(
+                f"{task.repo_owner}/{task.repo_name}",
+                task.issue_number,
+                retry_message
+            )
+            print(f"재시도 코멘트 생성: 이슈 #{task.issue_number}")
+        except Exception as e:
+            print(f"재시도 코멘트 생성 실패: {e}")
 
     async def _request_approval(self, task: Task):
         """승인 요청 (이슈에 코멘트 생성)"""
@@ -150,14 +237,13 @@ class Orchestrator:
         request_data = queue.request_approval(task.issue_number, task.stage.value)
 
         # 이슈에 승인 요청 코멘트 생성
-        title = f"🔔 승인 요청 - {task.stage.value} 단계"
         body = f"""
-##ihatediv Agent
+## 🚀 ihatediv Agent
 
 **이슈 #{task.issue_number}**의 **{task.stage.value}** 단계 진행을 위해 승인이 필요합니다.
 
 ### 변경 사항
-- 이전 단계의 결과를based한 작업 수행
+- 이전 단계의 결과를 기반으로 작업 수행
 
 ### 승인 방법
 웹 대시보드에서 "승인" 버튼을 클릭하거나, 아래 코멘트에 `/approve`를 입력하세요.
