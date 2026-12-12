@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Optional, List
 
 
 class WorkspaceError(Exception):
@@ -123,6 +123,188 @@ class WorkspaceManager:
         if path.exists():
             shutil.rmtree(path)
 
+    def get_repo_size_mb(self, owner: str, name: str) -> int:
+        """저장소의 로컬 크기 (MB) 반환"""
+        path = self.root / owner / name
+        if not path.exists():
+            return 0
 
-# 전역 인스턴스
+        total_size = 0
+        for dirpath, _dirnames, filenames in os.walk(path):
+            for filename in filenames:
+                filepath = Path(dirpath) / filename
+                total_size += filepath.stat().st_size
+
+        return round(total_size / (1024 * 1024), 1)
+
+    def list_repos(self) -> List[dict]:
+        """로컬에 있는 모든 저장소 목록"""
+        repos = []
+
+        if not self.root.exists():
+            return repos
+
+        for owner_dir in self.root.iterdir():
+            if not owner_dir.is_dir():
+                continue
+
+            for repo_dir in owner_dir.iterdir():
+                if not repo_dir.is_dir() or not (repo_dir / ".git").exists():
+                    continue
+
+                repos.append({
+                    'owner': owner_dir.name,
+                    'name': repo_dir.name,
+                    'path': str(repo_dir),
+                    'size_mb': self.get_repo_size_mb(owner_dir.name, repo_dir.name)
+                })
+
+        return repos
+
+
+
+    def acquire_lock(self, owner: str, name: str) -> bool:
+        """워크스페이스 잠금 파일 생성 (동시 실행 방지)"""
+        path = self.root / owner / name
+        if not path.exists():
+            return False
+        
+        lock_file = path / ".lock"
+        if lock_file.exists():
+            # 이미 잠겨 있음
+            return False
+        
+        # 잠금 파일 생성
+        lock_file.write_text(str(os.getpid()))
+        return True
+    
+    def release_lock(self, owner: str, name: str) -> None:
+        """워크스페이스 잠금 파일 제거"""
+        path = self.root / owner / name
+        if not path.exists():
+            return
+        
+        lock_file = path / ".lock"
+        if lock_file.exists():
+            lock_file.unlink()
+    
+    def get_total_workspace_size_mb(self) -> float:
+        """전체 워크스페이스 크기 (MB)"""
+        if not self.root.exists():
+            return 0.0
+        
+        total_size = 0
+        for dirpath, _dirnames, filenames in os.walk(self.root):
+            for filename in filenames:
+                filepath = Path(dirpath) / filename
+                total_size += filepath.stat().st_size
+        
+        return round(total_size / (1024 * 1024), 1)
+    
+    def cleanup_old_workspaces(self, max_size_mb: float = 500.0) -> List[str]:
+        """오래된 워크스페이스 자동 정리 (500MB 초과 시)"""
+        cleaned = []
+        
+        if not self.root.exists():
+            return cleaned
+        
+        current_size = self.get_total_workspace_size_mb()
+        
+        # 500MB를 초과하면 오래된 워크스페이스 정리
+        if current_size <= max_size_mb:
+            return cleaned
+        
+        # 저장소별 크기와 마지막 수정 시간 수집
+        repos = []
+        for owner_dir in self.root.iterdir():
+            if not owner_dir.is_dir():
+                continue
+            
+            for repo_dir in owner_dir.iterdir():
+                if not repo_dir.is_dir() or not (repo_dir / ".git").exists():
+                    continue
+                
+                repo_path = owner_dir.name / repo_dir.name
+                size_mb = self.get_repo_size_mb(owner_dir.name, repo_dir.name)
+                mtime = (repo_dir / ".git" / "HEAD").stat().st_mtime if (repo_dir / ".git" / "HEAD").exists() else 0
+                
+                repos.append({
+                    'owner': owner_dir.name,
+                    'name': repo_dir.name,
+                    'path': repo_path,
+                    'size_mb': size_mb,
+                    'mtime': mtime
+                })
+        
+        #_mtime 기준 정렬 (오래된 것 먼저)
+        repos.sort(key=lambda x: x['mtime'])
+        
+        # 전체 크기가 max_size_mb를 아래로 있을 때까지 오래된 것 제거
+        while current_size > max_size_mb and repos:
+            to_cleanup = repos.pop(0)
+            
+            # 잠금 파일 확인 (사용 중이면 건너뛰기)
+            lock_file = to_cleanup['path'] / '.lock'
+            if lock_file.exists():
+                continue
+            
+            shutil.rmtree(to_cleanup['path'])
+            current_size -= to_cleanup['size_mb']
+            cleaned.append(f"{to_cleanup['owner']}/{to_cleanup['name']}")
+        
+        return cleaned
+    
+    def list_orphan_branches(self, owner: str, name: str) -> List[str]:
+        """고아 브랜치 감지 (origin/main에 없는 로컬 브랜치)"""
+        path = self.root / owner / name
+        if not path.exists() or not (path / ".git").exists():
+            return []
+        
+        try:
+            # 로컬 브랜치 목록
+            result = _run(["git", "branch"], path)
+            branches = [b.strip().lstrip('*').split()[0] for b in result.split('\n') if b.strip()]
+            
+            # main 브랜치는 제외
+            branches = [b for b in branches if b not in ['main', 'master']]
+            
+            return branches
+        except Exception:
+            return []
+    
+    def cleanup_merged_branches(self, owner: str, name: str, default_branch: str = "main") -> List[str]:
+        """이미 병합된 로컬 브랜치 정리"""
+        path = self.root / owner / name
+        if not path.exists() or not (path / ".git").exists():
+            return []
+        
+        try:
+            # main 브랜치로 이동
+            _run(["git", "checkout", default_branch], path)
+            _run(["git", "pull", "--ff-only", f"origin {default_branch}"], path)
+            
+            # 병합된 브랜치만 추출
+            result = _run(["git", "branch", "--merged", default_branch], path)
+            merged = [b.strip().lstrip('*').split()[0] for b in result.split('\n') if b.strip()]
+            
+            # main/master와 현재 브랜치는 제외
+            current = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], path).strip()
+            candidates = [b for b in merged if b not in [default_branch, 'main', 'master', current]]
+            
+            # 삭제 (실패해도 계속)
+            deleted = []
+            for branch in candidates:
+                try:
+                    _run(["git", "branch", "-d", branch], path)
+                    deleted.append(branch)
+                except Exception:
+                    pass
+            
+            return deleted
+        
+        except Exception:
+            return []
+
+
+# 전역 인스턴스 (재정의)
 manager = WorkspaceManager()
