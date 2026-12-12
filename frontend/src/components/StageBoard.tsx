@@ -71,16 +71,16 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
 
   // 10단계 시스템: 단계별 담당자 아이콘 매핑
   const columns = [
-    { id: 'pending', name: '대기', image: '/images/representative.png' },
-    { id: 'kickoff', name: '착수', image: '/images/planner.png' },
-    { id: 'planning', name: '기획', image: '/images/planner.png' },
-    { id: 'design', name: '디자인', image: '/images/designer.png' },
-    { id: 'development', name: '개발', image: '/images/developer.png' },
-    { id: 'qa', name: 'QA', image: '/images/qa.png' },
-    { id: 'deploy', name: '배포', image: '/images/developer.png' },
-    { id: 'confirm', name: '확인', image: '/images/representative.png' },
-    { id: 'review', name: '재고', image: '/images/qa.png' },
-    { id: 'closed', name: '종료', image: '/images/check.png' }
+    { id: 'pending', name: '대기' },
+    { id: 'kickoff', name: '착수' },
+    { id: 'planning', name: '기획' },
+    { id: 'design', name: '디자인' },
+    { id: 'development', name: '개발' },
+    { id: 'qa', name: 'QA' },
+    { id: 'deploy', name: '배포' },
+    { id: 'confirm', name: '확인' },
+    { id: 'review', name: '재고' },
+    { id: 'closed', name: '종료' }
   ];
 
   const handleDragStart = (e: React.DragEvent, issue: Issue) => {
@@ -150,7 +150,7 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 h-full" role="application" aria-label="대시보드">
-      {columns.map((column, columnIndex) => (
+      {columns.map((column) => (
         <div
           key={column.id}
           className={`rounded-lg flex flex-col transition-colors ${
@@ -163,17 +163,6 @@ export function StageBoard({ onIssueClick }: StageBoardProps) {
         >
           <div className="flex items-center justify-between mb-4 pb-2 border-b-2 border-crt-line">
             <div className="flex items-center gap-2">
-              {column.image ? (
-                <img
-                  src={column.image}
-                  alt=""
-                  className="w-8 h-8 rounded-full object-cover"
-                />
-              ) : (
-                <span className="w-8 h-8 rounded-full border-2 border-crt-line flex items-center justify-center text-xs">
-                  {columnIndex + 1}
-                </span>
-              )}
               <span className="font-semibold text-base">{column.name}</span>
             </div>
             <span className="text-crt-dim text-sm">
