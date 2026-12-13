@@ -3,6 +3,15 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.24.6 - 2026-12-14
+
+### 수정
+- `WorkspaceManager`가 모듈 함수 `_run`을 `self._run(...)`으로 불러 `'WorkspaceManager' object has no attribute '_run'`으로 실패하던 문제(저장소가 이미 받아져 있으면 최신화·브랜치 만들기·푸시가 모두 실패). 일반 함수 호출로 고쳤다
+- 이 맥에 전역 git 작성자 설정이 없어 에이전트의 커밋이 `Author identity unknown`으로 실패할 문제. 커밋 명령에 작성자를 직접 지정한다(기본 `deokbae-worker`, `AGENT_GIT_NAME`·`AGENT_GIT_EMAIL`로 바꿀 수 있다)
+
+### 추가
+- `tests/test_workspace.py`: 실제 git으로 저장소 최신화, 브랜치 만들기, 커밋, 브랜치 삭제, 커밋 작성자를 검사(네트워크 없음)
+
 ## 0.24.5 - 2026-12-14
 
 ### 수정

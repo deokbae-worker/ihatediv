@@ -52,9 +52,9 @@ class WorkspaceManager:
         """저장소 클론 또는 최신화 (main 브랜치 기준)"""
         path = self.root / owner / name
         if path.exists() and (path / ".git").exists():
-            self._run(["git", "fetch", "origin"], path)
-            self._run(["git", "checkout", "main"], path)
-            self._run(["git", "pull", "--ff-only", "origin", "main"], path)
+            _run(["git", "fetch", "origin"], path)
+            _run(["git", "checkout", "main"], path)
+            _run(["git", "pull", "--ff-only", "origin", "main"], path)
         elif path.exists():
             # .git 없이 디렉토리만 있으면 제거 후 재클론
             shutil.rmtree(path)
@@ -75,14 +75,14 @@ class WorkspaceManager:
     def create_branch(self, repo_path: Path, branch: str) -> None:
         """새 브랜치 생성 (현재 HEAD 기준)"""
         if self._branch_exists(repo_path, branch):
-            self._run(["git", "checkout", branch], repo_path)
+            _run(["git", "checkout", branch], repo_path)
         else:
-            self._run(["git", "checkout", "-b", branch], repo_path)
+            _run(["git", "checkout", "-b", branch], repo_path)
 
     def checkout_remote_branch(self, repo_path: Path, branch: str) -> None:
         """원격에 올라간 브랜치를 받아 그 상태로 이동 (PR 수정 라운드용: 로컬 변경은 버린다)"""
-        self._run(["git", "fetch", "origin", branch], repo_path)
-        self._run(["git", "checkout", "-B", branch, f"origin/{branch}"], repo_path)
+        _run(["git", "fetch", "origin", branch], repo_path)
+        _run(["git", "checkout", "-B", branch, f"origin/{branch}"], repo_path)
 
     def _branch_exists(self, repo_path: Path, branch: str) -> bool:
         """브랜치 존재 여부 확인"""
@@ -96,7 +96,7 @@ class WorkspaceManager:
 
     def delete_branch(self, repo_path: Path, branch: str) -> None:
         """브랜치 삭제 (로컬)"""
-        self._run(["git", "branch", "-D", branch], repo_path)
+        _run(["git", "branch", "-D", branch], repo_path)
 
     def get_current_branch(self, repo_path: Path) -> str:
         """현재 브랜치 이름"""
@@ -108,18 +108,22 @@ class WorkspaceManager:
             raise WorkspaceError("푸시하려면 GITHUB_TOKEN이 필요합니다")
         url = f"https://x-access-token:{token}@github.com/{repo_path.parent.name}/{repo_path.name}.git"
         # 원격 URL에 토큰을 임시 설정
-        self._run(["git", "remote", "set-url", "origin", url], repo_path)
+        _run(["git", "remote", "set-url", "origin", url], repo_path)
         try:
-            self._run(["git", "push", "origin", branch], repo_path)
+            _run(["git", "push", "origin", branch], repo_path)
         finally:
             # 토큰이 포함된 원격 URL을 원래 형태로 복원
             clean_url = f"https://github.com/{repo_path.parent.name}/{repo_path.name}.git"
-            self._run(["git", "remote", "set-url", "origin", clean_url], repo_path)
+            _run(["git", "remote", "set-url", "origin", clean_url], repo_path)
 
     def commit_changes(self, repo_path: Path, message: str) -> str:
         """모든 변경을 스테이징·커밋 (커밋 해시 반환)"""
-        self._run(["git", "add", "-A"], repo_path)
-        self._run(["git", "commit", "-m", message], repo_path)
+        _run(["git", "add", "-A"], repo_path)
+        # 이 맥에는 전역 git 작성자 설정이 없어 커밋이 실패하므로 명령에 직접 지정한다
+        # (대상 저장소 AGENTS.md가 정한 계정 deokbae-worker가 기본값)
+        name = os.getenv("AGENT_GIT_NAME") or "deokbae-worker"
+        email = os.getenv("AGENT_GIT_EMAIL") or "deokbae-worker@gmail.com"
+        _run(["git", "-c", f"user.name={name}", "-c", f"user.email={email}", "commit", "-m", message], repo_path)
         return _run(["git", "rev-parse", "HEAD"], repo_path).strip()
 
     def cleanup(self, owner: str, name: str) -> None:

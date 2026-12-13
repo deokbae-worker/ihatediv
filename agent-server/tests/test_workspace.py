@@ -1,0 +1,82 @@
+"""WorkspaceManager 테스트: 실제 git으로 로컬 저장소 두 개(원격 역할 + 작업 사본)를 만들어 검사한다. 네트워크는 쓰지 않는다."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from workspace import WorkspaceManager
+
+
+def git(cwd: Path, *args: str) -> str:
+    """테스트 준비용 git 실행 (커밋 작성자는 환경변수로 지정해 전역 설정에 기대지 않는다)"""
+    env = {
+        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(cwd),
+    }
+    return subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout
+
+
+@pytest.fixture
+def manager(tmp_path, monkeypatch):
+    """원격(bare)에서 복제한 작업 사본이 {root}/owner/repo 에 있는 상태"""
+    for key, value in {
+        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    remote = tmp_path / "remote.git"
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    git(seed, "init", "-q", "-b", "main")
+    (seed / "README.md").write_text("처음\n")
+    git(seed, "add", "-A")
+    git(seed, "commit", "-q", "-m", "init")
+    git(seed, "remote", "add", "origin", str(remote))
+    git(seed, "push", "-q", "origin", "main")
+
+    root = tmp_path / "workspaces"
+    (root / "owner").mkdir(parents=True)
+    git(tmp_path, "clone", "-q", str(remote), str(root / "owner" / "repo"))
+    return WorkspaceManager(root=str(root))
+
+
+def test_이미_받은_저장소는_최신화한다(manager):
+    path = manager.ensure_repo("owner", "repo")
+    assert (path / "README.md").exists()
+
+
+def test_전역_git_작성자_설정이_없어도_deokbae_worker로_커밋한다(manager, monkeypatch, tmp_path):
+    # 실제 서버처럼 환경변수와 전역 설정에 작성자가 없는 상태를 만든다
+    for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.delenv(key)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    path = manager.ensure_repo("owner", "repo")
+    manager.create_branch(path, "agent/issue-3-identity")
+    (path / "a.txt").write_text("x\n")
+    manager.commit_changes(path, "docs: 테스트")
+
+    assert git(path, "log", "-1", "--format=%an <%ae>").strip() == "deokbae-worker <deokbae-worker@gmail.com>"
+
+
+def test_브랜치를_만들고_커밋하고_지운다(manager):
+    path = manager.ensure_repo("owner", "repo")
+
+    manager.create_branch(path, "agent/issue-3-test")
+    assert manager.get_current_branch(path) == "agent/issue-3-test"
+
+    (path / "docs").mkdir()
+    (path / "docs" / "ROADMAP.md").write_text("# 로드맵\n")
+    commit = manager.commit_changes(path, "docs: 로드맵 추가")
+    assert len(commit) == 40
+
+    # 같은 이름으로 다시 만들면 기존 브랜치로 이동한다
+    manager.create_branch(path, "agent/issue-3-test")
+    git(path, "checkout", "-q", "main")
+    manager.delete_branch(path, "agent/issue-3-test")
+    assert "agent/issue-3-test" not in git(path, "branch")
