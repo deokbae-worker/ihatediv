@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from typing import Dict, Any, Optional, Set, List
 from dataclasses import dataclass
 from enum import Enum
+import onboarding
 from llm.client import LLMClient
 from git_client.client import GitHubClient
 from cache.sqlite_cache import SQLiteCache, AgentResult
@@ -149,7 +150,7 @@ class Orchestrator:
             await self._request_qa_check(task, repo)
             return
 
-        agent = self.get_agent(task.stage)
+        agent = await self._agent_for(task, repo)
 
         if not agent:
             print(f"{task.stage}에 대한 에이전트를 찾을 수 없습니다.")
@@ -338,6 +339,18 @@ class Orchestrator:
             )
         except Exception as e:
             print(f"QA 확인 요청 알림 실패 (무시): {e}")
+
+    async def _agent_for(self, task: Task, repo: str):
+        """단계별 에이전트. 온보딩 1번 이슈(AGENTS.md 문답)는 대기 단계에서 분류 대신 문답 에이전트가 맡는다"""
+        if task.stage == Stage.PENDING:
+            try:
+                issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
+                if onboarding.step_of(issue.get("body")) == 1:
+                    from agents.onboarding_qna import OnboardingQnAAgent
+                    return OnboardingQnAAgent(self.llm, self.github)
+            except Exception as e:
+                print(f"온보딩 여부 확인 실패 (일반 분류로 진행): {e}")
+        return self.get_agent(task.stage)
 
     def get_agent(self, stage: Stage):
         """단계에 해당하는 에이전트 반환 (QA는 사람 단계라 없음)"""

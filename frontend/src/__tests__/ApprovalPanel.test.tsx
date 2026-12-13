@@ -28,7 +28,7 @@ describe('ApprovalPanel', () => {
     const user = userEvent.setup();
     render(<ApprovalPanel />);
     await user.click(await screen.findByRole('button', { name: '종료' }));
-    expect(api.respondApproval).toHaveBeenCalledWith(7, true);
+    expect(api.respondApproval).toHaveBeenCalledWith(7, true, '');
     expect(await screen.findByRole('status')).toHaveTextContent('이슈 ihatediv#7을(를) 종료했습니다');
   });
 
@@ -37,6 +37,15 @@ describe('ApprovalPanel', () => {
     const user = userEvent.setup();
     render(<ApprovalPanel />);
     await user.click(await screen.findByRole('button', { name: '대기' }));
-    expect(api.respondApproval).toHaveBeenCalledWith(8, false);
+    expect(api.respondApproval).toHaveBeenCalledWith(8, false, '');
+  });
+
+  it('답변 칸에 적은 내용을 대기 응답과 함께 보낸다', async () => {
+    vi.mocked(api.getApprovals).mockResolvedValue([{ issue_number: 9, stage: 'qa', requested_at: '' }]);
+    const user = userEvent.setup();
+    render(<ApprovalPanel />);
+    await user.type(await screen.findByRole('textbox', { name: /답변 또는 사유/ }), '사용자는 1인입니다');
+    await user.click(screen.getByRole('button', { name: '대기' }));
+    expect(api.respondApproval).toHaveBeenCalledWith(9, false, '사용자는 1인입니다');
   });
 });

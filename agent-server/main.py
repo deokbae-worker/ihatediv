@@ -21,6 +21,7 @@ from webhook import verify_github_signature
 from logger import get_logger
 from health import get_health_status
 from notification import get_notification_manager
+import onboarding
 from repos import load_known_repos, remember_repo
 
 load_dotenv()
@@ -75,6 +76,35 @@ def _start_agent(stage: str, issue_number: int, repo: str):
         asyncio.create_task(
             orchestrator.process_stage(stage=stage, issue_number=issue_number, repo=repo)
         )
+
+
+async def _create_onboarding_issue(repo: str, step: int):
+    """온보딩 n번 이슈를 만들고 시작한다 (1번은 대기에서 문답, 2·3번은 틀 문서를 받아 바로 개발 및 배포)"""
+    spec = onboarding.issue_spec(step)
+    stage = "pending" if step == 1 else "development"
+    issue = await asyncio.to_thread(
+        orchestrator.github.create_issue, repo, spec["title"], spec["body"], [f"{PRIORITY_PREFIX}보통", f"stage/{stage}"]
+    )
+    await manager.broadcast({"type": "issue_created", "repo": repo, "number": issue.get("number")})
+    _start_agent(stage, issue.get("number"), repo)
+    logger.info("온보딩 이슈 생성", repo=repo, step=step, number=issue.get("number"))
+    return issue
+
+
+@app.post("/api/onboarding")
+async def start_onboarding(request: Request, api_key: str = Depends(verify_api_key)):
+    """새 프로젝트 온보딩 시작: 저장소 루트 AGENTS.md를 바탕으로 이슈 3개를 순서대로 진행한다"""
+    body = await request.json()
+    repo = body.get("repo")
+    if not repo or "/" not in repo:
+        raise HTTPException(status_code=400, detail="repo는 owner/repo 형식이어야 합니다")
+    try:
+        issue = await _create_onboarding_issue(repo, 1)
+    except Exception as e:
+        logger.error("온보딩 시작 실패", repo=repo, error=str(e))
+        raise HTTPException(status_code=500, detail=f"온보딩 시작 실패: {str(e)}")
+    remember_repo(repo)
+    return JSONResponse({"status": "success", "issue": issue})
 
 
 @app.on_event("startup")
@@ -241,10 +271,17 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
         })
 
         # 이 저장소를 기억해 두면 .env를 고치지 않아도 이후 대시보드에 이슈가 보인다
-        remember_repo(repo)
+        is_new_repo = remember_repo(repo)
 
         # 대기 검토: 기획부터 할지 바로 개발할지 모델이 판단해 해당 단계로 보낸다
         _start_agent("pending", issue.get("number"), repo)
+
+        # 처음 보는 저장소면 온보딩(AGENTS.md 문답 → ROADMAP → 기본 문서)을 함께 시작한다 (ONBOARDING_AUTO=0이면 끔)
+        if is_new_repo and os.getenv("ONBOARDING_AUTO", "1") != "0" and not onboarding.step_of(description):
+            try:
+                await _create_onboarding_issue(repo, 1)
+            except Exception as e:
+                logger.warning("온보딩 자동 시작 실패", repo=repo, error=str(e))
 
         return JSONResponse({
             "status": "success",
@@ -593,6 +630,16 @@ async def _respond_qa(issue_number: int, request: Request, approved: bool):
         raise HTTPException(status_code=500, detail=f"단계 이동 실패: {str(e)}")
 
     result = queue.respond_to_approval(issue_number, "qa", approved=approved, comment=comment)
+
+    # 온보딩 이슈를 종료하면 다음 번호 이슈를 이어서 만든다 (1→2→3)
+    if approved:
+        try:
+            current = await asyncio.to_thread(orchestrator.github.get_issue, repo, issue_number)
+            following = onboarding.next_step(current.get("body"))
+            if following:
+                await _create_onboarding_issue(repo, following)
+        except Exception as e:
+            logger.warning("다음 온보딩 이슈 생성 실패", repo=repo, error=str(e))
 
     if not approved:
         reason = comment.strip() or "사유 없음"

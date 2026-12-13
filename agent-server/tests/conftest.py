@@ -6,6 +6,8 @@
 import os
 
 os.environ["GITHUB_TOKEN"] = ""
+# 기존 테스트가 새 저장소 온보딩 이슈에 영향받지 않도록 자동 온보딩은 끄고, 해당 테스트만 켠다
+os.environ["ONBOARDING_AUTO"] = "0"
 
 # 개발자 기기의 .env에 적힌 모델 이름이 테스트 결과에 영향을 주지 않도록 비워 둔다
 # (빈 값이면 "지정 안 됨"으로 취급되고, load_dotenv도 덮어쓰지 않는다. 필요한 테스트는 monkeypatch로 지정한다)
