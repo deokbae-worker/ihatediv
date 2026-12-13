@@ -70,3 +70,17 @@ describe('ApprovalPanel 질문별 답변', () => {
     expect(api.respondApproval).toHaveBeenCalledWith(3, false, '1. 영화 예매\n2. (답변 없음)');
   });
 });
+
+describe('ApprovalPanel 처리 중 표시', () => {
+  it('응답을 보내는 동안 버튼에 처리 중을 보여 주고 누를 수 없게 한다', async () => {
+    vi.mocked(api.getApprovals).mockResolvedValue([{ issue_number: 4, stage: 'qa', requested_at: '' }]);
+    let finish: () => void = () => {};
+    vi.mocked(api.respondApproval).mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    const user = userEvent.setup();
+    render(<ApprovalPanel />);
+    await user.click(await screen.findByRole('button', { name: '대기' }));
+    const busyButtons = await screen.findAllByRole('button', { name: '처리 중...' });
+    expect(busyButtons[0]).toBeDisabled();
+    finish();
+  });
+});

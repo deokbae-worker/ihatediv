@@ -12,6 +12,8 @@ import { applyWsMessage } from './services/wsMessages';
 function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [issues, setIssues] = useState<ApiIssue[]>([]);
+  // 첫 목록을 받아 오는 동안(성공·실패 모두 끝날 때까지) 로딩을 보여 준다
+  const [isLoading, setIsLoading] = useState(true);
   // 스크롤을 내린 상태에서만 "맨 위로" 버튼을 보여 준다
   const [showScrollTop, setShowScrollTop] = useState(false);
 
@@ -46,7 +48,9 @@ function App() {
     let cancelled = false;
     const refresh = async () => {
       const data = await fetchIssues();
-      if (!cancelled && data) setIssues(data);
+      if (cancelled) return;
+      if (data) setIssues(data);
+      setIsLoading(false);
     };
     void refresh();
 
@@ -93,9 +97,15 @@ function App() {
 
         {/* 칸반 보드 */}
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <ErrorBoundary>
-            <StageBoard issues={issues} setIssues={setIssues} />
-          </ErrorBoundary>
+          {isLoading ? (
+            <p role="status" className="text-center text-crt-dim animate-pulse py-12">
+              이슈를 불러오는 중...
+            </p>
+          ) : (
+            <ErrorBoundary>
+              <StageBoard issues={issues} setIssues={setIssues} />
+            </ErrorBoundary>
+          )}
         </main>
 
         {/* 맨 위로 버튼: 이슈 등록 버튼 바로 위, 같은 크기 */}
