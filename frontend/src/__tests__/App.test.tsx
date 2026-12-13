@@ -44,4 +44,9 @@ describe('App', () => {
     });
     expect(screen.queryByRole('button', { name: '맨 위로' })).not.toBeInTheDocument();
   });
+
+  it('헤더는 스크롤해도 맨 위에 고정된다', () => {
+    render(<App />);
+    expect(screen.getByRole('banner')).toHaveClass('sticky', 'top-0');
+  });
 });

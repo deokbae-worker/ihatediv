@@ -4,9 +4,10 @@ ihatediv Agent Orchestrator
 
 이슈별 잠금(per-issue lock)으로 동시 진행을 방지하고,
 중복 작업을 걸러낸다.
-배포가 끝나면 이슈를 확인 단계로 옮기고 대표에게 승인·반려를 요청한다.
-승인하면 종료, 반려하면 재고 단계로 이동한다(main.py의 승인 API가 처리).
-에이전트가 단계 라벨을 바꾸면(예: 기획→디자인) 웹훅 없이도 다음 에이전트를 이어서 실행한다.
+5단계(대기 → 기획 및 디자인 → 개발 및 배포 → QA → 종료)를 다룬다.
+- 대기: 검토 에이전트가 기획부터 할지 바로 개발할지 판단해 해당 단계로 보낸다.
+- QA: 대표가 화면을 확인하는 사람 단계. 알림을 보내고 종료/대기 응답을 기다린다(main.py의 승인 API가 처리).
+에이전트가 단계 라벨을 바꾸면 웹훅 없이도 다음 에이전트를 이어서 실행한다.
 """
 
 import asyncio
@@ -23,13 +24,11 @@ load_dotenv()
 
 
 class Stage(str, Enum):
-    """작업 단계"""
-    PLANNING = "planning"
-    DESIGN = "design"
-    DEVELOPMENT = "development"
-    QA = "qa"
-    DEPLOY = "deploy"
-    CONFIRM = "confirm"  # 에이전트 없음: 대표에게 승인·반려를 요청하는 단계
+    """서버가 실행하는 단계 (종료는 서버가 할 일이 없어 제외)"""
+    PENDING = "pending"          # 대기: 검토 에이전트가 다음 단계를 판단
+    PLANNING = "planning"        # 기획 및 디자인
+    DEVELOPMENT = "development"  # 개발 및 배포
+    QA = "qa"                    # 에이전트 없음: 대표가 화면을 확인하고 종료/대기를 응답
 
 
 # 같은 이슈가 같은 단계를 연쇄로 다시 도는 최대 횟수 (QA FAIL → 개발 → QA 무한 반복 방지)
@@ -51,7 +50,7 @@ class Task:
 
 
 class Orchestrator:
-    """에이전트 오케스트레이터 (이슈별 잠금 + 확인 단계 승인 + SQLite 캐시 포함)"""
+    """에이전트 오케스트레이터 (이슈별 잠금 + QA 단계 대표 확인 + SQLite 캐시 포함)"""
 
     def __init__(self):
         self.task_queue: asyncio.Queue[Task] = asyncio.Queue()
@@ -142,9 +141,9 @@ class Orchestrator:
         """작업을 실행"""
         repo = f"{task.repo_owner}/{task.repo_name}"
 
-        # 확인 단계: 에이전트 없이 대표에게 승인·반려를 요청만 한다
-        if task.stage == Stage.CONFIRM:
-            await self._request_confirmation(task, repo)
+        # QA 단계: 에이전트 없이 대표에게 화면 확인(종료/대기)을 요청만 한다
+        if task.stage == Stage.QA:
+            await self._request_qa_check(task, repo)
             return
 
         agent = self.get_agent(task.stage)
@@ -213,22 +212,10 @@ class Orchestrator:
     async def _advance(self, task: Task, repo: str, result: Dict[str, Any]):
         """에이전트가 끝난 뒤 다음으로 넘어간다.
 
-        - 배포가 성공하면 확인 단계로 옮기고 승인을 요청한다.
-        - 그 밖에는 에이전트가 바꾼 단계 라벨을 읽어, 에이전트가 있는 단계면 이어서 실행한다
-          (웹훅이 없어도 기획→디자인→개발→QA 흐름이 이어지도록).
+        에이전트가 바꾼 단계 라벨을 읽어, 서버가 실행하는 단계면 이어서 실행한다
+        (웹훅이 없어도 대기 → 기획 및 디자인 → 개발 및 배포 → QA 흐름이 이어지도록).
         """
         try:
-            if task.stage == Stage.DEPLOY:
-                if result.get('status') == 'success':
-                    await asyncio.to_thread(
-                        self.github.replace_label_group, repo, task.issue_number, "stage/", "stage/confirm"
-                    )
-                    await self._broadcast_stage(task.issue_number, repo, "confirm")
-                    await self._request_confirmation(
-                        Task(Stage.CONFIRM, task.issue_number, task.repo_owner, task.repo_name), repo
-                    )
-                return
-
             issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
             current = next((l.split("/", 1)[1] for l in issue.get("labels", []) if l.startswith("stage/")), None)
             if current and current != task.stage.value and current in {s.value for s in Stage}:
@@ -246,51 +233,47 @@ class Orchestrator:
             "new_stage": new_stage
         })
 
-    async def _request_confirmation(self, task: Task, repo: str):
-        """확인 단계: 승인 요청을 만들고 대표에게 알린다 (승인→종료, 반려→재고)"""
+    async def _request_qa_check(self, task: Task, repo: str):
+        """QA 단계: 대표에게 화면 확인을 요청한다 (종료 → 이슈 닫힘, 대기 → 재작업)"""
         from approval import get_approval_queue
         from websocket import manager
         from notification import get_notification_manager
 
-        get_approval_queue().request_approval(task.issue_number, Stage.CONFIRM.value, repo)
+        get_approval_queue().request_approval(task.issue_number, Stage.QA.value, repo)
         await manager.broadcast({"type": "approval_updated", "issue": task.issue_number, "repo": repo, "status": "pending"})
 
         body = (
-            "## ✅ ihatediv 확인 요청\n\n"
-            "배포가 끝났습니다. 배포된 화면을 확인해 주세요.\n\n"
-            "- **승인**: 종료 단계로 이동합니다.\n"
-            "- **반려**: 재고(재검토) 단계로 이동합니다.\n\n"
-            "대시보드의 확인 대기 패널에서 선택하세요.\n\n---\n*ihatediv 자동화 시스템*"
+            "## ✅ ihatediv QA 확인 요청\n\n"
+            "개발 및 배포가 끝났습니다. 화면을 확인해 주세요.\n\n"
+            "- **종료**: 이슈를 닫습니다.\n"
+            "- **대기**: 대기 단계로 돌려보내 재작업합니다.\n\n"
+            "대시보드의 QA 대기 패널에서 선택하세요.\n\n---\n*ihatediv 자동화 시스템*"
         )
         try:
             await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, body)
         except Exception as e:
-            print(f"확인 요청 코멘트 실패 (무시): {e}")
+            print(f"QA 확인 요청 코멘트 실패 (무시): {e}")
 
         try:
             await get_notification_manager().send_approval_request(
-                task.issue_number, repo, "ihatediv", "배포가 끝났습니다. 확인 후 승인 또는 반려해 주세요."
+                task.issue_number, repo, "ihatediv", "개발 및 배포가 끝났습니다. 화면을 확인하고 종료 또는 대기로 응답해 주세요."
             )
         except Exception as e:
-            print(f"확인 요청 알림 실패 (무시): {e}")
+            print(f"QA 확인 요청 알림 실패 (무시): {e}")
 
     def get_agent(self, stage: Stage):
-        """단계에 해당하는 에이전트 반환"""
-        from agents.planning import PlanningAgent
-        from agents.design import DesignAgent
+        """단계에 해당하는 에이전트 반환 (QA는 사람 단계라 없음)"""
+        from agents.triage import TriageAgent
+        from agents.plan_design import PlanDesignAgent
         from agents.development import DevelopmentAgent
-        from agents.qa import QAAgent
-        from agents.deploy import DeployAgent
 
         agent_map = {
-            Stage.PLANNING: PlanningAgent(self.llm, self.github),
-            Stage.DESIGN: DesignAgent(self.llm, self.github),
-            Stage.DEVELOPMENT: DevelopmentAgent(self.llm, self.github),
-            Stage.QA: QAAgent(self.llm, self.github),
-            Stage.DEPLOY: DeployAgent(self.llm, self.github),
+            Stage.PENDING: TriageAgent,
+            Stage.PLANNING: PlanDesignAgent,
+            Stage.DEVELOPMENT: DevelopmentAgent,
         }
-
-        return agent_map.get(stage)
+        agent_cls = agent_map.get(stage)
+        return agent_cls(self.llm, self.github) if agent_cls else None
 
     async def process_stage(self, stage: str, issue_number: int, repo: str, chained: bool = False):
         """단계 처리 (메인 API·연쇄 실행에서 호출)
@@ -339,13 +322,12 @@ class Orchestrator:
         print(f"{stage} 단계 작업이 큐에 추가되었습니다. 이슈 번호: #{issue_number}")
 
     def get_stage_agent(self, stage: Stage) -> str:
-        """단계별 에이전트 이름 반환"""
+        """단계별 담당 이름 반환"""
         agent_map = {
-            Stage.PLANNING: "planning-agent",
-            Stage.DESIGN: "design-agent",
+            Stage.PENDING: "triage-agent",
+            Stage.PLANNING: "plan-design-agent",
             Stage.DEVELOPMENT: "development-agent",
-            Stage.QA: "qa-agent",
-            Stage.DEPLOY: "deploy-agent",
+            Stage.QA: "representative",
         }
         return agent_map.get(stage, "unknown-agent")
 

@@ -18,25 +18,25 @@ describe('ApprovalPanel', () => {
     vi.mocked(api.getApprovals).mockResolvedValue([]);
     render(<ApprovalPanel />);
     await waitFor(() => expect(api.getApprovals).toHaveBeenCalled());
-    expect(screen.queryByRole('region', { name: '확인 대기' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'QA 대기' })).not.toBeInTheDocument();
   });
 
-  it('승인 버튼을 누르면 승인 API를 호출하고 결과를 알린다', async () => {
+  it('종료 버튼을 누르면 종료로 응답하고 결과를 알린다', async () => {
     vi.mocked(api.getApprovals)
       .mockResolvedValueOnce([{ issue_number: 7, stage: 'deploy', requested_at: '', repo: 'deokbae-worker/ihatediv' }])
       .mockResolvedValue([]);
     const user = userEvent.setup();
     render(<ApprovalPanel />);
-    await user.click(await screen.findByRole('button', { name: '승인' }));
+    await user.click(await screen.findByRole('button', { name: '종료' }));
     expect(api.respondApproval).toHaveBeenCalledWith(7, true);
-    expect(await screen.findByRole('status')).toHaveTextContent('이슈 ihatediv#7을(를) 승인해 종료로 옮겼습니다');
+    expect(await screen.findByRole('status')).toHaveTextContent('이슈 ihatediv#7을(를) 종료했습니다');
   });
 
-  it('반려 버튼을 누르면 반려로 호출한다', async () => {
+  it('대기 버튼을 누르면 재작업(대기)으로 응답한다', async () => {
     vi.mocked(api.getApprovals).mockResolvedValue([{ issue_number: 8, stage: 'deploy', requested_at: '' }]);
     const user = userEvent.setup();
     render(<ApprovalPanel />);
-    await user.click(await screen.findByRole('button', { name: '반려' }));
+    await user.click(await screen.findByRole('button', { name: '대기' }));
     expect(api.respondApproval).toHaveBeenCalledWith(8, false);
   });
 });

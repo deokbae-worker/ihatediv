@@ -104,7 +104,7 @@ export const api = {
     });
   },
 
-  /** 긴급도 변경 */
+  /** 중요도 변경 */
   async updatePriority(repo: string, issueId: number, priority: IssuePriority): Promise<void> {
     await request('/update-priority', anyObject, {
       method: 'POST',

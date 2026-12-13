@@ -11,12 +11,20 @@ import asyncio
 
 class BaseAgent(ABC):
     """에이전트 기본 클래스"""
+
+    # 이 에이전트 전용 모델을 지정하는 환경변수 이름 (서브클래스가 지정, 예: 기획·디자인은 gemma, 개발은 qwen)
+    MODEL_ENV = ""
     
     def __init__(self, llm_client, github_client):
         self.llm = llm_client
         self.github = github_client
-        # 에이전트 전용 모델(AGENT_MODEL)이 없으면 .env의 DEFAULT_MODEL을 따른다 (LLM 클라이언트와 같은 설정을 쓰도록)
-        self.model = os.getenv("AGENT_MODEL") or os.getenv("DEFAULT_MODEL") or "qwen2.5-coder-32b"
+        # 모델 우선순위: 단계 전용(MODEL_ENV, 예: PLANNING_MODEL) → AGENT_MODEL → DEFAULT_MODEL → 기본값
+        self.model = (
+            (os.getenv(self.MODEL_ENV) if self.MODEL_ENV else None)
+            or os.getenv("AGENT_MODEL")
+            or os.getenv("DEFAULT_MODEL")
+            or "qwen2.5-coder-32b"
+        )
     
     async def gh(self, method: str, *args, **kwargs):
         """동기 GitHub 호출을 스레드로 보내 이벤트 루프(WebSocket·API)가 멈추지 않게 한다"""

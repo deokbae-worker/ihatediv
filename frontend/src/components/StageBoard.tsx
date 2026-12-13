@@ -4,21 +4,16 @@ import { api, type ApiIssue, type IssuePriority } from '../services/api';
 import { IssueDetailModal } from './IssueDetailModal';
 import { displayRepo, issueRef } from '../services/format';
 
-// 단계 ID → 한국어 이름 매핑 (토스트 메시지용)
+// 단계 ID → 한국어 이름 매핑 (5단계, 토스트·상세 창용)
 const STAGE_NAMES: Record<string, string> = {
   pending: '대기',
-  kickoff: '착수',
-  planning: '기획',
-  design: '디자인',
-  development: '개발',
+  planning: '기획 및 디자인',
+  development: '개발 및 배포',
   qa: 'QA',
-  deploy: '배포',
-  confirm: '확인',
-  review: '재고',
   closed: '종료'
 };
 
-// 긴급도 정렬 가중치 (높음이 칸 위쪽)
+// 중요도 정렬 가중치 (높음이 칸 위쪽)
 const PRIORITY_ORDER: Record<string, number> = { 높음: 0, 보통: 1, 낮음: 2 };
 
 // 이슈 번호는 저장소마다 겹치므로 저장소+번호를 고유 키로 쓴다
@@ -26,13 +21,13 @@ const issueKey = (issue: ApiIssue) => `${issue.repo}#${issue.id}`;
 
 type Issue = ApiIssue;
 
-// 긴급도 배지 색
+// 중요도 배지 색
 const priorityBadgeClass = (priority?: string) =>
   priority === '높음' ? 'bg-red-500/20 text-red-400' :
   priority === '보통' ? 'bg-yellow-500/20 text-yellow-400' :
   'bg-blue-500/20 text-blue-400';
 
-// 카드 윗부분(번호·긴급도 배지·제목·저장소): 드래그로 잡는 영역이자 드래그 중 미리보기에도 쓴다
+// 카드 윗부분(번호·중요도 배지·제목·저장소): 드래그로 잡는 영역이자 드래그 중 미리보기에도 쓴다
 function CardSummary({ issue }: { issue: Issue }) {
   return (
     <>
@@ -92,7 +87,7 @@ interface CardProps {
   onOpen: () => void;
 }
 
-// 이슈 카드: 윗부분을 잡고 끌어 옮기고, 아래 "상세보기" 버튼으로 상세 창(긴급도 변경)을 연다
+// 이슈 카드: 윗부분을 잡고 끌어 옮기고, 아래 "상세보기" 버튼으로 상세 창(중요도 변경)을 연다
 function Card({ issue, onOpen }: CardProps) {
   const { ref, handleRef, isDragging } = useDraggable({ id: issueKey(issue) });
   return (
@@ -136,17 +131,12 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     return () => clearTimeout(timer);
   }, [feedback]);
 
-  // 단계별 이슈 그룹화 (10단계 시스템)
+  // 단계별 이슈 그룹화 (5단계 시스템)
   const issuesByStage: Record<string, Issue[]> = {
     pending: [],      // 대기
-    kickoff: [],      // 착수
-    planning: [],     // 기획
-    design: [],       // 디자인
-    development: [],  // 개발
-    qa: [],           // QA
-    deploy: [],       // 배포
-    confirm: [],      // 확인
-    review: [],       // 재고
+    planning: [],     // 기획 및 디자인
+    development: [],  // 개발 및 배포
+    qa: [],           // QA (대표가 화면 확인)
     closed: []        // 종료
   };
 
@@ -159,26 +149,34 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     }
   });
 
-  // 같은 칸 안에서는 긴급도 높은 순으로 정렬 (같으면 번호 순)
+  // 같은 칸 안에서는 중요도 높은 순으로 정렬 (같으면 번호 순)
   Object.values(issuesByStage).forEach(list =>
     list.sort((x, y) =>
       (PRIORITY_ORDER[x.priority ?? '보통'] ?? 1) - (PRIORITY_ORDER[y.priority ?? '보통'] ?? 1) || x.id - y.id
     )
   );
 
-  // 칸반 보드 컬럼 (10단계 시스템)
-  const columns = [
-    { id: 'pending', name: '대기' },
-    { id: 'kickoff', name: '착수' },
-    { id: 'planning', name: '기획' },
-    { id: 'design', name: '디자인' },
-    { id: 'development', name: '개발' },
-    { id: 'qa', name: 'QA' },
-    { id: 'deploy', name: '배포' },
-    { id: 'confirm', name: '확인' },
-    { id: 'review', name: '재고' },
-    { id: 'closed', name: '종료' }
-  ];
+  // 칸반 보드 컬럼 (5단계 시스템)
+  const columns = Object.entries(STAGE_NAMES).map(([id, name]) => ({ id, name }));
+
+  // 종료 칸은 저장소별로 묶어 접고 펼 수 있게 한다 (기본은 접힘)
+  const closedByRepo = Array.from(
+    issuesByStage.closed.reduce((map, issue) => {
+      map.set(issue.repo, [...(map.get(issue.repo) ?? []), issue]);
+      return map;
+    }, new Map<string, Issue[]>())
+  );
+
+  const renderCard = (issue: Issue) => (
+    <Card
+      key={issueKey(issue)}
+      issue={issue}
+      onOpen={() => {
+        setOpenKey(issueKey(issue));
+        onIssueClick?.(issue);
+      }}
+    />
+  );
 
   // 단계 이동 (드래그 앤 드롭·선택 상자 공용)
   const moveIssue = async (issue: Issue, newStage: string) => {
@@ -200,7 +198,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     }
   };
 
-  // 긴급도 변경
+  // 중요도 변경
   const changePriority = async (issue: Issue, priority: IssuePriority) => {
     const oldPriority = issue.priority;
     if (oldPriority === priority) return;
@@ -209,11 +207,11 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
 
     try {
       await api.updatePriority(issue.repo, issue.id, priority);
-      setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}의 긴급도를 ${priority}(으)로 바꿨습니다.` });
+      setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}의 중요도를 ${priority}(으)로 바꿨습니다.` });
     } catch (error) {
       setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, priority: oldPriority } : i)));
-      setFeedback({ type: 'error', message: '긴급도 변경에 실패했습니다. 다시 시도해주세요.' });
-      console.error('긴급도 변경 실패:', error);
+      setFeedback({ type: 'error', message: '중요도 변경에 실패했습니다. 다시 시도해주세요.' });
+      console.error('중요도 변경 실패:', error);
     }
   };
 
@@ -231,16 +229,16 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 h-full" style={{ gap: '40px' }} role="region" aria-label="대시보드">
         {columns.map((column) => (
           <Column key={column.id} id={column.id} name={column.name} count={issuesByStage[column.id].length}>
-            {issuesByStage[column.id].map(issue => (
-              <Card
-                key={issueKey(issue)}
-                issue={issue}
-                onOpen={() => {
-                  setOpenKey(issueKey(issue));
-                  onIssueClick?.(issue);
-                }}
-              />
-            ))}
+            {column.id === 'closed'
+              ? closedByRepo.map(([repo, list]) => (
+                  <details key={repo} className="mb-2 border border-crt-line">
+                    <summary className="px-3 py-2 min-h-[44px] flex items-center cursor-pointer text-sm">
+                      {displayRepo(repo)} ({list.length})
+                    </summary>
+                    <div className="p-2">{list.map(renderCard)}</div>
+                  </details>
+                ))
+              : issuesByStage[column.id].map(renderCard)}
           </Column>
         ))}
 
@@ -256,7 +254,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
           }}
         </DragOverlay>
 
-        {/* 이슈 상세 창 (긴급도 변경) */}
+        {/* 이슈 상세 창 (중요도 변경) */}
         <IssueDetailModal
           issue={issues.find(i => issueKey(i) === openKey) ?? null}
           stageName={STAGE_NAMES[issues.find(i => issueKey(i) === openKey)?.stage ?? ''] ?? ''}

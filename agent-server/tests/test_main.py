@@ -132,6 +132,7 @@ def test_create_issue_missing_title(client, auth_headers):
 def test_update_stage_success(client, auth_headers):
     """단계 변경 성공 — GitHubClient 메서드 목킹"""
     with patch("main.orchestrator.github.replace_label_group", return_value=["stage/development"]), \
+         patch("main.orchestrator.github.set_issue_state"), \
          patch("main._start_agent"):
         response = client.post("/api/update-stage", json={
             "issue_id": 1,
@@ -252,39 +253,45 @@ def test_github_client_excludes_pull_requests():
     assert [i["number"] for i in gh.get_issues("o/r")] == [1]
 
 
-# ---- 확인 단계: 승인 → 종료, 반려 → 재고 ----
+# ---- QA 단계: 대표가 종료(이슈 닫기) 또는 대기(재작업)로 응답 ----
 
 def _pending(repo="o/stored"):
-    return {"status": "pending", "repo": repo, "stage": "confirm"}
+    return {"status": "pending", "repo": repo, "stage": "qa"}
 
 
-def test_approve_moves_issue_to_closed(client, auth_headers):
-    """승인하면 종료(closed)로 옮기고 배포를 다시 시작하지 않는다"""
+def test_close_moves_issue_to_closed_and_closes_it(client, auth_headers):
+    """종료(approve)하면 closed 라벨로 옮기고 GitHub 이슈를 닫는다"""
     with patch("approval.ApprovalQueue.get_approval_status", return_value=_pending()), \
          patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "approved"}), \
          patch("main.orchestrator.github.replace_label_group", return_value=[]) as mock_replace, \
+         patch("main.orchestrator.github.set_issue_state") as mock_state, \
          patch("main._start_agent") as mock_start:
         response = client.post("/api/approval/9/approve", json={}, headers=auth_headers)
     assert response.status_code == 200
     assert response.json()["new_stage"] == "closed"
     mock_replace.assert_called_once_with("o/stored", 9, "stage/", "stage/closed")
+    mock_state.assert_called_once_with("o/stored", 9, "closed")
     mock_start.assert_not_called()
 
 
-def test_reject_moves_issue_to_review_with_comment(client, auth_headers):
-    """반려하면 재고(review)로 옮기고 사유를 이슈 코멘트로 남긴다"""
+def test_send_back_to_pending_comments_and_restarts_triage(client, auth_headers):
+    """대기(reject)로 돌리면 사유를 코멘트로 남기고 대기 검토를 다시 시작한다"""
     with patch("approval.ApprovalQueue.get_approval_status", return_value=_pending()), \
          patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "rejected"}), \
          patch("main.orchestrator.github.replace_label_group", return_value=[]) as mock_replace, \
-         patch("main.orchestrator.github.add_comment", return_value=True) as mock_comment:
+         patch("main.orchestrator.github.set_issue_state") as mock_state, \
+         patch("main.orchestrator.github.add_comment", return_value=True) as mock_comment, \
+         patch("main._start_agent") as mock_start:
         response = client.post("/api/approval/9/reject", json={"comment": "색이 틀림"}, headers=auth_headers)
     assert response.status_code == 200
-    assert response.json()["new_stage"] == "review"
-    mock_replace.assert_called_once_with("o/stored", 9, "stage/", "stage/review")
+    assert response.json()["new_stage"] == "pending"
+    mock_replace.assert_called_once_with("o/stored", 9, "stage/", "stage/pending")
+    mock_state.assert_called_once_with("o/stored", 9, "open")
     assert "색이 틀림" in mock_comment.call_args.args[2]
+    mock_start.assert_called_once_with("pending", 9, "o/stored")
 
 
-def test_confirmation_without_pending_request_is_rejected(client, auth_headers):
+def test_qa_response_without_pending_request_is_rejected(client, auth_headers):
     """대기 중인 요청이 없으면 단계를 또 옮기지 않는다 (이중 클릭 방지)"""
     with patch("approval.ApprovalQueue.get_approval_status", return_value={"status": "approved"}), \
          patch("main.orchestrator.github.replace_label_group") as mock_replace:
@@ -293,11 +300,51 @@ def test_confirmation_without_pending_request_is_rejected(client, auth_headers):
     mock_replace.assert_not_called()
 
 
-def test_moving_issue_manually_cancels_pending_confirmation(client, auth_headers):
-    """확인 단계가 아닌 곳으로 직접 옮기면 대기 중이던 확인 요청을 취소한다"""
+def test_moving_issue_manually_cancels_pending_qa_request(client, auth_headers):
+    """QA가 아닌 곳으로 직접 옮기면 대기 중이던 QA 확인 요청을 취소한다"""
     with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
+         patch("main.orchestrator.github.set_issue_state"), \
          patch("main._start_agent"), \
          patch("approval.ApprovalQueue.cancel_approval") as mock_cancel:
         client.post("/api/update-stage", json={"issue_id": 4, "stage": "development", "repo": "o/r"}, headers=auth_headers)
-    mock_cancel.assert_called_once_with(4, "confirm")
+    mock_cancel.assert_called_once_with(4, "qa")
 
+
+def test_moving_to_closed_closes_issue_and_others_reopen(client, auth_headers):
+    """종료로 옮기면 GitHub 이슈를 닫고, 다른 단계로 옮기면 다시 연다"""
+    with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
+         patch("main.orchestrator.github.set_issue_state") as mock_state, \
+         patch("main._start_agent"):
+        client.post("/api/update-stage", json={"issue_id": 4, "stage": "closed", "repo": "o/r"}, headers=auth_headers)
+        client.post("/api/update-stage", json={"issue_id": 4, "stage": "planning", "repo": "o/r"}, headers=auth_headers)
+    assert [c.args for c in mock_state.call_args_list] == [("o/r", 4, "closed"), ("o/r", 4, "open")]
+
+
+def test_moving_to_pending_does_not_start_triage(client, auth_headers):
+    """대기로 직접 옮긴 카드는 자동 검토하지 않는다 (보류하려는 의도일 수 있음)"""
+    with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
+         patch("main.orchestrator.github.set_issue_state"), \
+         patch("main._start_agent") as mock_start:
+        client.post("/api/update-stage", json={"issue_id": 4, "stage": "pending", "repo": "o/r"}, headers=auth_headers)
+    mock_start.assert_not_called()
+
+
+def test_create_issue_starts_triage(client, auth_headers):
+    """이슈를 등록하면 대기 검토(기획부터 할지 바로 개발할지 판단)가 시작된다"""
+    with patch("main.orchestrator.github.create_issue", return_value={"number": 12, "title": "t", "body": ""}), \
+         patch("main._start_agent") as mock_start:
+        client.post("/api/issues", json={"repo": "o/r", "title": "t"}, headers=auth_headers)
+    mock_start.assert_called_once_with("pending", 12, "o/r")
+
+
+def test_issue_list_includes_closed_issues(client, auth_headers):
+    """종료(닫힌) 이슈도 목록에 포함한다"""
+    def fake_get_issues(repo, state="open", labels=None, limit=None):
+        if state == "open":
+            return [{"number": 1, "title": "open", "body": "", "state": "open", "repo": repo, "labels": ["stage/planning"]}]
+        return [{"number": 2, "title": "done", "body": "", "state": "closed", "repo": repo, "labels": ["stage/closed"]}]
+    with patch("main.orchestrator.github.get_issues", side_effect=fake_get_issues), \
+         patch("main.GITHUB_REPOS", ["o/r"]):
+        response = client.get("/api/issues", headers=auth_headers)
+    stages = {i["id"]: i["stage"] for i in response.json()["issues"]}
+    assert stages == {1: "planning", 2: "closed"}

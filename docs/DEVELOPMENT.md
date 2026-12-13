@@ -109,5 +109,5 @@ https://ryushin0-macbookpro.tail82a564.ts.net/
 curl -H "X-API-Key: your-secret-key" http://localhost:8000/api/issues
 ```
 
-**인증이 필요한 엔드포인트**: `/api/*` 전부(이슈, 단계·긴급도 변경, 저장소 목록, 확인 단계 승인·반려 등)
+**인증이 필요한 엔드포인트**: `/api/*` 전부(이슈, 단계·중요도 변경, 저장소 목록, QA 응답(종료·대기) 등)
 **인증이 없는 엔드포인트**: `/`, `/health*`, `/ws`(WebSocket, tailnet 전용이라 별도 인증 없음), `/webhook/github`(GitHub 서명으로 검증)
