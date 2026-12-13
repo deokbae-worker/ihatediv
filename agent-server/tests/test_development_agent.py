@@ -175,3 +175,17 @@ class TestDevelopmentDelivery:
         outside.write_text("비밀")
         text = development_agent._read_files(tmp_path, ["a.txt", "../secret.txt", "없는파일"])
         assert "안" in text and "비밀" not in text
+
+
+class TestCiBootstrapPrompt:
+    @pytest.mark.asyncio
+    async def test_ci_request_includes_project_files(self, development_agent, tmp_path):
+        """CI 구축 요청이면 모델이 명령을 지어내지 않도록 설정 파일과 파일 목록을 프롬프트에 넣는다"""
+        from delivery import NO_CI_REQUEST
+        (tmp_path / "package.json").write_text('{"scripts": {"build": "vite build"}}')
+        with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+             patch.object(development_agent, "_publish", return_value=[".github/workflows/ci.yml"]):
+            ok = await development_agent.fix_pull_request("test/repo", "b", 1, [NO_CI_REQUEST], [])
+        assert ok is True
+        prompt = development_agent.llm.chat.call_args.args[0][1]["content"]
+        assert ".github/workflows/ci.yml" in prompt and "vite build" in prompt and "저장소 구조와 설정 파일" in prompt

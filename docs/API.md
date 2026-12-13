@@ -63,7 +63,7 @@ GitHub 웹훅 이벤트 처리 (라벨 변경 → 에이전트 트리거)
 ```
 GET /api/issues
 ```
-`GITHUB_REPOS`(쉼표 구분, 없으면 `GITHUB_REPO`)에 등록된 모든 저장소의 **열린 이슈**와, 저장소마다 최근 **종료(닫힌) 이슈 50개**(`stage/closed` 라벨)를 모아 돌려줍니다(PR은 제외). 쿼리 파라미터는 없습니다.
+`GITHUB_REPOS`(쉼표 구분, 없으면 `GITHUB_REPO`)와 이슈를 등록하면서 기억된 저장소의 **열린 이슈**와, 저장소마다 최근 **종료(닫힌) 이슈 50개**(`stage/closed` 라벨)를 모아 돌려줍니다(PR은 제외). 쿼리 파라미터는 없습니다.
 
 **Response**
 ```json
@@ -238,6 +238,7 @@ GET /health/notifications
 - `LLM_BASE_URL`: LLM API 서버 URL (default: http://localhost:1234/v1, LM Studio)
 - `LLM_API_KEY`: API 키 (로컬이므로 더미 값 가능)
 - `DEFAULT_MODEL`: 기본 모델명 (default: qwen2.5-coder-32b)
+- `KNOWN_REPOS_FILE`: 처음 이슈를 등록한 저장소를 기억하는 파일 (default: `agent-server/known_repos.json`)
 - `AGENTS_MD_MAX_CHARS`: 대상 저장소의 `AGENTS.md`를 에이전트 프롬프트에 넣을 최대 글자 수 (default: 12000, 넘으면 앞부분만)
 - `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 600, JIT 모델 로드와 긴 답변을 기다릴 수 있게)
 - `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)

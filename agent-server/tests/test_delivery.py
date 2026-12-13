@@ -245,3 +245,38 @@ def test_review_feedback_keeps_only_new_coderabbit_inline_comments():
     gh = _client_with(comments=[comment(1, "coderabbitai[bot]"), comment(2, "someone"), comment(3, "coderabbitai[bot]")])
     result = gh.get_review_feedback("o/r", 5, exclude_ids={3})
     assert [c["id"] for c in result] == [1]
+
+
+# ---- CI가 없는 저장소: 병합하지 않고 CI부터 만든다 ----
+
+NO_CI = {"ci": "none", "review": "none", "failures": []}
+
+
+@pytest.mark.asyncio
+async def test_no_ci_repo_is_not_merged_but_gets_ci_workflow_first():
+    from delivery import NO_CI_MARKER
+    gh = make_github([NO_CI, OK])  # 첫 라운드엔 CI 없음, CI를 추가한 뒤엔 통과
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+
+    fixer.assert_awaited_once()
+    assert fixer.await_args.args[3][0].startswith(NO_CI_MARKER)
+    assert result.merged  # CI가 생기고 통과한 뒤에야 병합
+
+
+@pytest.mark.asyncio
+async def test_no_ci_even_after_adding_workflow_stops_without_merge():
+    gh = make_github([NO_CI])  # 계속 CI 없음
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert not result.merged and "검사가 나타나지 않아" in result.message
+    assert fixer.await_count == 1
+    gh.squash_merge_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_no_ci_stops_when_workflow_could_not_be_pushed():
+    gh = make_github([NO_CI])
+    result = await pipeline(gh, AsyncMock(return_value=False)).run("o/r", 1, 10, "b")
+    assert not result.merged and "CI 워크플로" in result.message
+    gh.squash_merge_pr.assert_not_called()
