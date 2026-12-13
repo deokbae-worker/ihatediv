@@ -294,6 +294,22 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
         raise HTTPException(status_code=500, detail=f"이슈 생성 실패: {str(e)}")
 
 
+def _to_dashboard_issue(issue: dict, repo: str) -> dict:
+    """GitHub 이슈를 대시보드 형식으로 바꾼다 (단계·중요도는 stage/*·priority/* 라벨에서 읽는다)"""
+    labels = issue.get("labels", [])
+    stage = next((l.replace("stage/", "") for l in labels if l.startswith("stage/")), "pending")
+    priority = next((l.replace(PRIORITY_PREFIX, "") for l in labels if l.startswith(PRIORITY_PREFIX)), "보통")
+    return {
+        "id": issue["number"],
+        "title": issue["title"],
+        "stage": stage,
+        "repo": issue.get("repo", repo),
+        "priority": priority,
+        "body": issue.get("body", ""),
+        "labels": labels,
+    }
+
+
 @app.get("/api/issues", response_model=IssueListResponse)
 async def get_issues(api_key: str = Depends(verify_api_key)):
     """이슈 목록 조회 (대시보드용, 멀티 리포지토리 지원)"""
@@ -301,48 +317,25 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
     logger.info("이슈 목록 조회 요청", repos=repos)
 
     try:
-        all_issues = []
-
-        # 각 저장소에서 이슈 조회 및 집계
-        for repo in repos:
+        async def fetch_repo(repo: str) -> list:
+            """한 저장소의 열린 이슈와 최근 종료 이슈를 동시에 읽는다 (실패하면 빈 목록)"""
             try:
-                issues = await asyncio.to_thread(orchestrator.github.get_issues, repo, "open")
                 # 종료 단계 이슈는 GitHub에서 닫혀 있으므로 따로 읽는다 (최근 것만)
-                closed = await asyncio.to_thread(
-                    orchestrator.github.get_issues, repo, "closed", ["stage/closed"], CLOSED_ISSUE_LIMIT
+                opened, closed = await asyncio.gather(
+                    asyncio.to_thread(orchestrator.github.get_issues, repo, "open"),
+                    asyncio.to_thread(
+                        orchestrator.github.get_issues, repo, "closed", ["stage/closed"], CLOSED_ISSUE_LIMIT
+                    ),
                 )
-                issues = issues + closed
-
-                for issue in issues:
-                    labels = issue.get("labels", [])
-
-                    # stage/* 라벨에서 단계 추출
-                    stage = "pending"  # 기본값 (대기)
-                    for label in labels:
-                        if label.startswith("stage/"):
-                            stage = label.replace("stage/", "")
-                            break
-
-                    # priority/* 라벨에서 중요도 추출
-                    priority = "보통"  # 기본값
-                    for label in labels:
-                        if label.startswith("priority/"):
-                            priority = label.replace("priority/", "")
-                            break
-
-                    all_issues.append({
-                        "id": issue["number"],
-                        "title": issue["title"],
-                        "stage": stage,
-                        "repo": issue.get("repo", repo),
-                        "priority": priority,
-                        "body": issue.get("body", ""),
-                        "labels": labels
-                    })
             except Exception as repo_error:
-                # 특정 저장소 조회 실패 시 로그만 남기고 계속 진행
+                # 특정 저장소 조회 실패 시 로그만 남기고 다른 저장소는 계속 보여 준다
                 logger.warning("저장소 이슈 조회 실패", repo=repo, error=str(repo_error))
-                continue
+                return []
+            return [_to_dashboard_issue(issue, repo) for issue in opened + closed]
+
+        # 저장소마다 GitHub 왕복이 1~2초씩 걸리므로 차례로 읽지 않고 한꺼번에 읽는다
+        per_repo = await asyncio.gather(*(fetch_repo(repo) for repo in repos))
+        all_issues = [issue for issues in per_repo for issue in issues]
 
         logger.info("이슈 목록 조회 완료", count=len(all_issues), repos=len(repos))
         return JSONResponse({"issues": all_issues, "repos": repos})
@@ -350,6 +343,15 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
     except Exception as e:
         logger.error("이슈 목록 조회 실패", error=str(e))
         raise HTTPException(status_code=500, detail=f"이슈 조회 실패: {str(e)}")
+
+@app.get("/api/status")
+async def get_status(api_key: str = Depends(verify_api_key)):
+    """대시보드 비서용 현황: LLM 서버 상태와 오케스트레이터 작업 현황 (실행 중·대기·PR 감시)"""
+    from health import check_llm_connection
+
+    llm = await asyncio.to_thread(check_llm_connection)
+    return {"llm": llm.get("status", "unknown"), **orchestrator.status()}
+
 
 @app.post("/api/update-stage", response_model=StageUpdateResponse)
 async def update_stage(request: Request, api_key: str = Depends(verify_api_key)):

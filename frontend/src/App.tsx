@@ -5,15 +5,17 @@ import { ErrorBoundary } from './components/error/ErrorBoundary';
 import { ConnectionStatus } from './components/ConnectionStatus';
 import { AgentSummary } from './components/AgentSummary';
 import { ApprovalPanel } from './components/ApprovalPanel';
-import { api, type ApiIssue } from './services/api';
+import { Secretary } from './components/Secretary';
+import { api, issueCache, type ApiIssue } from './services/api';
 import { useWebSocket } from './hooks/useWebSocket';
 import { applyWsMessage } from './services/wsMessages';
 
 function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [issues, setIssues] = useState<ApiIssue[]>([]);
-  // 첫 목록을 받아 오는 동안(성공·실패 모두 끝날 때까지) 로딩을 보여 준다
-  const [isLoading, setIsLoading] = useState(true);
+  // 지난번에 받은 목록이 있으면 먼저 보여 주고, 새 목록이 오면 바꾼다
+  const [issues, setIssues] = useState<ApiIssue[]>(() => issueCache.read() ?? []);
+  // 보여 줄 목록이 하나도 없을 때만 첫 조회가 끝날 때까지 로딩을 보여 준다
+  const [isLoading, setIsLoading] = useState(() => issueCache.read() === null);
   // 스크롤을 내린 상태에서만 "맨 위로" 버튼을 보여 준다
   const [showScrollTop, setShowScrollTop] = useState(false);
 
@@ -49,7 +51,10 @@ function App() {
     const refresh = async () => {
       const data = await fetchIssues();
       if (cancelled) return;
-      if (data) setIssues(data);
+      if (data) {
+        setIssues(data);
+        issueCache.write(data);
+      }
       setIsLoading(false);
     };
     void refresh();
@@ -131,6 +136,9 @@ function App() {
         >
           +
         </button>
+
+        {/* 비서 (좌측 하단 고정): 이상·긴급 이슈·병목 알림 */}
+        <Secretary issues={issues} wsDown={!ws.isConnected && !ws.isReconnecting} />
 
         {/* 이슈 등록 모달 */}
         <IssueModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />

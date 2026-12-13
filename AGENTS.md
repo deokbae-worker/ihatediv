@@ -96,6 +96,7 @@
 - **토스트(피드백 메시지)**: 이슈 등록 버튼과 같은 높이(`h-14`)·`border-2`·`bg-screen`·`shadow-lg`로 통일한다. 둥근 모서리와 초록·빨강 배경을 쓰지 않는다.
 - **이슈 이름**: 이슈는 **저장소#번호**(예: `ihatediv#91`)로 부른다(`issueRef`). 카드 번호, 접근성 이름, 상세 창 제목, 토스트, 승인 패널이 모두 같은 형식이라 저장소가 달라 번호가 같아도 구분된다.
 - **저장소 표기**: 화면에는 `deokbae-worker/`를 뺀 이름만 보인다(`displayRepo`). 데이터와 API에는 전체 이름(`owner/repo`)을 쓴다.
+- **비서**: 좌측 하단 고정(이슈 등록 버튼과 같은 크기). 알림 규칙은 `services/secretary.ts`의 순수 함수에 두고, 서버 현황은 `GET /api/status`를 30초마다와 실시간 알림 때 읽는다. 패널 바탕은 `bg-crt-bg`(`bg-screen`은 Tailwind 색으로 정의되어 있지 않다).
 - **맨 위로 버튼**: 스크롤을 내린 상태에서만 이슈 등록 버튼 바로 위에 같은 크기(`w-14 h-14`)로 나타난다.
 - **실시간**: WebSocket 연결은 `App`에서 한 번만 연다(탭당 1개). 알림에 담긴 변경(`issue_updated`, `priority_updated`)은 먼저 화면에 적용하고 뒤에서 전체 목록을 다시 읽어 맞춘다.
 - **API 응답**은 Zod로 검증한다(`services/api.ts`, `services/wsMessages.ts`).

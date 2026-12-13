@@ -11,6 +11,7 @@ ihatediv Agent Orchestrator
 """
 
 import asyncio
+import time
 from dotenv import load_dotenv
 from typing import Dict, Any, Optional, Set, List
 from dataclasses import dataclass
@@ -77,6 +78,19 @@ class Orchestrator:
         # 연쇄 실행 횟수 (저장소#이슈:단계 → 횟수). 사용자가 직접 단계를 옮기면 그 이슈의 횟수를 지운다
         self._chain_counts: Dict[str, int] = {}
 
+        # 지금 실행 중인 작업과 시작 시각 (대시보드 비서가 멈춤·지연을 판단하는 데 쓴다)
+        self._current: Optional[Dict[str, Any]] = None
+
+    def status(self) -> Dict[str, Any]:
+        """대시보드용 작업 현황: 실행 중인 작업, 줄 서 있는 이슈와 PR 감시 중인 이슈(둘 다 저장소#번호)"""
+        # 작업 키는 "owner/repo:단계:번호" 형식이다
+        queued = [f"{k.split(':')[0]}#{k.split(':')[-1]}" for k in self._queued_tasks]
+        return {
+            "current": self._current,
+            "queued": sorted(queued),
+            "deliveries": [k for k, job in self._deliveries.items() if not job.done()],
+        }
+
     def _get_issue_lock(self, issue_number: int) -> asyncio.Lock:
         """이슈 번호에 대한 잠금 반환 (없으면 생성)"""
         if issue_number not in self._issue_locks:
@@ -130,7 +144,16 @@ class Orchestrator:
                 lock = self._get_issue_lock(task.issue_number)
                 async with lock:
                     # 잠금을 획득해도 큐에 다른 작업이 있으면건너뛰지 않고 실행
-                    await self._execute_task(task)
+                    self._current = {
+                        "repo": f"{task.repo_owner}/{task.repo_name}",
+                        "issue": task.issue_number,
+                        "stage": task.stage.value,
+                        "started_at": time.time(),
+                    }
+                    try:
+                        await self._execute_task(task)
+                    finally:
+                        self._current = None
 
                 # 처리 완료 후 키 제거 (다음 동일 작업 허용)
                 self._queued_tasks.discard(task.key())
