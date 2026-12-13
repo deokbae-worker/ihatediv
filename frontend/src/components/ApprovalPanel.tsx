@@ -74,15 +74,15 @@ export function ApprovalPanel() {
     <section className="px-4 sm:px-6 lg:px-8" aria-label="QA 대기">
       <div className="border-2 border-crt-line p-4">
         <h2 className="text-base font-semibold mb-2">QA 대기 ({approvals.length})</h2>
-        <ul className="space-y-2">
+        <ul className="space-y-6">
           {approvals.map(a => (
-            <li key={a.issue_number} className="flex flex-wrap items-center justify-between gap-2 border border-crt-line p-2">
+            <li key={a.issue_number} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-6 border border-crt-line p-4">
               <span className="text-sm">이슈 {approvalRef(a)} · {a.stage}</span>
               {parseQuestions(a.last_comment).length > 0 ? (
                 // 질문마다 답변칸을 둔다
                 parseQuestions(a.last_comment).map((q, i) => (
-                  <label key={q} className="basis-full text-sm">
-                    <span className="block mb-1">{q}</span>
+                  <label key={q} className="basis-full text-sm leading-relaxed">
+                    <span className="block mb-2">{q}</span>
                     <textarea
                       value={qAnswers[a.issue_number]?.[i] ?? ''}
                       onChange={e =>
@@ -92,7 +92,7 @@ export function ApprovalPanel() {
                           return { ...prev, [a.issue_number]: next };
                         })
                       }
-                      rows={2}
+                      rows={3}
                       className="w-full border-2 border-crt-line bg-screen p-2"
                     />
                   </label>
@@ -104,18 +104,18 @@ export function ApprovalPanel() {
                       {a.last_comment}
                     </pre>
                   )}
-                  <label className="basis-full text-sm">
-                    <span className="block mb-1">답변 또는 사유 (대기로 돌릴 때 이슈에 남습니다)</span>
+                  <label className="basis-full text-sm leading-relaxed">
+                    <span className="block mb-2">답변 또는 사유 (대기로 돌릴 때 이슈에 남습니다)</span>
                     <textarea
                       value={answers[a.issue_number] ?? ''}
                       onChange={e => setAnswers(prev => ({ ...prev, [a.issue_number]: e.target.value }))}
-                      rows={2}
+                      rows={3}
                       className="w-full border-2 border-crt-line bg-screen p-2"
                     />
                   </label>
                 </>
               )}
-              <span className="flex gap-2">
+              <span className="flex gap-2 mt-2">
                 <button
                   type="button"
                   disabled={busy === a.issue_number}

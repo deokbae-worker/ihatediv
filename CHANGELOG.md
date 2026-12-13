@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.23.3 - 2026-12-13
+
+### 변경
+- QA 대기 패널의 질문 사이 간격, 안쪽 여백, 답변칸 높이를 넉넉하게 조정
+
 ## 0.23.2 - 2026-12-13
 
 ### 수정
