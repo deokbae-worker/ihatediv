@@ -94,7 +94,8 @@ Only output the file changes needed. Do not include explanations outside the fil
                 f"변경할 파일과 내용을 아래 형식으로 출력하세요:\n\n"
                 f"===FILE: 파일경로===\n"
                 f"파일내용\n"
-                f"===END_FILE===",
+                # 끝에 쉼표를 두면 user가 문자열이 아니라 튜플이 되어 LLM이 400으로 거부한다
+                f"===END_FILE==="
             ),
             previous_results=task.get('previous_results') or None,
         )
