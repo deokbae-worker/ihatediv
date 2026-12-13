@@ -9,6 +9,8 @@ from typing import Dict, Any
 
 class PlanningAgent(BaseAgent):
     """기획 에이전트"""
+    MODEL_ENV = "PLANNING_MODEL"  # 기획 및 디자인 담당 모델(예: gemma)
+
     
     def __init__(self, llm_client, github_client):
         super().__init__(llm_client, github_client)
@@ -59,9 +61,7 @@ Always respond in your target language.
             f"## 📋 설계 문서\n\n{response}"
         )
 
-        # 다음 단계로 라벨 변경 (planning → design)
-        # stage/* 라벨을 한 번에 교체 (옛 단계 라벨이 남거나 모두 사라지는 일을 막는다)
-        await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/design")
+        # 단계 라벨은 기획·디자인을 묶어 실행하는 PlanDesignAgent가 마지막에 한 번만 옮긴다
 
         return {
             "status": "success",

@@ -2,7 +2,7 @@
 
 ## 시스템 개요
 
-ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동화하는 시스템입니다. 이슈는 GitHub Issues에 저장되고, 단계는 `stage/*` 라벨, 긴급도는 `priority/*` 라벨로 표현합니다. 단계별 정의와 구현 현황은 [WORKFLOW.md](WORKFLOW.md)를 보세요.
+ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동화하는 시스템입니다. 이슈는 GitHub Issues에 저장되고, 단계는 `stage/*` 라벨(5단계: 대기 → 기획 및 디자인 → 개발 및 배포 → QA → 종료), 중요도는 `priority/*` 라벨로 표현합니다. 단계별 정의와 구현 현황은 [WORKFLOW.md](WORKFLOW.md)를 보세요.
 
 ## 전체 구조
 
@@ -31,9 +31,9 @@ ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동
 ### 1. Agent Server (FastAPI)
 ```
 agent-server/
-├── main.py              # FastAPI 앱: API, WebSocket, 웹훅, 확인 단계 승인·반려
-├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, 확인 단계 요청
-├── approval.py          # 확인 단계 승인 요청 저장소 (SQLite)
+├── main.py              # FastAPI 앱: API, WebSocket, 웹훅, QA 응답(종료·대기)
+├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, QA 확인 요청
+├── approval.py          # QA 확인 요청 저장소 (SQLite)
 ├── websocket.py         # WebSocket 연결 관리·방송
 ├── auth.py              # X-API-Key 인증
 ├── webhook.py           # GitHub 웹훅 서명 검증
@@ -41,7 +41,9 @@ agent-server/
 ├── health.py, logger.py, metrics.py, policy.py, workspace.py
 │
 ├── agents/              # 단계별 에이전트 (BaseAgent 상속, async execute)
-│   ├── planning.py, design.py, development.py, qa.py, deploy.py
+│   ├── triage.py        # 대기 검토 (기획부터 할지 바로 개발할지 판단)
+│   ├── plan_design.py   # 기획 및 디자인 (planning.py → design.py 순서 실행)
+│   ├── planning.py, design.py, development.py
 │
 ├── llm/client.py        # AsyncOpenAI 기반 클라이언트 (재시도 포함)
 ├── git_client/client.py # GitHub 클라이언트 (동기 PyGithub, 에이전트·API에서는 스레드로 호출)
@@ -52,13 +54,13 @@ agent-server/
 ### 2. Frontend (React 19 + Vite + TypeScript, Tailwind)
 ```
 frontend/src/
-├── App.tsx                  # WebSocket 연결(탭당 1개), 이슈 상태, 맨 위로 버튼
+├── App.tsx                  # 고정 헤더, WebSocket 연결(탭당 1개), 이슈 상태, 맨 위로 버튼
 ├── components/
-│   ├── StageBoard.tsx       # 10단계 칸반 보드, 드래그 앤 드롭(@dnd-kit/react)
-│   ├── IssueDetailModal.tsx # 이슈 상세 창 (상세 내용, 긴급도 변경)
+│   ├── StageBoard.tsx       # 5단계 칸반 보드, 드래그 앤 드롭(@dnd-kit/react), 종료 칸은 저장소별 접기
+│   ├── IssueDetailModal.tsx # 이슈 상세 창 (상세 내용, 중요도 변경)
 │   ├── IssueModal.tsx       # 이슈 등록 창
-│   ├── ApprovalPanel.tsx    # 확인 대기 패널 (승인·반려)
-│   ├── AgentSummary.tsx     # 현황판
+│   ├── ApprovalPanel.tsx    # QA 대기 패널 (종료·대기)
+│   ├── AgentSummary.tsx     # 현황판 (대기 / 작업 / 종료)
 │   ├── ConnectionStatus.tsx # 실시간 연결 상태 표시
 │   └── error/               # ErrorBoundary
 ├── hooks/
@@ -75,27 +77,25 @@ frontend/e2e/                # Playwright E2E
 
 ## 데이터 흐름
 
-### 1. 카드를 옮겨 에이전트 실행
+### 1. 이슈 등록부터 종료까지
 ```
-대시보드: 카드를 "기획" 칸으로 끌어 놓음
-   │  POST /api/update-stage {repo, issue_id, stage}
+대표: 이슈 등록 (POST /api/issues, 중요도 라벨 포함)
    ▼
-FastAPI: stage/* 라벨 교체(GitHub) → WebSocket으로 issue_updated 방송
-   │  에이전트가 있는 단계면 오케스트레이터 큐에 등록
+대기: 검토 에이전트(triage)가 읽고 기획 및 디자인 또는 개발 및 배포로 보냄 (사유는 이슈 코멘트)
    ▼
-오케스트레이터: 기획 에이전트 실행 (agent_started 방송)
-   │  LLM 호출 → 이슈 코멘트 → 라벨을 stage/design으로 교체
+기획 및 디자인: 설계 문서 → 디자인 문서 (이슈 코멘트), 끝나면 개발 및 배포로
    ▼
-오케스트레이터: 바뀐 라벨을 읽어 디자인 에이전트를 이어서 실행 (연쇄, 같은 단계 최대 3회)
-   ▼ ... 개발 → QA(FAIL이면 개발로) → 배포
-배포 성공: stage/confirm으로 이동, 확인 요청(이슈 코멘트·알림·대시보드 패널)
-   ▼
-대표: 승인 → 종료 / 반려 → 재고(사유를 이슈 코멘트로 기록)
+개발 및 배포: 코드 생성 → 브랜치·PR → (구현 중: CodeRabbit 반영, CI 성공 시 자동 병합)
+   ▼ 서버가 바뀐 단계 라벨을 읽어 이어서 실행 (같은 단계 연쇄 최대 3회)
+QA: 대표에게 이슈 코멘트·알림, 대시보드 "QA 대기" 패널
+   ├─ 종료 → stage/closed, GitHub 이슈 닫힘
+   └─ 대기 → stage/pending, 사유 코멘트, 대기 검토 재시작 (재작업)
 ```
+카드를 직접 끌어 옮기면(`POST /api/update-stage`) 해당 단계의 에이전트가 실행됩니다(대기로 옮기는 것은 자동 검토하지 않음). 종료로 옮기면 이슈가 닫히고 다른 단계로 옮기면 다시 열립니다.
 
 ### 2. 실시간 갱신
 - 서버가 `issue_created`, `issue_updated`, `priority_updated`, `approval_updated`, `agent_started`·`agent_finished`·`agent_failed` 등을 방송합니다([API.md](API.md) 참고).
-- 클라이언트는 알림에 담긴 변경(단계·긴급도)을 먼저 화면에 적용하고, 300ms 뒤 전체 목록을 다시 읽어 맞춥니다.
+- 클라이언트는 알림에 담긴 변경(단계·중요도)을 먼저 화면에 적용하고, 300ms 뒤 전체 목록을 다시 읽어 맞춥니다.
 - 연결이 끊기면 지수 백오프로 재연결하고, 25초마다 ping을 보내 죽은 연결을 감지합니다.
 
 ### 3. 에이전트 간 데이터 흐름
@@ -114,8 +114,9 @@ class PlanningAgent(BaseAgent):
         return {"status": "success", "message": response, "data": {...}}
 ```
 
-- 모델은 `AGENT_MODEL`, 없으면 `DEFAULT_MODEL`, 없으면 코드 기본값을 씁니다.
-- QA는 `PASS`면 배포로, `FAIL`이면 개발로 라벨을 바꿉니다. 배포 에이전트는 라벨을 바꾸지 않고, 오케스트레이터가 성공 시 확인 단계로 옮깁니다.
+- 모델은 단계 전용(`PLANNING_MODEL`: 대기 검토·기획 및 디자인, `DEVELOPMENT_MODEL`: 개발 및 배포) → `AGENT_MODEL` → `DEFAULT_MODEL` → 코드 기본값 순으로 정합니다.
+- 기획 및 디자인은 `PlanDesignAgent`가 기획과 디자인을 순서대로 실행하고 라벨을 마지막에 한 번만 개발 및 배포로 옮깁니다.
+- QA 에이전트와 배포 에이전트는 없습니다. QA는 대표가 하고(서버는 요청만 만듦), 배포는 개발 및 배포 단계가 맡습니다.
 
 ## 기술 스택
 
@@ -141,4 +142,4 @@ class PlanningAgent(BaseAgent):
 
 - 로그: `logs/backend.log`(백엔드), `logs/caddy.log`, `logs/build.log`
 - 헬스 체크: `GET /health`, `/health/llm`, `/health/github`, `/health/notifications`
-- 알림(선택): 이메일(SMTP), Slack, 일반 웹훅. 확인 단계 요청 때 대표에게 보냅니다.
+- 알림(선택): 이메일(SMTP), Slack, 일반 웹훅. QA 확인 요청 때 대표에게 보냅니다.

@@ -16,6 +16,8 @@ from workspace import WorkspaceManager
 
 class DevelopmentAgent(BaseAgent):
     """풀스택 개발 에이전트 (프론트엔드 + 백엔드 통합)"""
+    MODEL_ENV = "DEVELOPMENT_MODEL"  # 개발 담당 모델(예: qwen)
+
 
     def __init__(self, llm_client, github_client):
         super().__init__(llm_client, github_client)

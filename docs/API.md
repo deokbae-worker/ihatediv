@@ -63,7 +63,7 @@ GitHub 웹훅 이벤트 처리 (라벨 변경 → 에이전트 트리거)
 ```
 GET /api/issues
 ```
-`GITHUB_REPOS`(쉼표 구분, 없으면 `GITHUB_REPO`)에 등록된 모든 저장소의 **열린 이슈**를 모아 돌려줍니다(PR은 제외). 쿼리 파라미터는 없습니다.
+`GITHUB_REPOS`(쉼표 구분, 없으면 `GITHUB_REPO`)에 등록된 모든 저장소의 **열린 이슈**와, 저장소마다 최근 **종료(닫힌) 이슈 50개**(`stage/closed` 라벨)를 모아 돌려줍니다(PR은 제외). 쿼리 파라미터는 없습니다.
 
 **Response**
 ```json
@@ -82,7 +82,7 @@ GET /api/issues
   "repos": ["deokbae-worker/ihatediv"]
 }
 ```
-`stage`는 `stage/*` 라벨(없으면 `pending`), `priority`(화면 표기는 "긴급도")는 `priority/*` 라벨(없으면 `보통`)에서 읽습니다.
+`stage`는 `stage/*` 라벨(없으면 `pending`; 옛 라벨은 화면에서 대기로 보임), `priority`(화면 표기는 "중요도")는 `priority/*` 라벨(없으면 `보통`)에서 읽습니다.
 
 ### 단계 변경
 ```
@@ -98,7 +98,7 @@ POST /api/update-stage
   "repo": "deokbae-worker/ihatediv"
 }
 ```
-`stage`는 `pending, kickoff, planning, design, development, qa, deploy, confirm, review, closed` 중 하나이고, `repo`를 생략하면 기본 저장소를 씁니다.
+`stage`는 `pending, planning, development, qa, closed` 중 하나이고, `repo`를 생략하면 기본 저장소를 씁니다. `closed`로 옮기면 GitHub 이슈가 닫히고, 다른 단계로 옮기면 다시 열립니다.
 
 **Response**
 ```json
@@ -239,6 +239,8 @@ GET /health/notifications
 - `LLM_API_KEY`: API 키 (로컬이므로 더미 값 가능)
 - `DEFAULT_MODEL`: 기본 모델명 (default: qwen2.5-coder-32b)
 - `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)
+- `PLANNING_MODEL`: 대기 검토와 기획 및 디자인 모델명 (예: gemma-4-26b-a4b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
+- `DEVELOPMENT_MODEL`: 개발 및 배포 모델명 (예: qwen4-35b-a3b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
 - `SLACK_WEBHOOK_URL`: Slack 알림 웹훅 URL (선택)
 - `WEBHOOK_URL`: 일반 웹훅 URL (선택)
 - `EMAIL_SMTP_SERVER`, `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_RECIPIENTS`: 이메일 알림 (선택)
@@ -280,26 +282,26 @@ GET /health/notifications
 모든 `/api/*`는 `X-API-Key` 인증이 필요하다(Caddy가 주입).
 
 ### 이슈 목록 (`GET /api/issues`) 응답 변경
-각 이슈에 `priority`(긴급도: 높음/보통/낮음)와 `body`(상세 내용)가 포함된다. PR은 제외한다.
+각 이슈에 `priority`(중요도: 높음/보통/낮음)와 `body`(상세 내용)가 포함된다. PR은 제외한다.
 
 ### 이슈 등록 (`POST /api/issues`)
 본문 `{repo, title, description, priority?}`. `priority`는 `높음|보통|낮음`(기본 `보통`)이며 `priority/<값>` 라벨로 저장된다. 그 외 값은 400.
 
 ### 단계 변경 (`POST /api/update-stage`)
-본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. 에이전트가 있는 단계(planning·design·development·qa·deploy)는 에이전트가 실행되고, `confirm`은 확인 요청이 만들어진다. 그 밖의 단계(pending·kickoff·review·closed)는 라벨만 바뀐다. `confirm`이 아닌 곳으로 옮기면 대기 중이던 확인 요청은 취소된다.
+본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. `planning`(기획 및 디자인), `development`(개발 및 배포)는 에이전트가 실행되고, `qa`는 대표에게 화면 확인 요청이 만들어진다. `pending`(직접 옮긴 대기)과 `closed`(종료)는 라벨만 바뀐다. `qa`가 아닌 곳으로 옮기면 대기 중이던 QA 요청은 취소된다. 이슈 등록(`POST /api/issues`) 직후에는 대기 검토가 자동으로 시작된다.
 
-### 긴급도 변경 (`POST /api/update-priority`)
+### 중요도 변경 (`POST /api/update-priority`)
 본문 `{issue_id, repo, priority}`(`repo` 필수). `priority/*` 라벨을 교체하고 `priority_updated`를 방송한다.
 
-### 확인 단계 승인·반려
-배포가 끝나면 이슈가 `confirm`(확인) 단계로 이동하고 확인 요청이 만들어집니다. 대표가 승인하면 `closed`(종료), 반려하면 `review`(재고)로 이동합니다. 자세한 흐름은 [WORKFLOW.md](WORKFLOW.md).
-- `GET /api/approvals`: 확인 대기 목록(`issue_number`, `stage`=`confirm`, `requested_at`, `repo`)
-- `GET /api/approval/{issue}`: 해당 이슈의 확인 요청 상태 (없으면 404)
-- `POST /api/approval/{issue}/approve`: 승인 → 종료. 본문 `{"comment"?, "repo"?}`
-- `POST /api/approval/{issue}/reject`: 반려 → 재고. 반려 사유(`comment`)를 이슈 코멘트로 남깁니다
+### QA 확인 응답 (종료·대기)
+개발 및 배포가 끝나 `qa` 단계가 되면 대표에게 화면 확인 요청이 만들어집니다. **종료**하면 `closed`로 이동하고 GitHub 이슈를 닫으며, **대기**로 돌리면 `pending`으로 되돌리고 대기 검토를 다시 시작합니다(재작업). 자세한 흐름은 [WORKFLOW.md](WORKFLOW.md).
+- `GET /api/approvals`: QA 대기 목록(`issue_number`, `stage`=`qa`, `requested_at`, `repo`)
+- `GET /api/approval/{issue}`: 해당 이슈의 QA 요청 상태 (없으면 404)
+- `POST /api/approval/{issue}/approve`: **종료**. 본문 `{"comment"?, "repo"?}`
+- `POST /api/approval/{issue}/reject`: **대기로 돌림**. `comment`가 사유로 이슈 코멘트에 남음
 - 대기 중인 요청이 없으면 두 API 모두 409를 돌려주고 단계를 옮기지 않습니다
-- `GET /api/approval/history/{issue}`: 승인·반려 이력
-- `POST /api/approval/request`: 확인 요청을 직접 만듭니다(인증 필요, 기본 단계 `confirm`)
+- `GET /api/approval/history/{issue}`: 응답 이력
+- `POST /api/approval/request`: QA 요청을 직접 만듭니다(인증 필요, 기본 단계 `qa`)
 
 ### WebSocket 메시지 (`/ws`)
 클라이언트: `{"type":"ping"}` → 서버 `{"type":"pong"}`.

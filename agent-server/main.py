@@ -52,10 +52,13 @@ notification_manager = get_notification_manager()
 
 # 오케스트레이터는 orchestrator 모듈의 전역 인스턴스 하나만 사용한다 (큐·잠금 공유)
 
+# 대시보드에 보여 주는 닫힌(종료) 이슈의 저장소별 최대 개수 (닫힌 이슈가 쌓여도 목록 조회가 느려지지 않도록)
+CLOSED_ISSUE_LIMIT = 50
+
 # 에이전트가 실제로 처리하는 단계 (그 외 단계는 라벨만 바꾸고 에이전트는 실행하지 않음)
 AGENT_STAGES = {s.value for s in Stage}
 
-# 긴급도(화면 표기) 값과 GitHub 라벨 접두사 (라벨 이름 priority/* 는 기존 호환을 위해 유지)
+# 중요도(화면 표기) 값과 GitHub 라벨 접두사 (라벨 이름 priority/* 는 기존 호환을 위해 유지)
 VALID_PRIORITIES = ("높음", "보통", "낮음")
 PRIORITY_PREFIX = "priority/"
 
@@ -212,12 +215,12 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
         raise HTTPException(status_code=400, detail="title은 필수입니다")
 
     if priority not in VALID_PRIORITIES:
-        raise HTTPException(status_code=400, detail="유효하지 않은 우선순위입니다")
+        raise HTTPException(status_code=400, detail="유효하지 않은 중요도입니다")
 
     logger.info("이슈 생성 요청", repo=repo, title=title, priority=priority)
 
     try:
-        # 선택한 우선순위를 priority/* 라벨로 함께 저장 (동기 호출은 스레드로 실행)
+        # 선택한 중요도를 priority/* 라벨로 함께 저장 (동기 호출은 스레드로 실행)
         issue = await asyncio.to_thread(
             orchestrator.github.create_issue, repo, title, description, [f"{PRIORITY_PREFIX}{priority}"]
         )
@@ -230,6 +233,9 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
             "repo": repo,
             "number": issue.get("number")
         })
+
+        # 대기 검토: 기획부터 할지 바로 개발할지 모델이 판단해 해당 단계로 보낸다
+        _start_agent("pending", issue.get("number"), repo)
 
         return JSONResponse({
             "status": "success",
@@ -253,6 +259,11 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
         for repo in GITHUB_REPOS:
             try:
                 issues = await asyncio.to_thread(orchestrator.github.get_issues, repo, "open")
+                # 종료 단계 이슈는 GitHub에서 닫혀 있으므로 따로 읽는다 (최근 것만)
+                closed = await asyncio.to_thread(
+                    orchestrator.github.get_issues, repo, "closed", ["stage/closed"], CLOSED_ISSUE_LIMIT
+                )
+                issues = issues + closed
 
                 for issue in issues:
                     labels = issue.get("labels", [])
@@ -264,7 +275,7 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
                             stage = label.replace("stage/", "")
                             break
 
-                    # priority/* 라벨에서 우선순위 추출
+                    # priority/* 라벨에서 중요도 추출
                     priority = "보통"  # 기본값
                     for label in labels:
                         if label.startswith("priority/"):
@@ -304,8 +315,8 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
     if not issue_id or not new_stage:
         raise HTTPException(status_code=400, detail="issue_id와 stage는 필수입니다")
 
-    # 유효한 단계인지 확인 (10단계 시스템)
-    valid_stages = ["pending", "kickoff", "planning", "design", "development", "qa", "deploy", "confirm", "review", "closed"]
+    # 유효한 단계인지 확인 (5단계: 대기, 기획 및 디자인, 개발 및 배포, QA, 종료)
+    valid_stages = ["pending", "planning", "development", "qa", "closed"]
     if new_stage not in valid_stages:
         raise HTTPException(status_code=400, detail="유효하지 않은 단계입니다")
 
@@ -317,10 +328,15 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             orchestrator.github.replace_label_group, repo, issue_id, "stage/", f"stage/{new_stage}"
         )
 
-        # 확인 단계가 아닌 곳으로 옮기면 대기 중이던 확인 요청은 취소한다 (패널에 남지 않도록)
-        if new_stage != "confirm":
+        # 종료는 GitHub 이슈를 닫고, 그 밖의 단계로 옮기면(다시 열기 포함) 연다
+        await asyncio.to_thread(
+            orchestrator.github.set_issue_state, repo, issue_id, "closed" if new_stage == "closed" else "open"
+        )
+
+        # QA가 아닌 곳으로 옮기면 대기 중이던 QA 확인 요청은 취소한다 (패널에 남지 않도록)
+        if new_stage != "qa":
             from approval import get_approval_queue
-            get_approval_queue().cancel_approval(issue_id, "confirm")
+            get_approval_queue().cancel_approval(issue_id, "qa")
 
         # 변경이 끝난 뒤에 알린다 (클라이언트 재조회 시 최신 상태가 보이도록)
         await manager.broadcast({
@@ -330,8 +346,9 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             "new_stage": new_stage
         })
 
-        # 에이전트가 있는 단계만 작업 등록
-        _start_agent(new_stage, issue_id, repo)
+        # 에이전트가 있는 단계만 작업 등록. 대기로 직접 옮긴 것은 자동 검토하지 않는다(보류 의도일 수 있음)
+        if new_stage != "pending":
+            _start_agent(new_stage, issue_id, repo)
 
         logger.info("단계 변경 완료", issue_id=issue_id, new_stage=new_stage)
 
@@ -349,7 +366,7 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
 
 @app.post("/api/update-priority")
 async def update_priority(request: Request, api_key: str = Depends(verify_api_key)):
-    """이슈 우선순위 변경 (priority/* 라벨 교체). repo는 필수: 이슈 번호가 저장소마다 겹치기 때문"""
+    """이슈 중요도 변경 (priority/* 라벨 교체). repo는 필수: 이슈 번호가 저장소마다 겹치기 때문"""
     body = await request.json()
 
     issue_id = body.get("issue_id")
@@ -360,9 +377,9 @@ async def update_priority(request: Request, api_key: str = Depends(verify_api_ke
         raise HTTPException(status_code=400, detail="issue_id와 repo는 필수입니다")
 
     if priority not in VALID_PRIORITIES:
-        raise HTTPException(status_code=400, detail="유효하지 않은 우선순위입니다")
+        raise HTTPException(status_code=400, detail="유효하지 않은 중요도입니다")
 
-    logger.info("우선순위 변경 요청", issue_id=issue_id, repo=repo, priority=priority)
+    logger.info("중요도 변경 요청", issue_id=issue_id, repo=repo, priority=priority)
 
     try:
         await asyncio.to_thread(
@@ -384,8 +401,8 @@ async def update_priority(request: Request, api_key: str = Depends(verify_api_ke
         })
 
     except Exception as e:
-        logger.error("우선순위 변경 실패", issue_id=issue_id, repo=repo, error=str(e))
-        raise HTTPException(status_code=500, detail=f"우선순위 변경 실패: {str(e)}")
+        logger.error("중요도 변경 실패", issue_id=issue_id, repo=repo, error=str(e))
+        raise HTTPException(status_code=500, detail=f"중요도 변경 실패: {str(e)}")
 
 
 @app.get("/health")
@@ -513,65 +530,69 @@ async def websocket_endpoint(websocket: WebSocket):
 
 @app.get("/api/approvals")
 async def get_approvals(api_key: str = Depends(verify_api_key)):
-    """확인 대기 중인 요청 목록 (FIFO). 승인하면 종료, 반려하면 재고로 이동"""
+    """QA 확인 대기 목록 (FIFO). 종료하면 이슈가 닫히고, 대기로 돌리면 재작업한다"""
     from approval import get_approval_queue
 
     queue = get_approval_queue()
-    pending = [a for a in queue.get_pending_approvals() if a.get("stage") == "confirm"]
+    pending = [a for a in queue.get_pending_approvals() if a.get("stage") == "qa"]
 
-    logger.info("확인 대기 목록 조회", count=len(pending))
+    logger.info("QA 확인 대기 목록 조회", count=len(pending))
     return JSONResponse({"approvals": pending})
 
 
 @app.get("/api/approval/{issue_number}")
 async def get_approval_status(issue_number: int, api_key: str = Depends(verify_api_key)):
-    """특정 이슈의 확인 요청 상태 조회"""
+    """특정 이슈의 QA 확인 요청 상태 조회"""
     from approval import get_approval_queue
 
     queue = get_approval_queue()
-    status = queue.get_approval_status(issue_number, "confirm")
+    status = queue.get_approval_status(issue_number, "qa")
 
     if not status:
-        raise HTTPException(status_code=404, detail="확인 요청을 찾을 수 없습니다")
+        raise HTTPException(status_code=404, detail="QA 확인 요청을 찾을 수 없습니다")
 
     return JSONResponse({"approval": status})
 
 
-async def _respond_confirmation(issue_number: int, request: Request, approved: bool):
-    """확인 단계 응답 처리: 승인→종료(closed), 반려→재고(review). 반려 사유는 이슈 코멘트로 남긴다"""
+async def _respond_qa(issue_number: int, request: Request, approved: bool):
+    """QA 확인 응답 처리: 종료(approve)→이슈를 닫고 closed, 대기(reject)→pending으로 되돌려 재작업.
+    대기로 돌릴 때는 사유를 이슈 코멘트로 남기고 대기 검토를 다시 시작한다"""
     from approval import get_approval_queue
 
     body = await request.json()
     comment = body.get("comment", "")
 
     queue = get_approval_queue()
-    pending = queue.get_approval_status(issue_number, "confirm")
+    pending = queue.get_approval_status(issue_number, "qa")
     # 대기 중인 요청이 없으면(이미 처리됐거나 취소됨) 단계를 또 옮기지 않는다
     if not pending or pending.get("status") != "pending":
-        raise HTTPException(status_code=409, detail="대기 중인 확인 요청이 없습니다")
+        raise HTTPException(status_code=409, detail="대기 중인 QA 확인 요청이 없습니다")
 
     repo = body.get("repo") or pending.get("repo") or GITHUB_REPO
-    next_stage = "closed" if approved else "review"
+    next_stage = "closed" if approved else "pending"
 
     try:
         await asyncio.to_thread(
             orchestrator.github.replace_label_group, repo, issue_number, "stage/", f"stage/{next_stage}"
         )
+        await asyncio.to_thread(
+            orchestrator.github.set_issue_state, repo, issue_number, "closed" if approved else "open"
+        )
     except Exception as e:
-        logger.error("확인 응답 처리 실패", issue_number=issue_number, error=str(e))
+        logger.error("QA 응답 처리 실패", issue_number=issue_number, error=str(e))
         raise HTTPException(status_code=500, detail=f"단계 이동 실패: {str(e)}")
 
-    result = queue.respond_to_approval(issue_number, "confirm", approved=approved, comment=comment)
+    result = queue.respond_to_approval(issue_number, "qa", approved=approved, comment=comment)
 
     if not approved:
         reason = comment.strip() or "사유 없음"
         try:
             await asyncio.to_thread(
                 orchestrator.github.add_comment, repo, issue_number,
-                f"## ↩️ 반려\n\n대표가 반려해 재고 단계로 이동했습니다.\n\n**사유:** {reason}"
+                f"## ↩️ 대기로 이동\n\n대표가 화면을 확인하고 재작업이 필요하다고 판단해 대기 단계로 돌려보냈습니다.\n\n**사유:** {reason}"
             )
         except Exception as e:
-            logger.warning("반려 코멘트 실패", error=str(e))
+            logger.warning("대기 이동 코멘트 실패", error=str(e))
 
     await manager.broadcast({"type": "issue_updated", "issue_id": issue_number, "repo": repo, "new_stage": next_stage})
     await manager.broadcast({
@@ -581,20 +602,24 @@ async def _respond_confirmation(issue_number: int, request: Request, approved: b
         "status": "approved" if approved else "rejected"
     })
 
-    logger.info("확인 응답 처리", issue_number=issue_number, approved=approved, next_stage=next_stage)
+    # 재작업: 대기 검토를 다시 시작한다
+    if not approved:
+        _start_agent("pending", issue_number, repo)
+
+    logger.info("QA 응답 처리", issue_number=issue_number, approved=approved, next_stage=next_stage)
     return JSONResponse({"status": "success", "approval": result, "new_stage": next_stage})
 
 
 @app.post("/api/approval/{issue_number}/approve")
 async def approve_issue(issue_number: int, request: Request, api_key: str = Depends(verify_api_key)):
-    """확인 승인 → 종료 단계로 이동"""
-    return await _respond_confirmation(issue_number, request, approved=True)
+    """QA 확인 → 종료 (이슈를 닫음)"""
+    return await _respond_qa(issue_number, request, approved=True)
 
 
 @app.post("/api/approval/{issue_number}/reject")
 async def reject_issue(issue_number: int, request: Request, api_key: str = Depends(verify_api_key)):
-    """확인 반려 → 재고 단계로 이동"""
-    return await _respond_confirmation(issue_number, request, approved=False)
+    """QA 확인 → 대기 (재작업)"""
+    return await _respond_qa(issue_number, request, approved=False)
 
 
 @app.get("/api/approval/history/{issue_number}")
@@ -616,7 +641,7 @@ async def request_approval(request: Request, api_key: str = Depends(verify_api_k
     body = await request.json()
 
     issue_number = body.get("issue_number")
-    stage = body.get("stage", "confirm")
+    stage = body.get("stage", "qa")
 
     if not issue_number:
         raise HTTPException(status_code=400, detail="issue_number는 필수입니다")

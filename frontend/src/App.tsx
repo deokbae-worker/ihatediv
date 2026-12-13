@@ -77,8 +77,8 @@ function App() {
   return (
     <ErrorBoundary>
       <div className="flex flex-col min-h-screen bg-crt-bg text-crt-fg font-pixel">
-        {/* 헤더: 로고(좌) - 연결 상태(우) */}
-        <header className="flex items-center justify-between gap-4 px-4 py-3 border-b-2 border-crt-line sm:px-6 lg:px-8">
+        {/* 헤더: 로고(좌) - 연결 상태(우). 스크롤해도 맨 위에 고정 */}
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-4 px-4 py-3 bg-crt-bg border-b-2 border-crt-line sm:px-6 lg:px-8">
           <div className="flex items-center gap-2">
             <span className="font-teko text-3xl font-bold tracking-wide glow">ihatediv</span>
           </div>

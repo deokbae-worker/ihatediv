@@ -91,8 +91,8 @@ class GitHubClient:
             self._handle_github_error(e, "이슈 조회")
             raise
     
-    def get_issues(self, repo: str, state: str = "open", labels: List[str] = None) -> List[Dict[str, Any]]:
-        """이슈 목록 조회"""
+    def get_issues(self, repo: str, state: str = "open", labels: List[str] = None, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        """이슈 목록 조회 (limit이 있으면 앞에서부터 그 개수까지만 읽는다: 닫힌 이슈가 많을 때 API 호출을 줄이기 위함)"""
         try:
             self._check_rate_limit()
             repo_obj = self.client.get_repo(repo)
@@ -103,19 +103,22 @@ class GitHubClient:
             else:
                 issues = repo_obj.get_issues(state=state)
             
-            return [
-                {
+            result = []
+            # GitHub 이슈 API는 PR도 이슈로 돌려주므로 PR은 제외한다
+            for issue in issues:
+                if issue.pull_request:
+                    continue
+                result.append({
                     "number": issue.number,
                     "title": issue.title,
                     "body": issue.body or "",
                     "state": issue.state,
                     "repo": repo,
                     "labels": [label.name for label in issue.labels]
-                }
-                # GitHub 이슈 API는 PR도 이슈로 돌려주므로 PR은 제외한다
-                for issue in issues
-                if not issue.pull_request
-            ]
+                })
+                if limit is not None and len(result) >= limit:
+                    break
+            return result
         except GithubException as e:
             self._handle_github_error(e, "이슈 목록 조회")
             raise
@@ -185,6 +188,18 @@ class GitHubClient:
             return new_labels
         except GithubException as e:
             self._handle_github_error(e, "라벨 교체")
+            raise
+
+    def set_issue_state(self, repo: str, issue_number: int, state: str) -> bool:
+        """이슈를 열거나 닫는다 (이미 그 상태면 호출하지 않는다)"""
+        try:
+            self._check_rate_limit()
+            issue = self.client.get_repo(repo).get_issue(issue_number)
+            if issue.state != state:
+                issue.edit(state=state)
+            return True
+        except GithubException as e:
+            self._handle_github_error(e, "이슈 상태 변경")
             raise
 
     def update_label(self, repo: str, issue_number: int, old_name: str, new_name: str) -> bool:

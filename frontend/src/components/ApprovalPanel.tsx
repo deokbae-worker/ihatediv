@@ -5,7 +5,7 @@ import { issueRef } from '../services/format';
 // 저장소를 아는 요청은 "저장소#번호", 모르면 "#번호"로 부른다
 const approvalRef = (a: PendingApproval) => (a.repo ? issueRef(a.repo, a.issue_number) : `#${a.issue_number}`);
 
-/** 확인 단계에서 대표의 응답을 기다리는 이슈를 보여주고 승인(종료)·반려(재고)하는 패널 (대기 건이 없으면 표시하지 않음) */
+/** QA 단계에서 대표의 화면 확인을 기다리는 이슈를 보여주고 종료(이슈 닫힘)·대기(재작업)로 응답하는 패널 (대기 건이 없으면 표시하지 않음) */
 export function ApprovalPanel() {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -42,7 +42,7 @@ export function ApprovalPanel() {
     setBusy(issueNumber);
     try {
       await api.respondApproval(issueNumber, approve);
-      setMessage({ type: 'success', text: `이슈 ${approvalRef(target)}을(를) ${approve ? '승인해 종료로' : '반려해 재고로'} 옮겼습니다.` });
+      setMessage({ type: 'success', text: `이슈 ${approvalRef(target)}을(를) ${approve ? '종료했습니다(이슈 닫힘).' : '대기로 돌려 재작업합니다.'}` });
       const list = await load();
       if (list) setApprovals(list);
     } catch (error) {
@@ -56,9 +56,9 @@ export function ApprovalPanel() {
   if (approvals.length === 0 && !message) return null;
 
   return (
-    <section className="px-4 sm:px-6 lg:px-8" aria-label="확인 대기">
+    <section className="px-4 sm:px-6 lg:px-8" aria-label="QA 대기">
       <div className="border-2 border-crt-line p-4">
-        <h2 className="text-base font-semibold mb-2">확인 대기 ({approvals.length})</h2>
+        <h2 className="text-base font-semibold mb-2">QA 대기 ({approvals.length})</h2>
         <ul className="space-y-2">
           {approvals.map(a => (
             <li key={a.issue_number} className="flex flex-wrap items-center justify-between gap-2 border border-crt-line p-2">
@@ -70,7 +70,7 @@ export function ApprovalPanel() {
                   onClick={() => void respond(a, true)}
                   className="px-3 py-1 min-h-[44px] border-2 border-crt-line bg-crt-fg/20 hover:bg-crt-fg/30 disabled:opacity-50"
                 >
-                  승인
+                  종료
                 </button>
                 <button
                   type="button"
@@ -78,7 +78,7 @@ export function ApprovalPanel() {
                   onClick={() => void respond(a, false)}
                   className="px-3 py-1 min-h-[44px] border-2 border-crt-line hover:bg-crt-line/10 disabled:opacity-50"
                 >
-                  반려
+                  대기
                 </button>
               </span>
             </li>

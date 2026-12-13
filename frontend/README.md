@@ -1,6 +1,6 @@
 # ihatediv 프론트엔드
 
-이슈 대시보드(10단계 칸반 보드). React 19 + TypeScript + Vite + Tailwind. 전체 구조는 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md), 화면 규칙은 루트 `AGENTS.md` 8장을 보세요.
+이슈 대시보드(5단계 칸반 보드). React 19 + TypeScript + Vite + Tailwind. 전체 구조는 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md), 화면 규칙은 루트 `AGENTS.md` 8장을 보세요.
 
 ```bash
 npm install

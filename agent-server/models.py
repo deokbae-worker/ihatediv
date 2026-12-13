@@ -20,7 +20,7 @@ class IssueSummary(BaseModel):
     title: str = Field(..., description="이슈 제목")
     stage: str = Field(..., description="작업 단계 (planning, design, development, qa, deploy 등)")
     repo: str = Field(..., description="저장소 경로 (owner/repo)")
-    priority: str = Field(default="보통", description="긴급도 (높음, 보통, 낮음)")
+    priority: str = Field(default="보통", description="중요도 (높음, 보통, 낮음)")
     body: str = Field(default="", description="이슈 상세 내용")
     labels: List[str] = Field(default_factory=list, description="라벨 목록")
 

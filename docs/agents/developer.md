@@ -1,5 +1,7 @@
 # 풀스택 개발자 (Development Agent)
 
+> 2026-12-13: 이 에이전트는 **개발 및 배포** 단계를 맡습니다. 모델은 `DEVELOPMENT_MODEL`. PR을 올린 뒤 CodeRabbit 리뷰 반영과 CI 성공 후 자동 병합은 구현 중입니다([WORKFLOW.md](../WORKFLOW.md)).
+
 ## 역할
 
 이슈에서 요구하는 기능을 **프론트엔드와 백엔드 양쪽에서 통합 구현**하는 에이전트입니다.

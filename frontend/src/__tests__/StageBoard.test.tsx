@@ -35,10 +35,14 @@ function Harness({ initial }: { initial: ApiIssue[] }) {
 describe('StageBoard', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('10개의 단계별 컬럼이 표시된다', () => {
+  it('5개의 단계별 컬럼이 표시된다', () => {
     render(<Harness initial={[]} />);
-    for (const name of ['대기', '착수', '기획', '디자인', '개발', 'QA', '배포', '확인', '재고', '종료']) {
+    for (const name of ['대기', '기획 및 디자인', '개발 및 배포', 'QA', '종료']) {
       expect(screen.getByText(name)).toBeInTheDocument();
+    }
+    // 옛 10단계 이름은 더 이상 없다
+    for (const name of ['착수', '재고', '확인', '배포']) {
+      expect(screen.queryByText(name)).not.toBeInTheDocument();
     }
   });
 
@@ -52,14 +56,14 @@ describe('StageBoard', () => {
     expect(screen.getAllByText('이슈가 없습니다').length).toBeGreaterThan(0);
   });
 
-  it('같은 칸에서는 긴급도가 높은 이슈가 위에 온다', () => {
+  it('같은 칸에서는 중요도가 높은 이슈가 위에 온다', () => {
     render(<Harness initial={baseIssues} />);
     const cards = screen.getAllByRole('group');
     const planning = cards.filter(c => c.getAttribute('aria-label')?.includes('급한 일') || c.getAttribute('aria-label')?.includes('낮은 일'));
     expect(planning[0]).toHaveAccessibleName('이슈 a#2: 급한 일');
   });
 
-  it('상세 창에서 긴급도를 바꾸면 저장소와 함께 API를 호출한다', async () => {
+  it('상세 창에서 중요도를 바꾸면 저장소와 함께 API를 호출한다', async () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
     await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
@@ -70,20 +74,20 @@ describe('StageBoard', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('긴급도 변경이 실패하면 원래 값으로 되돌리고 오류를 알린다', async () => {
+  it('중요도 변경이 실패하면 원래 값으로 되돌리고 오류를 알린다', async () => {
     vi.mocked(api.updatePriority).mockRejectedValueOnce(new Error('fail'));
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
     await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
     await user.click(screen.getByRole('button', { name: '낮음' }));
     // dnd-kit도 안내용 status 영역을 만들므로 메시지 글자로 찾는다
-    expect(await screen.findByText('긴급도 변경에 실패했습니다. 다시 시도해주세요.')).toBeInTheDocument();
+    expect(await screen.findByText('중요도 변경에 실패했습니다. 다시 시도해주세요.')).toBeInTheDocument();
     // 되돌려졌는지 상세 창을 다시 열어 확인
     await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
     expect(screen.getByRole('button', { name: '높음' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('카드에는 단계·긴급도 선택 상자가 없다', () => {
+  it('카드에는 단계·중요도 선택 상자가 없다', () => {
     render(<Harness initial={baseIssues} />);
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
@@ -136,6 +140,28 @@ describe('StageBoard', () => {
     render(<Harness initial={baseIssues} />);
     await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
     await user.click(screen.getByRole('button', { name: '낮음' }));
-    expect(await screen.findByText('a#2의 긴급도를 낮음(으)로 바꿨습니다.')).toBeInTheDocument();
+    expect(await screen.findByText('a#2의 중요도를 낮음(으)로 바꿨습니다.')).toBeInTheDocument();
+  });
+
+  it('종료 칸은 저장소별로 묶여 기본으로 접혀 있고 펼치면 카드가 보인다', async () => {
+    const user = userEvent.setup();
+    const closed: ApiIssue[] = [
+      { id: 7, title: '끝난 일', stage: 'closed', repo: 'deokbae-worker/a', priority: '보통', labels: [] },
+      { id: 8, title: '또 끝난 일', stage: 'closed', repo: 'deokbae-worker/b', priority: '보통', labels: [] }
+    ];
+    render(<Harness initial={closed} />);
+    const groupA = screen.getByText('a (1)').closest('details') as HTMLDetailsElement;
+    const groupB = screen.getByText('b (1)').closest('details') as HTMLDetailsElement;
+    expect(groupA.open).toBe(false);
+    expect(groupB.open).toBe(false);
+    await user.click(screen.getByText('a (1)'));
+    expect(groupA.open).toBe(true);
+    expect(groupB.open).toBe(false);
+  });
+
+  it('알 수 없는 옛 단계의 이슈는 대기에 보인다', () => {
+    render(<Harness initial={[{ id: 9, title: '옛 이슈', stage: 'design', repo: 'deokbae-worker/a', priority: '보통', labels: [] }]} />);
+    const pending = document.querySelector('[data-stage="pending"]') as HTMLElement;
+    expect(pending).toHaveTextContent('옛 이슈');
   });
 });

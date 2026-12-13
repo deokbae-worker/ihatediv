@@ -15,12 +15,12 @@
   │  Caddy    │ :8080  /api/*, /ws → 백엔드 / 그 외 → 프론트엔드 빌드(frontend/dist)
   └─────┬─────┘
   ┌─────▼──────────┐       ┌──────────────┐
-  │ FastAPI :8000  │◀─────▶│ GitHub       │ 이슈(단계·긴급도 라벨), 코멘트, PR
+  │ FastAPI :8000  │◀─────▶│ GitHub       │ 이슈(단계·중요도 라벨), 코멘트, PR
   │ 오케스트레이터 │       └──────────────┘
   │ + WebSocket    │       ┌──────────────┐
   └─────┬──────────┘◀─────▶│ LLM 서버     │ LM Studio / Ollama (OpenAI 호환)
         │                  └──────────────┘
-  기획 → 디자인 → 개발 → QA → 배포 → (확인: 대표 승인 → 종료 / 반려 → 재고)
+  대기(검토) → 기획 및 디자인 → 개발 및 배포 → QA(대표 확인) → 종료  (QA에서 "대기"로 돌리면 재작업)
 ```
 
 - 카드를 끌어 단계를 옮기면 해당 단계의 에이전트가 실행되고, 이후 단계는 에이전트가 끝날 때마다 이어서 실행됩니다. 단계별 정의와 구현 현황은 [docs/WORKFLOW.md](docs/WORKFLOW.md)를 보세요.
@@ -32,17 +32,17 @@
 ihatediv/
 ├── frontend/                  # React 19 + Vite + TypeScript + Tailwind (대시보드)
 │   ├── src/
-│   │   ├── components/        # StageBoard, IssueModal, IssueDetailModal, ApprovalPanel, AgentSummary, ConnectionStatus
+│   │   ├── components/        # StageBoard, IssueModal, IssueDetailModal, ApprovalPanel(QA 대기), AgentSummary(현황판), ConnectionStatus
 │   │   ├── hooks/             # useWebSocket, useModalFocus
 │   │   ├── services/          # api(Zod 검증), wsMessages, format
 │   │   └── __tests__/         # Vitest + Testing Library (+ axe)
 │   ├── e2e/                   # Playwright
 │   └── public/                # 글꼴, 담당자 이미지, 아이콘, 매니페스트
 ├── agent-server/              # Python + FastAPI (에이전트 오케스트레이터)
-│   ├── main.py                # API, WebSocket, 웹훅, 확인 단계 승인·반려
+│   ├── main.py                # API, WebSocket, 웹훅, QA 응답(종료·대기)
 │   ├── orchestrator.py        # 단계→에이전트 매핑, 작업 큐, 연쇄 실행, 확인 요청
-│   ├── approval.py            # 확인 단계 승인 요청 저장소 (SQLite)
-│   ├── agents/                # base, planning, design, development, qa, deploy
+│   ├── approval.py            # QA 확인 요청 저장소 (SQLite)
+│   ├── agents/                # base, triage(대기 검토), plan_design(기획 및 디자인), planning, design, development
 │   ├── llm/client.py          # OpenAI 호환 비동기 클라이언트
 │   ├── git_client/client.py   # GitHub 클라이언트 (PyGithub)
 │   └── tests/                 # pytest
@@ -109,7 +109,9 @@ IHATEDIV_API_KEY=your-secret-api-key
 # LLM (LM Studio 또는 Ollama)
 LLM_BASE_URL=http://localhost:1234/v1
 LLM_API_KEY=lm-studio
-DEFAULT_MODEL=qwen2.5-coder-32b        # 에이전트도 이 값을 따름 (AGENT_MODEL로 따로 지정 가능)
+DEFAULT_MODEL=qwen2.5-coder-32b        # 기본 모델. 단계별 지정이 없으면 에이전트도 이 값을 따름
+# PLANNING_MODEL=gemma-4-26b-a4b       # 대기 검토, 기획 및 디자인
+# DEVELOPMENT_MODEL=qwen4-35b-a3b      # 개발 및 배포
 ```
 
 ### GitHub 웹훅 설정 (선택, 현재는 사용하지 않음)
@@ -124,49 +126,47 @@ DEFAULT_MODEL=qwen2.5-coder-32b        # 에이전트도 이 값을 따름 (AGEN
 
 ## 단계별 워크플로우
 
-이슈 등록부터 종료까지 10단계(대기 → 착수 → 기획 → 디자인 → 개발 → QA → 배포 → 확인 → 재고/종료)이며, 단계마다 담당자가 있습니다. 담당자별 정의와 **지금 실제로 자동화된 범위**는 [docs/WORKFLOW.md](docs/WORKFLOW.md)에 표로 정리했습니다.
+이슈는 5단계(**대기 → 기획 및 디자인 → 개발 및 배포 → QA → 종료**)를 지나갑니다. 사람은 셋입니다: 대표 겸 QA 담당자, 기획 및 디자인 담당자, 풀스택 개발자. 단계 정의와 **지금 실제로 자동화된 범위**는 [docs/WORKFLOW.md](docs/WORKFLOW.md)에 표로 정리했습니다.
 
-### 1. 이슈 등록
-대표가 대시보드의 `+` 버튼으로 이슈를 등록합니다(저장소, 제목, 내용, 긴급도). 이슈는 "대기"에 생성됩니다.
+### 1. 대기
+대표가 대시보드의 `+` 버튼으로 이슈를 등록합니다(저장소, 제목, 내용, 중요도). 이슈는 "대기"에 생성되고, **모델이 내용을 읽어 기획부터 할지 바로 개발할지** 판단해 해당 단계로 보냅니다(사유는 이슈 코멘트).
 
-### 2. 기획 · 디자인 · 개발 · QA · 배포 (자동)
-카드를 "기획"으로 끌어 놓으면 에이전트가 이어서 실행됩니다.
+### 2. 기획 및 디자인
+![기획 및 디자인 담당자](frontend/public/images/planner.png)
 
-| 담당 | 하는 일 |
-|---|---|
-| ![기획자](frontend/public/images/planner.png) 기획 | 이슈를 분석해 설계 문서를 이슈 코멘트로 남깁니다 |
-| ![디자이너](frontend/public/images/designer.png) 디자인 | 기획 결과를 바탕으로 UI/UX 설계 문서를 남깁니다 |
-| ![개발자](frontend/public/images/developer.png) 개발 | 설계에 맞춰 코드를 만들고 PR을 생성합니다 |
-| ![QA](frontend/public/images/qa.png) QA | 테스트·빌드와 코드 리뷰로 PASS/FAIL을 판정합니다. FAIL이면 개발로 되돌립니다(같은 단계 연쇄 3회까지) |
-| 배포 | 배포 보고서를 이슈에 남기고 확인 단계로 이동합니다(실제 merge·배포 스크립트 실행은 아직 없음) |
+기획 및 디자인 담당자(gemma 계열 모델, `PLANNING_MODEL`)가 설계 문서와 디자인 문서를 이슈 코멘트로 남기고 다음 단계로 전달합니다.
 
-### 3. 확인 (대표)
+### 3. 개발 및 배포
+![풀스택 개발자](frontend/public/images/developer.png)
+
+풀스택 개발자(qwen 계열 모델, `DEVELOPMENT_MODEL`)가 코드를 만들고 PR을 올립니다. CodeRabbit 코드 리뷰와 CI 성공 뒤 자동 배포까지 끝나면 다음 단계로 넘어갑니다(자동 병합 부분은 구현 중, [docs/WORKFLOW.md](docs/WORKFLOW.md) 참고).
+
+### 4. QA (대표)
 ![대표](frontend/public/images/representative.png)
 
-배포가 끝나면 이슈가 "확인"으로 이동하고, 대표에게 이슈 코멘트와 알림(설정한 경우)이 갑니다. 대시보드 상단의 **확인 대기** 패널에서 배포된 화면을 확인한 뒤:
-- **승인** → "종료"로 이동 (완료)
-- **반려** → "재고"로 이동 (사유가 이슈 코멘트로 남음)
+대표에게 이슈 코멘트와 알림(설정한 경우)이 가고, 대시보드 상단의 **QA 대기** 패널에 올라옵니다. 화면을 확인한 뒤:
+- **종료** → 이슈가 닫히고 "종료"로 이동
+- **대기** → "대기"로 돌아가 재작업 (사유가 이슈 코멘트로 남고 대기 검토를 다시 시작)
 
-### 4. 재고
-반려된 이슈가 모입니다. QA가 확인한 뒤 원하는 단계로 다시 옮깁니다(자동 재배정은 아직 없음).
+### 5. 종료
+정상적으로 끝난 이슈가 모입니다. 저장소별로 접고 펼 수 있고 기본은 접힘입니다(저장소마다 최근 50개).
 
 ## 핵심 목표
 
 **에이전트별 역할 분류로 작업 효율을 높이는 것**
 
-- **기획/디자인 에이전트**: 요구사항 분석, UI/UX 설계
-- **풀스택 개발 에이전트**: 프론트엔드 + 백엔드 통합 구현
-- **QA에이전트**: 테스트, 리뷰, 보고 (자동 테스트 실행 및 pass/fail 판단)
-- **배포 에이전트**: 배포 결과 보고. 이후 대표가 확인 단계에서 승인·반려
+- **기획 및 디자인 에이전트**: 대기 이슈 검토, 요구사항 분석, UI/UX 설계
+- **풀스택 개발 에이전트**: 프론트엔드 + 백엔드 통합 구현, PR 생성
+- **QA는 대표가 직접**: 화면을 확인하고 종료 또는 대기로 응답
 
-각 에이전트가 자신의 전문 영역에서 작업하고, 단계가 바뀌면 다음 에이전트가 자동으로 이어받습니다. QA 실패 시 development 로 피드백 루프가 작동합니다.
+각 에이전트가 자신의 전문 영역에서 작업하고, 단계가 바뀌면 다음 단계가 자동으로 이어집니다. QA에서 "대기"로 돌리면 재작업 프로세스가 다시 돕니다.
 
 ## 기술 스택
 
 - **프론트엔드**: React 19 + Vite + TypeScript + Tailwind (SPA, PWA), 드래그 `@dnd-kit/react`, 응답 검증 Zod
 - **에이전트 서버**: Python + FastAPI (개발자 기기에서 로컬 실행)
-- **LLM 모델**: LM Studio/Ollama가 제공하는 모델 하나를 모든 에이전트가 공유합니다(`.env`의 `DEFAULT_MODEL`, 에이전트만 다르게 하려면 `AGENT_MODEL`). 지금은 qwen 계열(4-bit 양자화)로 개발·검증하고 있으며, 에이전트별로 다른 모델을 자동 배정하는 기능은 없습니다.
-- **데이터 출처**: GitHub Issues 연동 (단계는 `stage/*`, 긴급도는 `priority/*` 라벨)
+- **LLM 모델**: LM Studio/Ollama의 모델을 `.env`로 지정합니다. 기획 및 디자인(대기 검토 포함)은 `PLANNING_MODEL`(gemma-4-26b-a4b 4-bit), 개발 및 배포는 `DEVELOPMENT_MODEL`(qwen4-35b-a3b 4-bit). 없으면 `AGENT_MODEL` → `DEFAULT_MODEL` 순으로 따릅니다. 모델 이름은 LM Studio에 로드된 이름과 같아야 합니다.
+- **데이터 출처**: GitHub Issues 연동 (단계는 `stage/*`, 중요도는 `priority/*` 라벨)
 
 ## 기여
 
@@ -179,6 +179,8 @@ DEFAULT_MODEL=qwen2.5-coder-32b        # 에이전트도 이 값을 따름 (AGEN
 ## 화면 사용법 (2026-12-13)
 - **접속**: Tailscale에 로그인한 기기에서 `https://ryushin0-macbookpro.tail82a564.ts.net/`(tailnet 전용, 인터넷 공개 아님).
 - **단계 이동**: 카드 윗부분을 끌어서 다른 칸에 놓는다(터치는 길게 눌러서 시작).
-- **긴급도 변경 / 상세 내용 보기**: 카드의 "상세보기" 버튼 → 상세 창에서 긴급도(높음·보통·낮음) 선택.
+- **중요도 변경 / 상세 내용 보기**: 카드의 "상세보기" 버튼 → 상세 창에서 중요도(높음·보통·낮음) 선택.
 - **이슈 등록**: 우측 하단 `+` 버튼. 그 위의 `↑` 버튼은 스크롤을 내렸을 때만 나타나는 "맨 위로" 버튼.
-- **확인(승인·반려)**: 배포가 끝나 확인 단계에 온 이슈가 있으면 상단에 "확인 대기" 패널이 나타난다. 승인하면 종료, 반려하면 재고로 이동한다.
+- **QA 확인**: QA 단계에 온 이슈가 있으면 상단에 "QA 대기" 패널이 나타난다. **종료**를 누르면 이슈가 닫히고, **대기**를 누르면 재작업을 위해 대기로 돌아간다.
+- **종료 칸**: 저장소별로 접혀 있고, 눌러서 펼친다.
+- **헤더**: 스크롤해도 맨 위에 고정된다. 현황판은 대기 / 작업(기획 및 디자인 + 개발 및 배포 + QA) / 종료 세 칸이다.

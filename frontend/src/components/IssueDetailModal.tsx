@@ -10,7 +10,7 @@ interface IssueDetailModalProps {
   onPriorityChange: (issue: ApiIssue, priority: IssuePriority) => void;
 }
 
-/** 이슈 상세 창: 이슈 등록 창과 같은 디자인. 내용을 확인하고 긴급도를 바꾼다 (단계는 카드를 끌어서 옮긴다) */
+/** 이슈 상세 창: 이슈 등록 창과 같은 디자인. 내용을 확인하고 중요도를 바꾼다 (단계는 카드를 끌어서 옮긴다) */
 export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }: IssueDetailModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(issue !== null, dialogRef, onClose);
@@ -79,7 +79,7 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
           </div>
 
           <div>
-            <span id="issue-detail-priority" className="block text-sm text-crt-dim mb-1">긴급도</span>
+            <span id="issue-detail-priority" className="block text-sm text-crt-dim mb-1">중요도</span>
             <div className="flex gap-2" role="group" aria-labelledby="issue-detail-priority">
               {PRIORITIES.map(p => (
                 <button

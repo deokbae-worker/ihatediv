@@ -5,30 +5,30 @@ from approval import ApprovalQueue
 def test_rerequest_resets_to_pending(tmp_path):
     """승인된 이슈가 다시 확인 단계에 오면 새 요청이 대기 상태로 시작한다"""
     queue = ApprovalQueue(db_path=str(tmp_path / "a.db"))
-    queue.request_approval(1, "confirm")
-    queue.respond_to_approval(1, "confirm", approved=True)
-    assert queue.is_approved(1, "confirm")
+    queue.request_approval(1, "qa")
+    queue.respond_to_approval(1, "qa", approved=True)
+    assert queue.is_approved(1, "qa")
 
-    queue.request_approval(1, "confirm")
-    assert queue.get_approval_status(1, "confirm")["status"] == "pending"
+    queue.request_approval(1, "qa")
+    assert queue.get_approval_status(1, "qa")["status"] == "pending"
 
 
 def test_cancel_only_affects_pending(tmp_path):
     queue = ApprovalQueue(db_path=str(tmp_path / "a.db"))
-    queue.request_approval(2, "confirm")
-    queue.cancel_approval(2, "confirm")
-    assert queue.get_approval_status(2, "confirm")["status"] == "cancelled"
+    queue.request_approval(2, "qa")
+    queue.cancel_approval(2, "qa")
+    assert queue.get_approval_status(2, "qa")["status"] == "cancelled"
     assert queue.get_pending_approvals() == []
 
-    queue.request_approval(3, "confirm")
-    queue.respond_to_approval(3, "confirm", approved=True)
-    queue.cancel_approval(3, "confirm")
-    assert queue.get_approval_status(3, "confirm")["status"] == "approved"
+    queue.request_approval(3, "qa")
+    queue.respond_to_approval(3, "qa", approved=True)
+    queue.cancel_approval(3, "qa")
+    assert queue.get_approval_status(3, "qa")["status"] == "approved"
 
 
 def test_approval_stores_repo(tmp_path):
     queue = ApprovalQueue(db_path=str(tmp_path / "a.db"))
-    queue.request_approval(3, "confirm", "o/other")
+    queue.request_approval(3, "qa", "o/other")
     assert queue.get_approval_status(3)["repo"] == "o/other"
     assert queue.get_pending_approvals()[0]["repo"] == "o/other"
 
@@ -45,5 +45,5 @@ def test_old_db_without_repo_column_is_migrated(tmp_path):
     conn.commit(); conn.close()
 
     queue = ApprovalQueue(db_path=db)
-    queue.request_approval(4, "confirm", "o/r")
+    queue.request_approval(4, "qa", "o/r")
     assert queue.get_approval_status(4)["repo"] == "o/r"
