@@ -18,9 +18,13 @@ class BaseAgent(ABC):
     def __init__(self, llm_client, github_client):
         self.llm = llm_client
         self.github = github_client
-        # 모델 우선순위: 단계 전용(MODEL_ENV, 예: PLANNING_MODEL) → AGENT_MODEL → DEFAULT_MODEL → 기본값
-        self.model = (
-            (os.getenv(self.MODEL_ENV) if self.MODEL_ENV else None)
+        self.model = self.resolve_model(self.MODEL_ENV)
+
+    @staticmethod
+    def resolve_model(env_name: str = "") -> str:
+        """모델 우선순위: 단계 전용(env_name, 예: PLANNING_MODEL) → AGENT_MODEL → DEFAULT_MODEL → 기본값"""
+        return (
+            (os.getenv(env_name) if env_name else None)
             or os.getenv("AGENT_MODEL")
             or os.getenv("DEFAULT_MODEL")
             or "qwen2.5-coder-32b"

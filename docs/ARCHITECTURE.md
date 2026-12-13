@@ -42,7 +42,7 @@ agent-server/
 ├── health.py, logger.py, metrics.py, policy.py, workspace.py
 │
 ├── agents/              # 단계별 에이전트 (BaseAgent 상속, async execute)
-│   ├── triage.py        # 대기 검토 (기획부터 할지 바로 개발할지 판단)
+│   ├── triage.py        # 대기 검토 (순차 맡기: 기획 및 디자인 → 개발자)
 │   ├── plan_design.py   # 기획 및 디자인 (planning.py → design.py 순서 실행)
 │   ├── planning.py, design.py, development.py
 │
@@ -82,7 +82,7 @@ frontend/e2e/                # Playwright E2E
 ```
 대표: 이슈 등록 (POST /api/issues, 중요도 라벨 포함)
    ▼
-대기: 검토 에이전트(triage)가 읽고 기획 및 디자인 또는 개발 및 배포로 보냄 (사유는 이슈 코멘트)
+대기: 순차 맡기 — gemma(기획 및 디자인)가 먼저 보고, 안 맡으면 qwen(개발)이 보고, 둘 다 안 맡으면 기획부터 (두 판단의 사유를 이슈 코멘트로)
    ▼
 기획 및 디자인: 설계 문서 → 디자인 문서 (이슈 코멘트), 끝나면 개발 및 배포로
    ▼
