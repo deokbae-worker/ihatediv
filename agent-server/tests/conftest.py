@@ -4,10 +4,13 @@
 그러면 GitHubClient.client가 None이 되어, 모킹을 빠뜨린 테스트는 진짜 저장소를 건드리는 대신 오류로 실패한다.
 """
 import os
+import tempfile
 
 os.environ["GITHUB_TOKEN"] = ""
 # 기존 테스트가 새 저장소 온보딩 이슈에 영향받지 않도록 자동 온보딩은 끄고, 해당 테스트만 켠다
 os.environ["ONBOARDING_AUTO"] = "0"
+# 테스트가 실제 승인 DB(approval_queue.db)에 가짜 요청을 남기지 않도록 임시 파일을 쓴다
+os.environ["APPROVAL_DB_PATH"] = os.path.join(tempfile.mkdtemp(prefix="ihd-approval-"), "approval_queue.db")
 
 # 개발자 기기의 .env에 적힌 모델 이름이 테스트 결과에 영향을 주지 않도록 비워 둔다
 # (빈 값이면 "지정 안 됨"으로 취급되고, load_dotenv도 덮어쓰지 않는다. 필요한 테스트는 monkeypatch로 지정한다)
@@ -15,5 +18,4 @@ for _name in ("AGENT_MODEL", "PLANNING_MODEL", "DEVELOPMENT_MODEL", "DEFAULT_MOD
     os.environ[_name] = ""
 
 # 이슈 등록 테스트가 진짜 known_repos.json에 저장소를 남기지 않도록 임시 파일을 쓴다
-import tempfile
 os.environ["KNOWN_REPOS_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-test-"), "known_repos.json")
