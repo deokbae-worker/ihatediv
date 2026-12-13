@@ -10,9 +10,9 @@
 
 ## 인증
 
-모든 API 요청은 GitHub 웹훅 서명 검증을 거칩니다:
-- 헤더: `X-Hub-Signature-256: sha256=<signature>`
-- 계산: `HMAC-SHA256(body, GITHUB_WEBHOOK_SECRET)`
+- **`/api/*`**: `X-API-Key: <IHATEDIV_API_KEY>` 헤더가 필요합니다(없으면 403, 키가 틀리면 403, 서버에 키가 없으면 503). 운영에서는 Caddy가 이 헤더를 붙이므로 브라우저는 신경 쓰지 않아도 됩니다.
+- **`POST /webhook/github`**: GitHub 서명으로 검증합니다. `X-Hub-Signature-256: sha256=<signature>`, 계산은 `HMAC-SHA256(body, GITHUB_WEBHOOK_SECRET)`. `GITHUB_WEBHOOK_SECRET`이 없으면 503, 서명이 틀리면 401.
+- **인증 없음**: `/`, `/health*`, `/ws`(WebSocket)
 
 ## API 엔드포인트
 
@@ -61,13 +61,9 @@ GitHub 웹훅 이벤트 처리 (라벨 변경 → 에이전트 트리거)
 
 ### 이슈 목록 조회
 ```
-GET /api/issues?state=open&labels=stage/planning
+GET /api/issues
 ```
-GitHub 이슈 조회 (단계별 보드용)
-
-**Query Parameters**
-- `state`: 이슈 상태 (open, closed, all)
-- `labels`: 라벨 필터 (쉼표 구분)
+`GITHUB_REPOS`(쉼표 구분, 없으면 `GITHUB_REPO`)에 등록된 모든 저장소의 **열린 이슈**를 모아 돌려줍니다(PR은 제외). 쿼리 파라미터는 없습니다.
 
 **Response**
 ```json
@@ -77,11 +73,16 @@ GitHub 이슈 조회 (단계별 보드용)
       "id": 1,
       "title": "US-3: 기기 설치 페이지",
       "stage": "planning",
-      "labels": ["story", "feat", "stage/planning"]
+      "repo": "deokbae-worker/ihatediv",
+      "priority": "보통",
+      "body": "이슈 본문",
+      "labels": ["priority/보통", "stage/planning"]
     }
-  ]
+  ],
+  "repos": ["deokbae-worker/ihatediv"]
 }
 ```
+`stage`는 `stage/*` 라벨(없으면 `pending`), `priority`(화면 표기는 "긴급도")는 `priority/*` 라벨(없으면 `보통`)에서 읽습니다.
 
 ### 단계 변경
 ```
@@ -93,9 +94,11 @@ POST /api/update-stage
 ```json
 {
   "issue_id": 123,
-  "new_stage": "planning"
+  "stage": "planning",
+  "repo": "deokbae-worker/ihatediv"
 }
 ```
+`stage`는 `pending, kickoff, planning, design, development, qa, deploy, confirm, review, closed` 중 하나이고, `repo`를 생략하면 기본 저장소를 씁니다.
 
 **Response**
 ```json
@@ -117,29 +120,17 @@ WS /ws
 
 **CLIENT → SERVER**
 ```json
-// 단계 변경 요청
-{
-  "type": "update_stage",
-  "issue_id": 123,
-  "new_stage": "planning"
-}
+{ "type": "ping" }
 ```
+서버는 `{"type": "pong"}`으로 답합니다(25초마다 보내 연결이 살아 있는지 확인). 단계 변경은 WebSocket이 아니라 `POST /api/update-stage`로 합니다.
 
-**SERVER → CLIENT**
+**SERVER → CLIENT** (전체 목록은 아래 "추가된 엔드포인트와 메시지"를 보세요)
 ```json
-// 단계 변경 알림
-{
-  "type": "stage_changed",
-  "stage": "planning",
-  "issue": 123
-}
+// 이슈 단계가 바뀜
+{ "type": "issue_updated", "issue_id": 123, "repo": "deokbae-worker/ihatediv", "new_stage": "planning" }
 
-// 이슈 업데이트 알림
-{
-  "type": "issue_updated",
-  "issue_id": 123,
-  "new_stage": "planning"
-}
+// GitHub 웹훅으로 단계 라벨이 붙음
+{ "type": "stage_changed", "stage": "planning", "issue": 123, "repo": "deokbae-worker/ihatediv" }
 ```
 
 ## 헬스 체크
@@ -239,21 +230,25 @@ GET /health/notifications
 
 ### 필수
 - `GITHUB_TOKEN`: GitHub API 토큰 (required)
-- `GITHUB_REPO`: 대상 저장소 (owner/repo 형식, default: deokbae-worker/ihatediv)
+- `GITHUB_REPO`: 대상 저장소 (owner/repo 형식, default: deokbae-worker/ihatediv). 여러 저장소는 `GITHUB_REPOS`(쉼표 구분)로 지정하면 이쪽이 우선합니다
+- `IHATEDIV_API_KEY`: `/api/*` 인증 키 (없으면 모든 API가 503)
+- `GITHUB_WEBHOOK_SECRET`: 웹훅 서명 검증 비밀값 (없으면 웹훅 거부)
 
 ### 선택
 - `LLM_BASE_URL`: LLM API 서버 URL (default: http://localhost:1234/v1, LM Studio)
 - `LLM_API_KEY`: API 키 (로컬이므로 더미 값 가능)
 - `DEFAULT_MODEL`: 기본 모델명 (default: qwen2.5-coder-32b)
+- `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)
 - `SLACK_WEBHOOK_URL`: Slack 알림 웹훅 URL (선택)
 - `WEBHOOK_URL`: 일반 웹훅 URL (선택)
+- `EMAIL_SMTP_SERVER`, `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_RECIPIENTS`: 이메일 알림 (선택)
 
 ## 로깅
 
 모든 API 요청은 구조화된 JSON 로그로 기록:
 - 타임스탬프, 레벨, 메시지, 컨텍스트 데이터
 - 에이전트 실행 결과, 오류 발생 시 스택 트레이스
-- 로그 파일: `logs/agent_server.log`
+- 로그 파일: `logs/backend.log` (`scripts/start-servers.sh`로 띄운 경우)
 
 ## 개발 가이드
 
@@ -261,7 +256,7 @@ GET /health/notifications
    ```bash
    cd agent-server
    source venv/bin/activate
-   uvicorn main:app --reload
+   uvicorn main:app --reload   # 운영은 scripts/start-servers.sh
    ```
 
 2. **API 문서 확인**:
@@ -270,7 +265,7 @@ GET /health/notifications
 
 3. **테스트 실행**:
    ```bash
-   pytest tests/
+   venv/bin/python -m pytest tests/
    ```
 
 4. **헬스 체크**:
@@ -291,16 +286,20 @@ GET /health/notifications
 본문 `{repo, title, description, priority?}`. `priority`는 `높음|보통|낮음`(기본 `보통`)이며 `priority/<값>` 라벨로 저장된다. 그 외 값은 400.
 
 ### 단계 변경 (`POST /api/update-stage`)
-본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. 에이전트가 있는 단계(planning·design·development·qa·deploy)만 작업이 등록된다.
+본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. 에이전트가 있는 단계(planning·design·development·qa·deploy)는 에이전트가 실행되고, `confirm`은 확인 요청이 만들어진다. 그 밖의 단계(pending·kickoff·review·closed)는 라벨만 바뀐다. `confirm`이 아닌 곳으로 옮기면 대기 중이던 확인 요청은 취소된다.
 
 ### 긴급도 변경 (`POST /api/update-priority`)
 본문 `{issue_id, repo, priority}`(`repo` 필수). `priority/*` 라벨을 교체하고 `priority_updated`를 방송한다.
 
-### 승인
-- `GET /api/approvals`: 대기 목록(`issue_number`, `stage`, `requested_at`, `repo`)
-- `POST /api/approval/{issue}/approve`: 승인하고 배포 단계를 이어서 실행(본문 `repo` 생략 시 요청에 저장된 저장소)
-- `POST /api/approval/{issue}/reject`: 거부
-- `POST /api/approval/request`: 승인 요청 생성(인증 필요)
+### 확인 단계 승인·반려
+배포가 끝나면 이슈가 `confirm`(확인) 단계로 이동하고 확인 요청이 만들어집니다. 대표가 승인하면 `closed`(종료), 반려하면 `review`(재고)로 이동합니다. 자세한 흐름은 [WORKFLOW.md](WORKFLOW.md).
+- `GET /api/approvals`: 확인 대기 목록(`issue_number`, `stage`=`confirm`, `requested_at`, `repo`)
+- `GET /api/approval/{issue}`: 해당 이슈의 확인 요청 상태 (없으면 404)
+- `POST /api/approval/{issue}/approve`: 승인 → 종료. 본문 `{"comment"?, "repo"?}`
+- `POST /api/approval/{issue}/reject`: 반려 → 재고. 반려 사유(`comment`)를 이슈 코멘트로 남깁니다
+- 대기 중인 요청이 없으면 두 API 모두 409를 돌려주고 단계를 옮기지 않습니다
+- `GET /api/approval/history/{issue}`: 승인·반려 이력
+- `POST /api/approval/request`: 확인 요청을 직접 만듭니다(인증 필요, 기본 단계 `confirm`)
 
 ### WebSocket 메시지 (`/ws`)
 클라이언트: `{"type":"ping"}` → 서버 `{"type":"pong"}`.

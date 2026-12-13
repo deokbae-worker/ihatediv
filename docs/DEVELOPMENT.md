@@ -49,16 +49,22 @@ uvicorn main:app --reload
 
 ## 3. 테스트 환경 및 실행 정책
 
-### 프론트엔드
-- **린트**: `npm run lint` (oxlint)
-- **빌드 검증**: `npm run build`
+### 프론트엔드 (`frontend/`)
+- **린트**: `npm run lint` (oxlint, 경고 0건 유지)
+- **단위·컴포넌트 테스트**: `npm test -- --run` (Vitest + Testing Library, axe 접근성 포함)
+- **타입·빌드 검증**: `npm run build` (`tsc -b && vite build`)
+- **E2E**: `npm run test:e2e` (Playwright, 서버가 떠 있어야 함)
 
-### 에이전트 서버
-- 일반 테스트는 보류 (나중에 추가 예정)
+### 에이전트 서버 (`agent-server/`)
+- **테스트**: `venv/bin/python -m pytest tests/` (pytest + pytest-asyncio). GitHub·LLM은 모킹하며, `Mock(spec=...)` 없이 만든 모킹은 존재하지 않는 메서드 호출을 잡지 못하므로 새 메서드를 부를 때는 실제 클래스에 있는지 확인한다.
+
+### CI (`.github/workflows/ci.yml`)
+PR마다 frontend(lint, 테스트, 빌드)와 backend(pytest) 잡이 돈다. 문서만 바뀐 PR은 `docs-only` 잡이 대신 통과한다.
 
 ## 4. PR(Pull Request) 체크리스트
-- [ ] `npm run lint` 통과 확인
-- [ ] `npm run build` 통과 확인
+- [ ] `npm run lint`, `npm test -- --run`, `npm run build` 통과 확인
+- [ ] `venv/bin/python -m pytest tests/` 통과 확인
+- [ ] `CHANGELOG.md`와 `frontend/package.json`의 버전 갱신, 관련 문서 갱신
 - [ ] UI 변경 시 전/후 스크린샷 첨부
 
 ## 5. 자주 겪는 트러블슈팅
@@ -71,61 +77,37 @@ uvicorn main:app --reload
 - **원인:** `GITHUB_TOKEN`이 만료되었거나 권한이 없는 경우
 - **해결:** GitHub Personal Access Token 재발급 후 `.env` 파일 업데이트
 
-## 7. 서버 자동 시작 및 외부 접근 (2026-12-12 추가)
+## 6. 서버 실행과 접근 방식
 
-### launchd 서비스 등록
-서버를 자동으로 시작하려면 launchd 설정을 사용합니다:
-
+### 서버 시작·중지·상태
 ```bash
-# launchd 에이전트 등록
-launchctl load ~/Library/LaunchAgents/com.ihatediv.servers.plist
-
-# 상태 확인
-./scripts/start-servers.sh status
-
-# 서버 시작/중지
-./scripts/start-servers.sh start
+./scripts/start-servers.sh start    # 백엔드(uvicorn) + 프론트엔드 빌드 + Caddy + Tailscale Serve
 ./scripts/start-servers.sh stop
+./scripts/start-servers.sh status   # Funnel이 켜져 있으면 경고
 ```
+코드를 바꾼 뒤에는 `stop` → `start`로 재기동해야 반영된다(프론트엔드는 재빌드됨). 로그는 `logs/backend.log`, `logs/caddy.log`, `logs/build.log`.
 
-### Tailscale Funnel을 통한 외부 접근
-로컬 머신에서 실행 중인 서버를 외부에서 접근할 수 있도록 Tailscale Funnel을 사용합니다:
-
-```bash
-# Caddy 리버스 프록시 설정
-caddy start --config scripts/Caddyfile
-
-# Tailscale Funnel 활성화
-tailscale funnel --bg 8080
-```
-
-**외부 접근 URL**:
+### 접근: Tailscale Serve (tailnet 전용)
+인터넷 공개(Funnel)는 쓰지 않는다. Tailscale에 로그인한 기기에서만 접속된다.
 ```
 https://ryushin0-macbookpro.tail82a564.ts.net/
 ```
 
-**라우팅 구조**:
-- `/api/*` → Caddy (8080) → localhost:8000 (백엔드)
-- `/ws/*` → Caddy (8080) → localhost:8000 (WebSocket)
-- `/*` → Caddy (8080) → frontend/dist (프론트엔드)
+**라우팅 구조** (Caddy :8080):
+- `/api/*` → localhost:8000 (백엔드, `X-API-Key` 주입)
+- `/ws`, `/ws/*` → localhost:8000 (WebSocket)
+- 그 외 → `frontend/dist` (SPA 폴백 포함)
+
+개발 서버(`npm run dev`)는 `/api`, `/ws`를 백엔드로 프록시하며, API 인증용으로 `IHATEDIV_API_KEY` 환경변수를 읽는다.
+
+### launchd 자동 시작 (현재 동작하지 않음)
+`~/Library/LaunchAgents/com.ihatediv.servers.plist`가 등록돼 있지만 로그인 시 `start-servers.sh` 실행이 `Operation not permitted`로 실패한다(`logs/launchd.log`, 종료 코드 126). 프로젝트가 `~/Documents` 아래에 있어 macOS의 폴더 접근 제한에 막히는 것으로 보이며, 해결하려면 시스템 설정에서 `/bin/bash`에 전체 디스크 접근 권한을 주거나 프로젝트를 `~/Documents` 밖으로 옮겨야 한다. 그때까지는 부팅 뒤 `./scripts/start-servers.sh start`를 직접 실행한다.
 
 ### API 인증
-모든 API 엔드포인트는 X-API-Key 헤더를 요구합니다:
-
+`/api/*`는 `X-API-Key` 헤더가 필요하다(서버 `.env`의 `IHATEDIV_API_KEY`). 운영에서는 Caddy가 붙이므로 브라우저는 키를 모른다.
 ```bash
-# 환경 변수 설정 (.env)
-IHATEDIV_API_KEY=your-secret-key-here
-
-# API 요청 예시
 curl -H "X-API-Key: your-secret-key" http://localhost:8000/api/issues
 ```
 
-**인증이 필요한 엔드포인트**:
-- `/api/issues` — 이슈 목록 조회
-- `/api/update-stage` — 단계 변경
-- `/api/approvals/*` — 승인 관련
-
-**인증이 불필요한 엔드포인트**:
-- `/health` — 헬스 체크
-- `/` — 루트 경로
-
+**인증이 필요한 엔드포인트**: `/api/*` 전부(이슈, 단계·긴급도 변경, 저장소 목록, 확인 단계 승인·반려 등)
+**인증이 없는 엔드포인트**: `/`, `/health*`, `/ws`(WebSocket, tailnet 전용이라 별도 인증 없음), `/webhook/github`(GitHub 서명으로 검증)

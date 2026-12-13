@@ -1,6 +1,6 @@
 """
 ihatediv Deploy Agent
-배포 승인 확인, PR merge, 배포 결과 보고
+배포 결과 보고 (배포 후 확인 단계의 승인은 오케스트레이터가 요청한다)
 """
 
 from .base import BaseAgent
@@ -14,9 +14,8 @@ class DeployAgent(BaseAgent):
         super().__init__(llm_client, github_client)
         self.system_prompt = """
 You are a deployment agent. Your role is to:
-1. Check deployment approval (approved label)
-2. Merge approved PRs into main
-3. Report deployment results
+1. Summarize what was deployed
+2. Report deployment results
 
 Always respond in your target language.
 """
@@ -59,11 +58,13 @@ Always respond in your target language.
 
 배포 결과를 보고해주세요."""
         
-        response = self.llm.chat(
-            messages=[
+        # chat은 비동기 함수이므로 await 해야 응답 문자열을 받는다
+        response = await self.llm.chat(
+            [
                 {"role": "system", "content": self.system_prompt},
                 {"role": "user", "content": prompt}
-            ]
+            ],
+            model=self.model
         )
         
         return {

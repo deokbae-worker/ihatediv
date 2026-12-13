@@ -205,22 +205,6 @@ def test_github_client_has_add_comment():
     assert callable(getattr(GitHubClient, "add_comment", None))
 
 
-def test_approve_resumes_deploy(client, auth_headers):
-    """승인하면 배포 단계 작업이 등록된다"""
-    with patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "approved"}), \
-         patch("main._start_agent") as mock_start:
-        response = client.post("/api/approval/7/approve", json={"repo": "o/r"}, headers=auth_headers)
-    assert response.status_code == 200
-    mock_start.assert_called_once_with("deploy", 7, "o/r")
-
-
-def test_reject_does_not_start_deploy(client, auth_headers):
-    """거부하면 배포를 시작하지 않는다"""
-    with patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "rejected"}), \
-         patch("main._start_agent") as mock_start:
-        response = client.post("/api/approval/7/reject", json={}, headers=auth_headers)
-    assert response.status_code == 200
-    mock_start.assert_not_called()
 
 
 def test_webhook_rejected_when_secret_not_configured(client):
@@ -239,14 +223,6 @@ def test_webhook_rejects_bad_signature(client):
         )
     assert response.status_code == 401
 
-
-def test_approve_uses_stored_repo(client, auth_headers):
-    """본문에 repo가 없으면 승인 요청에 저장된 저장소로 배포를 재개한다"""
-    with patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "approved"}), \
-         patch("approval.ApprovalQueue.get_approval_status", return_value={"repo": "o/stored"}), \
-         patch("main._start_agent") as mock_start:
-        client.post("/api/approval/9/approve", json={}, headers=auth_headers)
-    mock_start.assert_called_once_with("deploy", 9, "o/stored")
 
 
 def test_issue_list_includes_body(client, auth_headers):
@@ -274,3 +250,54 @@ def test_github_client_excludes_pull_requests():
     gh.client = MagicMock()
     gh.client.get_repo.return_value.get_issues.return_value = [fake_issue(1, False), fake_issue(2, True)]
     assert [i["number"] for i in gh.get_issues("o/r")] == [1]
+
+
+# ---- 확인 단계: 승인 → 종료, 반려 → 재고 ----
+
+def _pending(repo="o/stored"):
+    return {"status": "pending", "repo": repo, "stage": "confirm"}
+
+
+def test_approve_moves_issue_to_closed(client, auth_headers):
+    """승인하면 종료(closed)로 옮기고 배포를 다시 시작하지 않는다"""
+    with patch("approval.ApprovalQueue.get_approval_status", return_value=_pending()), \
+         patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "approved"}), \
+         patch("main.orchestrator.github.replace_label_group", return_value=[]) as mock_replace, \
+         patch("main._start_agent") as mock_start:
+        response = client.post("/api/approval/9/approve", json={}, headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json()["new_stage"] == "closed"
+    mock_replace.assert_called_once_with("o/stored", 9, "stage/", "stage/closed")
+    mock_start.assert_not_called()
+
+
+def test_reject_moves_issue_to_review_with_comment(client, auth_headers):
+    """반려하면 재고(review)로 옮기고 사유를 이슈 코멘트로 남긴다"""
+    with patch("approval.ApprovalQueue.get_approval_status", return_value=_pending()), \
+         patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "rejected"}), \
+         patch("main.orchestrator.github.replace_label_group", return_value=[]) as mock_replace, \
+         patch("main.orchestrator.github.add_comment", return_value=True) as mock_comment:
+        response = client.post("/api/approval/9/reject", json={"comment": "색이 틀림"}, headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json()["new_stage"] == "review"
+    mock_replace.assert_called_once_with("o/stored", 9, "stage/", "stage/review")
+    assert "색이 틀림" in mock_comment.call_args.args[2]
+
+
+def test_confirmation_without_pending_request_is_rejected(client, auth_headers):
+    """대기 중인 요청이 없으면 단계를 또 옮기지 않는다 (이중 클릭 방지)"""
+    with patch("approval.ApprovalQueue.get_approval_status", return_value={"status": "approved"}), \
+         patch("main.orchestrator.github.replace_label_group") as mock_replace:
+        response = client.post("/api/approval/9/approve", json={}, headers=auth_headers)
+    assert response.status_code == 409
+    mock_replace.assert_not_called()
+
+
+def test_moving_issue_manually_cancels_pending_confirmation(client, auth_headers):
+    """확인 단계가 아닌 곳으로 직접 옮기면 대기 중이던 확인 요청을 취소한다"""
+    with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
+         patch("main._start_agent"), \
+         patch("approval.ApprovalQueue.cancel_approval") as mock_cancel:
+        client.post("/api/update-stage", json={"issue_id": 4, "stage": "development", "repo": "o/r"}, headers=auth_headers)
+    mock_cancel.assert_called_once_with(4, "confirm")
+

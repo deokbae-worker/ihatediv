@@ -62,7 +62,7 @@ class ApprovalQueue:
                 """)
                 conn.commit()
 
-    def request_approval(self, issue_number: int, stage: str = "deploy", repo: Optional[str] = None) -> Dict[str, Any]:
+    def request_approval(self, issue_number: int, stage: str = "confirm", repo: Optional[str] = None) -> Dict[str, Any]:
         """승인 요청 생성"""
         now = datetime.now(timezone.utc).isoformat()
 
@@ -130,17 +130,17 @@ class ApprovalQueue:
             "comment": comment
         }
 
-    def consume_approval(self, issue_number: int, stage: str = "deploy") -> None:
-        """승인을 사용 처리 (승인된 건만). 다음 배포 때는 새 승인을 받도록 한다"""
+    def cancel_approval(self, issue_number: int, stage: str = "confirm") -> None:
+        """대기 중인 요청을 취소 (사용자가 이슈를 직접 다른 단계로 옮겼을 때)"""
         with self._lock:
             with self._get_connection() as conn:
                 conn.execute("""
-                    UPDATE approval_queue SET status = 'consumed'
-                    WHERE issue_number = ? AND stage = ? AND status = 'approved'
+                    UPDATE approval_queue SET status = 'cancelled'
+                    WHERE issue_number = ? AND stage = ? AND status = 'pending'
                 """, (issue_number, stage))
                 conn.commit()
 
-    def get_approval_status(self, issue_number: int, stage: str = "deploy") -> Optional[Dict[str, Any]]:
+    def get_approval_status(self, issue_number: int, stage: str = "confirm") -> Optional[Dict[str, Any]]:
         """특정 이슈/단계의 승인 상태 조회"""
         with self._lock:
             with self._get_connection() as conn:
@@ -152,7 +152,7 @@ class ApprovalQueue:
 
         return dict(row) if row else None
 
-    def is_approved(self, issue_number: int, stage: str = "deploy") -> bool:
+    def is_approved(self, issue_number: int, stage: str = "confirm") -> bool:
         """승인 여부 확인"""
         approval = self.get_approval_status(issue_number, stage)
         return approval is not None and approval["status"] == "approved"

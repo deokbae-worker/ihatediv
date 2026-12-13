@@ -118,7 +118,7 @@ export const api = {
     return data.approvals;
   },
 
-  /** 배포 승인 또는 거부 */
+  /** 확인 단계 응답: 승인(종료로 이동) 또는 반려(재고로 이동) */
   async respondApproval(issueNumber: number, approve: boolean, comment = ''): Promise<void> {
     await request(`/approval/${issueNumber}/${approve ? 'approve' : 'reject'}`, anyObject, {
       method: 'POST',

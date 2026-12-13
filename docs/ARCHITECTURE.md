@@ -2,240 +2,143 @@
 
 ## 시스템 개요
 
-ihatediv는 이슈 등록부터 배포까지 자동화된 멀티 에이전트 시스템입니다.
+ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동화하는 시스템입니다. 이슈는 GitHub Issues에 저장되고, 단계는 `stage/*` 라벨, 긴급도는 `priority/*` 라벨로 표현합니다. 단계별 정의와 구현 현황은 [WORKFLOW.md](WORKFLOW.md)를 보세요.
 
 ## 전체 구조
 
 ```
-┌─────────────────────────────────────┐
-│  외부 사용자 (수정 요청 전달)        │
-│  - 웹/모바일에서 접근               │
-└───────────────┬───────────────────┘
-                │ (수정 요청)
-         ┌──────▼──────┐
-         │  GitHub      │ ← 이슈/PR 생성, 라벨 변경
-         │  Issues/PR   │
-         └──────┬───────┘
-                │ (웹훅: 라벨 변경 감지)
-         ┌──────▼──────┐
-         │  FastAPI     │ ← 오케스트레이터: 라벨 → 에이전트 매핑
-         │  (Mac Mini)  │
-         └──────┬───────┘
-                │ (에이전트 트리거)
-    ┌───────────┼───────────┬───────────┐
-    ▼           ▼           ▼           ▼
-기획/디자인   개발         QA          배포
-에이전트    에이전트     에이전트    에이전트
-(Qwen4)    (Qwen4)      (Qwen4)    (Qwen4)
+  브라우저 (PC·폰, Tailscale에 로그인한 기기)
+        │  https (tailnet 전용, Tailscale Serve)
+  ┌─────▼─────┐
+  │  Caddy    │  :8080  /api/* → 백엔드 (X-API-Key 주입)
+  │           │         /ws    → 백엔드 (WebSocket)
+  │           │         그 외  → frontend/dist (정적 파일)
+  └─────┬─────┘
+        │
+  ┌─────▼──────────┐        ┌──────────────┐
+  │ FastAPI :8000  │◀──────▶│ GitHub API   │ 이슈·라벨·코멘트·PR (PyGithub)
+  │ 오케스트레이터 │        └──────────────┘
+  │ + WebSocket    │        ┌──────────────┐
+  │                │◀──────▶│ LLM 서버     │ OpenAI 호환 (LM Studio / Ollama)
+  └────────────────┘        └──────────────┘
 ```
+
+- 운영 기기는 현재 개발자의 MacBook Pro(`ryushin0-macbookpro`)입니다. `scripts/start-servers.sh`가 백엔드, 프론트엔드 빌드, Caddy, Tailscale Serve를 띄웁니다.
+- GitHub 웹훅(`POST /webhook/github`)도 구현돼 있지만, Funnel(인터넷 공개)을 끈 상태라 GitHub이 서버에 닿지 못합니다. 에이전트는 **대시보드에서 카드를 옮길 때** 실행되고, 이후 단계는 오케스트레이터가 이어서 실행합니다.
 
 ## 컴포넌트 구조
 
 ### 1. Agent Server (FastAPI)
 ```
 agent-server/
-├── main.py              # FastAPI 앱, 웹훅 엔드포인트
-├── orchestrator.py      # 작업 큐, 에이전트 매핑, 실행
-├── websocket.py         # WebSocket 관리 (실시간 업데이트)
-├── logger.py            # 구조화된 로깅 (JSON)
-├── health.py            # 헬스 체크 (LLM, GitHub API)
-├── notification.py      # 외부 알림 (Slack, 웹훅)
+├── main.py              # FastAPI 앱: API, WebSocket, 웹훅, 확인 단계 승인·반려
+├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, 확인 단계 요청
+├── approval.py          # 확인 단계 승인 요청 저장소 (SQLite)
+├── websocket.py         # WebSocket 연결 관리·방송
+├── auth.py              # X-API-Key 인증
 ├── webhook.py           # GitHub 웹훅 서명 검증
+├── notification.py      # 외부 알림 (이메일, Slack, 웹훅)
+├── health.py, logger.py, metrics.py, policy.py, workspace.py
 │
-├── agents/              # 각 단계별 에이전트
-│   ├── planning.py      # 기획 에이전트
-│   ├── design.py        # 디자인 에이전트
-│   ├── development.py   # 개발 에이전트
-│   ├── qa.py            # QA 에이전트
-│   └── deploy.py        # 배포 에이전트
+├── agents/              # 단계별 에이전트 (BaseAgent 상속, async execute)
+│   ├── planning.py, design.py, development.py, qa.py, deploy.py
 │
-├── llm/                 # LLM 클라이언트
-│   └── client.py        # OpenAI 호환 API (LM Studio, Ollama)
-│
-└── git_client/          # GitHub API 클라이언트
-    └── client.py        # 이슈, 라벨, PR 관리
+├── llm/client.py        # AsyncOpenAI 기반 클라이언트 (재시도 포함)
+├── git_client/client.py # GitHub 클라이언트 (동기 PyGithub, 에이전트·API에서는 스레드로 호출)
+├── cache/               # 에이전트 결과 SQLite 캐시
+└── tests/               # pytest
 ```
 
-### 2. Frontend (React + Vite)
+### 2. Frontend (React 19 + Vite + TypeScript, Tailwind)
 ```
-frontend/
-├── src/
-│   ├── App.tsx          # 메인 앱 (대시보드 단일 페이지)
-│   │
-│   ├── components/      # UI 컴포넌트
-│   │   ├── KanbanBoard.tsx      # 대시보드 (칸반 보드, 5단계)
-│   │   ├── IssueModal.tsx      # 이슈 등록 모달 팝업
-│   │   └── ApprovalPanel.tsx   # 승인 대기열 (미사용)
-│   │
-│   ├── hooks/           # React 훅
-│   │   └── useWebSocket.ts    # WebSocket 연결 관리
-│   │
-│   └── styles/          # CSS 스타일
-│       └── global.css   # 전역 스타일 (CRT 테마, 반응형)
-│
-├── public/
-│   ├── fonts/           # 픽셀 글꼴 (Galmuri11, GalmuriMono11)
-│   └── images/          # 프로필 사진 (단계별 담당자)
-│
-└── tests/               # 테스트 코드
-    ├── App.test.tsx     # 앱 컴포넌트 테스트
-    ├── KanbanBoard.test.tsx  # 칸반보드 테스트
-    └── ...              # 다른 컴포넌트 테스트
+frontend/src/
+├── App.tsx                  # WebSocket 연결(탭당 1개), 이슈 상태, 맨 위로 버튼
+├── components/
+│   ├── StageBoard.tsx       # 10단계 칸반 보드, 드래그 앤 드롭(@dnd-kit/react)
+│   ├── IssueDetailModal.tsx # 이슈 상세 창 (상세 내용, 긴급도 변경)
+│   ├── IssueModal.tsx       # 이슈 등록 창
+│   ├── ApprovalPanel.tsx    # 확인 대기 패널 (승인·반려)
+│   ├── AgentSummary.tsx     # 현황판
+│   ├── ConnectionStatus.tsx # 실시간 연결 상태 표시
+│   └── error/               # ErrorBoundary
+├── hooks/
+│   ├── useWebSocket.ts      # 연결, 하트비트, 재연결
+│   └── useModalFocus.ts     # 모달 포커스 이동·가두기·Escape·복귀
+├── services/
+│   ├── api.ts               # API 클라이언트 (Zod로 응답 검증)
+│   ├── wsMessages.ts        # WebSocket 알림을 화면 상태에 적용 (Zod 검증)
+│   └── format.ts            # 저장소 표기, 이슈 이름(저장소#번호)
+├── styles/global.css        # 전역 스타일 (CRT 테마)
+└── __tests__/               # Vitest + Testing Library (+ axe 접근성)
+frontend/e2e/                # Playwright E2E
 ```
 
 ## 데이터 흐름
 
-### 1. 이슈 생성 → 단계 변경
+### 1. 카드를 옮겨 에이전트 실행
 ```
-사용자: 이슈 생성 (라벨: stage/planning)
-    │
-    ▼
-GitHub: 웹훅 발동 → FastAPI
-    │
-    ▼
-오케스트레이터: 단계 확인 → 기획 에이전트 트리거
-    │
-    ▼
-기획 에이전트: issue 내용 읽기 → LLM 분석 →design 문서 작성
-    │
-    ▼
-GitHub: 라벨 수정 (stage/planning → stage/design)
-    │
-    ▼
-WebSocket: 프론트엔드에 실시간 업데이트
+대시보드: 카드를 "기획" 칸으로 끌어 놓음
+   │  POST /api/update-stage {repo, issue_id, stage}
+   ▼
+FastAPI: stage/* 라벨 교체(GitHub) → WebSocket으로 issue_updated 방송
+   │  에이전트가 있는 단계면 오케스트레이터 큐에 등록
+   ▼
+오케스트레이터: 기획 에이전트 실행 (agent_started 방송)
+   │  LLM 호출 → 이슈 코멘트 → 라벨을 stage/design으로 교체
+   ▼
+오케스트레이터: 바뀐 라벨을 읽어 디자인 에이전트를 이어서 실행 (연쇄, 같은 단계 최대 3회)
+   ▼ ... 개발 → QA(FAIL이면 개발로) → 배포
+배포 성공: stage/confirm으로 이동, 확인 요청(이슈 코멘트·알림·대시보드 패널)
+   ▼
+대표: 승인 → 종료 / 반려 → 재고(사유를 이슈 코멘트로 기록)
 ```
 
-### 2. 에이전트 간 데이터 흐름
-```
-기획_agent → 디자인_agent: 요구사항 명세
-    │
-    ▼
-디자인_agent → 개발_agent: design 문서 (와이어프레임, 스펙)
-    │
-    ▼
-개발_agent → QA_agent: code diff (변경 내용)
-    │
-    ▼
-QA_agent → deploy_agent: approved code (테스트 통과)
-    │
-    ▼
-deploy_agent: CI/CD 파이프라인 실행, 배포
-```
+### 2. 실시간 갱신
+- 서버가 `issue_created`, `issue_updated`, `priority_updated`, `approval_updated`, `agent_started`·`agent_finished`·`agent_failed` 등을 방송합니다([API.md](API.md) 참고).
+- 클라이언트는 알림에 담긴 변경(단계·긴급도)을 먼저 화면에 적용하고, 300ms 뒤 전체 목록을 다시 읽어 맞춥니다.
+- 연결이 끊기면 지수 백오프로 재연결하고, 25초마다 ping을 보내 죽은 연결을 감지합니다.
+
+### 3. 에이전트 간 데이터 흐름
+오케스트레이터가 이슈별 이전 단계 결과(`issue_results`)를 메모리와 SQLite 캐시에 보관하고, 다음 에이전트의 `previous_results`로 넘깁니다. 에이전트는 `BaseAgent._build_prompt()`로 이를 프롬프트에 포함합니다.
 
 ## 에이전트 구조
 
-각 에이전트는 BaseAgent를 상속하며, `_build_prompt()`로 이전 단계 결과를 컨텍스트로 받습니다:
-
 ```python
 class PlanningAgent(BaseAgent):
-    """기획 에이전트"""
-
-    def execute(self, context: Dict[str, Any]) -> AgentResult:
-        # 1. 이슈 정보 추출
-        issue_number = context["issue_number"]
-
-        # 2. 이전 단계 결과 참조 (있는 경우)
-        previous_results = context.get("previous_results", {})
-
-        # 3. 프롬프트 구성
-        prompt = self._build_prompt(issue_number, previous_results)
-
-        # 4. LLM 호출 (재시도 로직 포함)
-        response = self._call_llm(prompt)
-
-        # 5. 결과 파싱 및 저장
-        return AgentResult(success=True, data=response)
+    async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
+        issue = await self.gh("get_issue", repo, issue_number)       # 동기 GitHub 호출은 스레드로
+        prompt = self._build_prompt(system=..., user=..., previous_results=task.get("previous_results"))
+        response = await self.llm.chat(prompt, model=self.model)      # AsyncOpenAI
+        await self.gh("add_comment", repo, issue_number, response)    # 결과를 이슈 코멘트로
+        await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/design")
+        return {"status": "success", "message": response, "data": {...}}
 ```
+
+- 모델은 `AGENT_MODEL`, 없으면 `DEFAULT_MODEL`, 없으면 코드 기본값을 씁니다.
+- QA는 `PASS`면 배포로, `FAIL`이면 개발로 라벨을 바꿉니다. 배포 에이전트는 라벨을 바꾸지 않고, 오케스트레이터가 성공 시 확인 단계로 옮깁니다.
 
 ## 기술 스택
 
-### Backend (Agent Server)
-- **Framework**: FastAPI (Python 3.11+)
-- **LLM**: OpenAI 호환 API (LM Studio, Ollama)
-- **GitHub API**: PyGithub
-- **WebSocket**: fastapi.websockets
-- **로깅**: JSON 구조화 로그 (Python logging)
+### Backend
+- FastAPI (Python 3.11+, CI는 3.11), PyGithub, OpenAI SDK(AsyncOpenAI), SQLite, pytest
 
-### Frontend (Dashboard)
-- **Framework**: React 19 + TypeScript
-- **Build**: Vite
-- **스타일**: Vanilla CSS (CSS Variables, 다크 모드)
-- **테스트**: Vitest + React Testing Library
+### Frontend
+- React 19, TypeScript, Vite, Tailwind CSS, `@dnd-kit/react`(드래그), Zod(응답 검증)
+- 테스트: Vitest + Testing Library + axe, Playwright(E2E), 린트: oxlint
 
-### 외부 연동
-- **GitHub API**: 이슈, 라벨, PR 관리
-- **Webhook**: 이벤트 기반 트리거
-- **Slack/웹훅**: 외부 알림 (선택)
-
-## 배포 구조
-
-### Mac Mini (로컬 서버)
-```
-ihatediv/
-├── agent-server/          # FastAPI 에이전트 서버
-│   ├── venv/             # Python 가상환경
-│   └── .env              # 환경 변수 (git ignore)
-│
-├── frontend/              # React 대시보드
-│   ├── node_modules/     # npm 패키지 (git ignore)
-│   └── dist/             # 프로덕션 빌드
-│
-└── docs/                 # 문서
-    ├── WBS.md             # 프로젝트 구조
-    ├── ARCHITECTURE.md    # 아키텍처 문서
-    └── DEVELOPMENT.md     # 개발 가이드
-```
-
-### 프로세스 관리
-- **launchd**: macOS 시스템 서비스 (자동 시작)
-- **logrotate**: 로그 파일 순환 (90일 유지)
+### 운영
+- Caddy(리버스 프록시·정적 서빙), Tailscale Serve(tailnet 전용), `scripts/start-servers.sh`
 
 ## 보안 고려사항
 
-### 1. 웹훅 서명 검증
-- GitHub의 `X-Hub-Signature-256` 헤더 확인
-- HMAC-SHA256 서명 검증만 trust
+1. **API 인증**: 모든 `/api/*`는 `X-API-Key`가 필요합니다. Caddy가 서버 쪽에서 키를 붙이므로 브라우저에는 키가 없고, 접근 제어는 **tailnet(Tailscale 로그인한 기기만)**이 맡습니다. `IHATEDIV_API_KEY`가 서버에 없으면 모든 API가 503입니다.
+2. **웹훅**: `GITHUB_WEBHOOK_SECRET`이 없으면 503으로 거부하고, 서명(`X-Hub-Signature-256`, HMAC-SHA256)이 틀리면 401입니다.
+3. **`/ws`**: 별도 인증이 없습니다(tailnet 전용이라 미적용).
+4. **토큰·비밀값**은 `agent-server/.env`에만 두고 git에서 제외합니다.
+5. **GitHub 속도 제한**: 대기 중 `sleep`하지 않고 즉시 오류로 돌려줍니다(서버가 멈추지 않도록).
 
-### 2. 토큰 관리
-- GitHub_token: 환경 변수로 관리, git ignore
-- LLM API_key: 로컬이므로 더미 사용 가능
+## 모니터링
 
-### 3. Rate Limit
-- GitHub API: 시간당 5,000 요청
-- LLM 서버: 로컬이므로 제한 없음
-
-## 마이트레이션
-
-### 로그 수집
-```bash
-# 구조화된 JSON 로그
-logs/agent_server.log
-```
-
-### 헬스 체크
-```bash
-# 전체 시스템 상태
-GET /health
-
-# 특정 컴포넌트
-GET /health/llm
-GET /health/github
-```
-
-### 알림
-- Slack: 단계 변경, 실패 알림
-- 웹훅: 커스텀 이벤트 (선택)
-
-## 개발 워크플로우
-
-1. **이슈 생성** → `stage/planning` 라벨
-2. **기획 에이전트** → 디자인 문서 작성
-3. **디자인 에이전트** → 개발 스펙 작성
-4. **개발 에이전트** → code 구현
-5. **QA 에이전트** → 코드 리뷰 (pass/fail)
-6. **deploy 에이전트** → 배포
-
-각 단계에서:
-- GitHub 이슈 코멘트로 결과 기록
-- WebSocket으로 실시간 업데이트
-- 구조화된 로그 수집
+- 로그: `logs/backend.log`(백엔드), `logs/caddy.log`, `logs/build.log`
+- 헬스 체크: `GET /health`, `/health/llm`, `/health/github`, `/health/notifications`
+- 알림(선택): 이메일(SMTP), Slack, 일반 웹훅. 확인 단계 요청 때 대표에게 보냅니다.

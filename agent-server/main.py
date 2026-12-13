@@ -317,6 +317,11 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             orchestrator.github.replace_label_group, repo, issue_id, "stage/", f"stage/{new_stage}"
         )
 
+        # 확인 단계가 아닌 곳으로 옮기면 대기 중이던 확인 요청은 취소한다 (패널에 남지 않도록)
+        if new_stage != "confirm":
+            from approval import get_approval_queue
+            get_approval_queue().cancel_approval(issue_id, "confirm")
+
         # 변경이 끝난 뒤에 알린다 (클라이언트 재조회 시 최신 상태가 보이도록)
         await manager.broadcast({
             "type": "issue_updated",
@@ -508,76 +513,88 @@ async def websocket_endpoint(websocket: WebSocket):
 
 @app.get("/api/approvals")
 async def get_approvals(api_key: str = Depends(verify_api_key)):
-    """대기 중인 승인 요청 목록 (FIFO)"""
+    """확인 대기 중인 요청 목록 (FIFO). 승인하면 종료, 반려하면 재고로 이동"""
     from approval import get_approval_queue
 
     queue = get_approval_queue()
-    pending = queue.get_pending_approvals()
+    pending = [a for a in queue.get_pending_approvals() if a.get("stage") == "confirm"]
 
-    logger.info("승인 요청 목록 조회", count=len(pending))
+    logger.info("확인 대기 목록 조회", count=len(pending))
     return JSONResponse({"approvals": pending})
 
 
 @app.get("/api/approval/{issue_number}")
 async def get_approval_status(issue_number: int, api_key: str = Depends(verify_api_key)):
-    """특정 이슈의 승인 상태 조회"""
+    """특정 이슈의 확인 요청 상태 조회"""
     from approval import get_approval_queue
 
     queue = get_approval_queue()
-    status = queue.get_approval_status(issue_number)
+    status = queue.get_approval_status(issue_number, "confirm")
 
     if not status:
-        raise HTTPException(status_code=404, detail="승인 요청을 찾을 수 없습니다")
+        raise HTTPException(status_code=404, detail="확인 요청을 찾을 수 없습니다")
 
     return JSONResponse({"approval": status})
 
 
-@app.post("/api/approval/{issue_number}/approve")
-async def approve_issue(issue_number: int, request: Request, api_key: str = Depends(verify_api_key)):
-    """이슈 승인"""
+async def _respond_confirmation(issue_number: int, request: Request, approved: bool):
+    """확인 단계 응답 처리: 승인→종료(closed), 반려→재고(review). 반려 사유는 이슈 코멘트로 남긴다"""
     from approval import get_approval_queue
 
     body = await request.json()
     comment = body.get("comment", "")
 
     queue = get_approval_queue()
-    result = queue.respond_to_approval(issue_number, "deploy", approved=True, comment=comment)
+    pending = queue.get_approval_status(issue_number, "confirm")
+    # 대기 중인 요청이 없으면(이미 처리됐거나 취소됨) 단계를 또 옮기지 않는다
+    if not pending or pending.get("status") != "pending":
+        raise HTTPException(status_code=409, detail="대기 중인 확인 요청이 없습니다")
 
-    # 승인되면 보류돼 있던 배포 단계를 이어서 실행 (저장소는 본문에서, 없으면 기본 저장소)
-    stored = queue.get_approval_status(issue_number, "deploy") or {}
-    _start_agent("deploy", issue_number, body.get("repo") or stored.get("repo") or GITHUB_REPO)
+    repo = body.get("repo") or pending.get("repo") or GITHUB_REPO
+    next_stage = "closed" if approved else "review"
 
-    # WebSocket으로 업데이트 알림
+    try:
+        await asyncio.to_thread(
+            orchestrator.github.replace_label_group, repo, issue_number, "stage/", f"stage/{next_stage}"
+        )
+    except Exception as e:
+        logger.error("확인 응답 처리 실패", issue_number=issue_number, error=str(e))
+        raise HTTPException(status_code=500, detail=f"단계 이동 실패: {str(e)}")
+
+    result = queue.respond_to_approval(issue_number, "confirm", approved=approved, comment=comment)
+
+    if not approved:
+        reason = comment.strip() or "사유 없음"
+        try:
+            await asyncio.to_thread(
+                orchestrator.github.add_comment, repo, issue_number,
+                f"## ↩️ 반려\n\n대표가 반려해 재고 단계로 이동했습니다.\n\n**사유:** {reason}"
+            )
+        except Exception as e:
+            logger.warning("반려 코멘트 실패", error=str(e))
+
+    await manager.broadcast({"type": "issue_updated", "issue_id": issue_number, "repo": repo, "new_stage": next_stage})
     await manager.broadcast({
         "type": "approval_updated",
         "issue": issue_number,
-        "status": "approved"
+        "repo": repo,
+        "status": "approved" if approved else "rejected"
     })
 
-    logger.info("승인 처리", issue_number=issue_number, comment=comment)
-    return JSONResponse({"status": "success", "approval": result})
+    logger.info("확인 응답 처리", issue_number=issue_number, approved=approved, next_stage=next_stage)
+    return JSONResponse({"status": "success", "approval": result, "new_stage": next_stage})
+
+
+@app.post("/api/approval/{issue_number}/approve")
+async def approve_issue(issue_number: int, request: Request, api_key: str = Depends(verify_api_key)):
+    """확인 승인 → 종료 단계로 이동"""
+    return await _respond_confirmation(issue_number, request, approved=True)
 
 
 @app.post("/api/approval/{issue_number}/reject")
 async def reject_issue(issue_number: int, request: Request, api_key: str = Depends(verify_api_key)):
-    """이슈 거부"""
-    from approval import get_approval_queue
-
-    body = await request.json()
-    comment = body.get("comment", "")
-
-    queue = get_approval_queue()
-    result = queue.respond_to_approval(issue_number, "deploy", approved=False, comment=comment)
-
-    # WebSocket으로 업데이트 알림
-    await manager.broadcast({
-        "type": "approval_updated",
-        "issue": issue_number,
-        "status": "rejected"
-    })
-
-    logger.info("승인 거부", issue_number=issue_number, comment=comment)
-    return JSONResponse({"status": "success", "approval": result})
+    """확인 반려 → 재고 단계로 이동"""
+    return await _respond_confirmation(issue_number, request, approved=False)
 
 
 @app.get("/api/approval/history/{issue_number}")
@@ -599,7 +616,7 @@ async def request_approval(request: Request, api_key: str = Depends(verify_api_k
     body = await request.json()
 
     issue_number = body.get("issue_number")
-    stage = body.get("stage", "deploy")
+    stage = body.get("stage", "confirm")
 
     if not issue_number:
         raise HTTPException(status_code=400, detail="issue_number는 필수입니다")

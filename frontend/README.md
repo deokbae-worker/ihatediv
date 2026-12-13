@@ -1,3 +1,21 @@
+# ihatediv 프론트엔드
+
+이슈 대시보드(10단계 칸반 보드). React 19 + TypeScript + Vite + Tailwind. 전체 구조는 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md), 화면 규칙은 루트 `AGENTS.md` 8장을 보세요.
+
+```bash
+npm install
+npm run dev            # 개발 서버 (/api, /ws는 localhost:8000으로 프록시, API 키는 IHATEDIV_API_KEY 환경변수)
+npm run lint           # oxlint
+npm test -- --run      # Vitest (+ axe 접근성)
+npm run build          # tsc -b && vite build
+npm run test:e2e       # Playwright
+npm run generate-types # 백엔드 OpenAPI → src/types/api.d.ts
+```
+
+> 아래는 Vite 템플릿이 만든 기본 안내입니다(오래 남아 있던 부분이며 린트 설정 참고용).
+
+---
+
 # React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
