@@ -3,6 +3,15 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.24.3 - 2026-12-14
+
+### 수정
+- 백엔드 로그가 몇 분씩 늦게 기록되던 문제: 로거의 콘솔 출력에 `flush=True`를 줘서 `logs/backend.log`에 바로 쌓이게 했다
+- WebSocket으로 JSON이 아닌 메시지가 오면 로그 인자 이름(`message`)이 겹쳐 `TypeError`가 나고 연결이 끊기던 문제. 인자 이름을 `raw`로 바꿨다
+
+### 추가
+- `tests/test_ws_endpoint.py`: ping에 pong으로 답하는지, 깨진 JSON 뒤에도 연결이 유지되는지 검사
+
 ## 0.24.2 - 2026-12-14
 
 ### 변경
