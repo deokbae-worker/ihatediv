@@ -9,7 +9,7 @@
 ```
  이슈 등록 (대표, 대시보드)
         │
-   대기 ── 검토 에이전트(triage)가 기획부터 할지 바로 개발할지 판단
+   대기 ── 순차 맡기(triage): 기획 및 디자인 담당자가 먼저, 안 맡으면 개발자가 맡을지 판단
         │
    기획 및 디자인 ── plan_design 에이전트 (기획 → 디자인 순서로 실행)
         │
@@ -26,8 +26,9 @@
 ## 단계별 담당자
 
 ### 1. 대기 검토 (Triage Agent)
-- 이슈를 읽고 `planning`(기획 및 디자인) 또는 `development`(바로 개발)로 보내며, 사유를 이슈 코멘트로 남김
-- 판단 형식이 불분명하면 기획부터 진행
+- ① 기획 및 디자인 담당자(`PLANNING_MODEL`)가 먼저 보고 기획·디자인이 필요하면 맡음 → `planning`
+- ② 맡지 않으면 풀스택 개발자(`DEVELOPMENT_MODEL`)가 보고 바로 구현할 수 있으면 맡음 → `development`
+- ③ 둘 다 맡지 않거나 판단 형식이 불분명하면 기획부터 진행. 두 판단과 사유를 이슈 코멘트로 남김
 
 ### 2. 기획 및 디자인 (Plan-Design Agent)
 **직무 설명서**: [docs/agents/planning.md](agents/planning.md), [docs/agents/design.md](agents/design.md)

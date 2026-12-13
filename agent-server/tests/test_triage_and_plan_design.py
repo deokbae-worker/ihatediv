@@ -16,21 +16,61 @@ def _github():
     return gh
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("answer,expected", [
-    ("NEXT: development\nREASON: 작고 명확한 수정입니다.", "development"),
-    ("NEXT: planning\nREASON: 요구사항이 불분명합니다.", "planning"),
-    ("잘 모르겠습니다", "planning"),  # 형식이 틀리면 안전하게 기획부터
-])
-async def test_triage_routes_issue(answer, expected):
+def _llm(*answers):
+    """호출 순서대로 답을 돌려주는 LLM 목 (기록된 model 인자로 누가 판단했는지 확인)"""
     llm = Mock()
-    llm.chat = AsyncMock(return_value=answer)
+    llm.chat = AsyncMock(side_effect=list(answers))
+    return llm
+
+
+@pytest.mark.asyncio
+async def test_planner_claims_and_developer_is_never_asked(monkeypatch):
+    """기획·디자인 담당자가 맡으면 개발자는 보지 않는다 (gemma만 로드)"""
+    monkeypatch.setenv("PLANNING_MODEL", "gemma-test")
+    monkeypatch.setenv("DEVELOPMENT_MODEL", "qwen-test")
+    llm = _llm("CLAIM: yes\nREASON: 요구사항이 불분명합니다.")
     gh = _github()
     result = await TriageAgent(llm, gh).execute({"repo": "o/r", "issue_number": 3})
 
-    assert result["status"] == "success"
-    gh.replace_label_group.assert_called_once_with("o/r", 3, "stage/", f"stage/{expected}")
-    assert "대기 검토" in gh.add_comment.call_args.args[2]
+    assert result["data"]["next_stage"] == "planning"
+    assert llm.chat.await_count == 1 and llm.chat.await_args.kwargs["model"] == "gemma-test"
+    gh.replace_label_group.assert_called_once_with("o/r", 3, "stage/", "stage/planning")
+
+
+@pytest.mark.asyncio
+async def test_developer_claims_after_planner_passes(monkeypatch):
+    """기획 담당자가 안 맡고 개발자가 맡으면 바로 개발 및 배포로 간다 (순서: gemma → qwen)"""
+    monkeypatch.setenv("PLANNING_MODEL", "gemma-test")
+    monkeypatch.setenv("DEVELOPMENT_MODEL", "qwen-test")
+    llm = _llm("CLAIM: no\nREASON: 작고 명확합니다.", "CLAIM: yes\nREASON: 바로 고칠 수 있습니다.")
+    gh = _github()
+    result = await TriageAgent(llm, gh).execute({"repo": "o/r", "issue_number": 3})
+
+    assert result["data"]["next_stage"] == "development"
+    assert [c.kwargs["model"] for c in llm.chat.await_args_list] == ["gemma-test", "qwen-test"]
+    comment = gh.add_comment.call_args.args[2]
+    assert "기획 및 디자인 담당자" in comment and "풀스택 개발자" in comment and "바로 고칠 수 있습니다" in comment
+    gh.replace_label_group.assert_called_once_with("o/r", 3, "stage/", "stage/development")
+
+
+@pytest.mark.asyncio
+async def test_neither_claims_goes_to_planning():
+    llm = _llm("CLAIM: no\nREASON: 단순합니다.", "CLAIM: no\nREASON: 정보가 부족합니다.")
+    gh = _github()
+    result = await TriageAgent(llm, gh).execute({"repo": "o/r", "issue_number": 3})
+    assert result["data"]["next_stage"] == "planning"
+    assert "둘 다 바로 맡지 않아" in gh.add_comment.call_args.args[2]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("planner,developer,expected", [
+    ("모르겠습니다", None, "planning"),                    # 기획 판단 형식 오류 → 기획이 맡는 쪽(안전)
+    ("CLAIM: no\nREASON: x", "모르겠습니다", "planning"),   # 개발자 판단 형식 오류 → 맡지 않음 → 기획
+])
+async def test_unparseable_answers_fall_back_to_planning(planner, developer, expected):
+    llm = _llm(*[a for a in (planner, developer) if a is not None])
+    result = await TriageAgent(llm, _github()).execute({"repo": "o/r", "issue_number": 3})
+    assert result["data"]["next_stage"] == expected
 
 
 @pytest.mark.asyncio

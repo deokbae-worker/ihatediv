@@ -6,3 +6,8 @@
 import os
 
 os.environ["GITHUB_TOKEN"] = ""
+
+# 개발자 기기의 .env에 적힌 모델 이름이 테스트 결과에 영향을 주지 않도록 비워 둔다
+# (빈 값이면 "지정 안 됨"으로 취급되고, load_dotenv도 덮어쓰지 않는다. 필요한 테스트는 monkeypatch로 지정한다)
+for _name in ("AGENT_MODEL", "PLANNING_MODEL", "DEVELOPMENT_MODEL", "DEFAULT_MODEL"):
+    os.environ[_name] = ""
