@@ -23,6 +23,9 @@ class LLMClient:
         self.client = AsyncOpenAI(base_url=self.base_url, api_key=self.api_key)
         self.max_retries = max_retries
         self.timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "600"))
+        # 문서 여러 개나 긴 코드는 4096토큰을 넘어 잘리므로 기본을 넉넉히 둔다 (생각하기를 켠 모델은 생각 토큰도 포함)
+        self.max_tokens = int(os.getenv("LLM_MAX_TOKENS", "16384"))
+        self.temperature = float(os.getenv("LLM_TEMPERATURE", "0.7"))
         self.base_delay = base_delay
     
     async def chat(self, messages: List[Dict[str, str]], model: str = None) -> str:
@@ -38,8 +41,8 @@ class LLMClient:
                 response = await self.client.chat.completions.create(
                     model=model,
                     messages=messages,
-                    temperature=0.7,
-                    max_tokens=4096,
+                    temperature=self.temperature,
+                    max_tokens=self.max_tokens,
                     # 로컬 모델은 JIT 로드(수십 초)와 긴 답변(수 분)이 있어 넉넉히 둔다. 환경변수로 조절
                     timeout=self.timeout
                 )

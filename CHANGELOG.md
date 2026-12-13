@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.23.1 - 2026-12-13
+
+### 수정
+- 모델 답변 최대 토큰이 4096으로 고정돼 문서 여러 개·긴 코드가 잘리던 문제: 기본 16384로 올리고 `LLM_MAX_TOKENS`, `LLM_TEMPERATURE` 환경변수로 조절
+
 ## 0.23.0 - 2026-12-13
 
 ### 추가

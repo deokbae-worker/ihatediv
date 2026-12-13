@@ -28,3 +28,12 @@ async def test_timeout_is_configurable(monkeypatch):
     llm, create = _client_with_response(monkeypatch, "1200")
     await llm.chat([{"role": "user", "content": "hi"}], model="m")
     assert create.call_args.kwargs["timeout"] == 1200.0
+
+
+@pytest.mark.asyncio
+async def test_chat_sends_configured_max_tokens(monkeypatch):
+    """답변이 잘리지 않도록 최대 토큰은 환경변수로 정하고 기본은 16384다"""
+    monkeypatch.delenv("LLM_MAX_TOKENS", raising=False)
+    assert LLMClient().max_tokens == 16384
+    monkeypatch.setenv("LLM_MAX_TOKENS", "2000")
+    assert LLMClient().max_tokens == 2000
