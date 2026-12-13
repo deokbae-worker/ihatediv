@@ -376,3 +376,25 @@ def test_approvals_include_last_agent_comment(client, auth_headers):
         response = client.get("/api/approvals", headers=auth_headers)
     item = next(a for a in response.json()["approvals"] if a["issue_number"] == 901)
     assert "1. 목표는?" in item["last_comment"]
+
+
+def test_status_reports_llm_and_orchestrator_state(client, auth_headers):
+    """비서용 현황은 LLM 상태와 실행 중·대기·PR 감시 작업을 함께 돌려준다"""
+    import main
+
+    state = {"current": {"repo": "o/r", "issue": 1, "stage": "development", "started_at": 0}, "queued": ["o/r#2"], "deliveries": ["o/r#3"]}
+    with patch("health.check_llm_connection", return_value={"status": "healthy"}), \
+         patch.object(main.orchestrator, "status", return_value=state):
+        res = client.get("/api/status", headers=auth_headers)
+    assert res.status_code == 200
+    assert res.json() == {"llm": "healthy", **state}
+
+
+def test_orchestrator_status_lists_running_and_queued():
+    """작업 현황: 실행 중 작업이 없으면 None, 줄 선 작업은 저장소#번호로 보여 준다"""
+    from orchestrator import Orchestrator
+
+    orch = Orchestrator()
+    assert orch.status() == {"current": None, "queued": [], "deliveries": []}
+    orch._queued_tasks.add("o/r:development:5")
+    assert orch.status()["queued"] == ["o/r#5"]

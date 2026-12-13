@@ -43,12 +43,45 @@ const pendingApprovalSchema = z.object({
   last_comment: z.string().nullish()
 });
 
+// 비서용 서버 현황: LLM 상태, 실행 중인 작업(없으면 null), 줄 선 이슈와 PR 감시 중인 이슈(둘 다 저장소#번호)
+const serverStatusSchema = z.object({
+  llm: z.string(),
+  current: z
+    .object({ repo: z.string(), issue: z.number(), stage: z.string(), started_at: z.number() })
+    .nullable(),
+  queued: z.array(z.string()),
+  deliveries: z.array(z.string())
+});
+
 export type RepoInfo = z.infer<typeof repoInfoSchema>;
 export type ApiIssue = z.infer<typeof issueSchema>;
 export type CreatedIssue = z.infer<typeof createdIssueSchema>;
 export type PendingApproval = z.infer<typeof pendingApprovalSchema>;
+export type ServerStatus = z.infer<typeof serverStatusSchema>;
 
 const API_BASE = '/api';
+
+// 마지막으로 받은 이슈 목록을 브라우저에 보관해 두고, 다음에 열 때 먼저 보여 준다 (GitHub 조회는 몇 초 걸린다)
+const ISSUE_CACHE_KEY = 'ihatediv:issues';
+
+export const issueCache = {
+  /** 보관한 목록 (없거나 형식이 맞지 않으면 null) */
+  read(): ApiIssue[] | null {
+    try {
+      const parsed = z.array(issueSchema).safeParse(JSON.parse(localStorage.getItem(ISSUE_CACHE_KEY) ?? 'null'));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  },
+  write(issues: ApiIssue[]) {
+    try {
+      localStorage.setItem(ISSUE_CACHE_KEY, JSON.stringify(issues));
+    } catch {
+      // 저장 공간이 없거나 막혀 있으면 보관만 건너뛴다 (화면 동작에는 영향 없음)
+    }
+  }
+};
 
 async function request<S extends z.ZodType>(path: string, schema: S, options?: RequestInit): Promise<z.infer<S>> {
   const response = await fetch(`${API_BASE}${path}`, {
@@ -87,6 +120,11 @@ export const api = {
   async getIssues(): Promise<ApiIssue[]> {
     const data = await request('/issues', z.object({ issues: z.array(issueSchema) }));
     return data.issues;
+  },
+
+  /** 비서용 서버 현황 조회 */
+  async getStatus(): Promise<ServerStatus> {
+    return request('/status', serverStatusSchema);
   },
 
   /** 이슈 생성 */

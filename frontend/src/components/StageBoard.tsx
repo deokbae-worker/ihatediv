@@ -250,9 +250,20 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
           <Column key={column.id} id={column.id} name={column.name} count={issuesByStage[column.id].length}>
             {column.id === 'closed'
               ? closedByRepo.map(([repo, list]) => (
-                  <details key={repo} className="mb-2 border border-crt-line">
-                    <summary className="px-3 py-2 min-h-[44px] flex items-center cursor-pointer text-sm">
-                      {displayRepo(repo)} ({list.length})
+                  <details key={repo} className="group mb-2 border border-crt-line">
+                    {/* 기본 삼각형 표시를 없애고(list-none) 오른쪽 꺾쇠가 열림 상태에 따라 돌아가게 한다 */}
+                    <summary className="px-3 py-2 min-h-[44px] flex items-center justify-between gap-2 cursor-pointer text-sm list-none [&::-webkit-details-marker]:hidden">
+                      <span>{displayRepo(repo)} ({list.length})</span>
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 24 24"
+                        className="w-4 h-4 shrink-0 text-crt-dim transition-transform group-open:rotate-180 motion-reduce:transition-none"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      >
+                        <path d="M6 9l6 6 6-6" />
+                      </svg>
                     </summary>
                     <div className="p-2">{list.map(renderCard)}</div>
                   </details>
