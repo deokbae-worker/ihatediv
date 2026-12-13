@@ -49,3 +49,11 @@ describe('ApprovalPanel', () => {
     expect(api.respondApproval).toHaveBeenCalledWith(9, false, '사용자는 1인입니다');
   });
 });
+
+describe('ApprovalPanel 마지막 코멘트', () => {
+  it('에이전트의 마지막 코멘트(질문)를 보여 준다', async () => {
+    vi.mocked(api.getApprovals).mockResolvedValue([{ issue_number: 2, stage: 'qa', requested_at: '', last_comment: '1. 목표는 무엇인가요?' }]);
+    render(<ApprovalPanel />);
+    expect(await screen.findByText('1. 목표는 무엇인가요?')).toBeInTheDocument();
+  });
+});

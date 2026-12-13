@@ -38,7 +38,9 @@ const pendingApprovalSchema = z.object({
   issue_number: z.number(),
   stage: z.string(),
   requested_at: z.string(),
-  repo: z.string().nullish()
+  repo: z.string().nullish(),
+  // 에이전트의 마지막 코멘트(질문·결과). 대표가 무엇에 답하는지 보여 주는 데 쓴다
+  last_comment: z.string().nullish()
 });
 
 export type RepoInfo = z.infer<typeof repoInfoSchema>;

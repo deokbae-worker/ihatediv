@@ -66,6 +66,11 @@ export function ApprovalPanel() {
           {approvals.map(a => (
             <li key={a.issue_number} className="flex flex-wrap items-center justify-between gap-2 border border-crt-line p-2">
               <span className="text-sm">이슈 {approvalRef(a)} · {a.stage}</span>
+              {a.last_comment && (
+                <pre className="basis-full whitespace-pre-wrap break-words border border-crt-line p-2 text-sm font-sans max-h-64 overflow-y-auto">
+                  {a.last_comment}
+                </pre>
+              )}
               <label className="basis-full text-sm">
                 <span className="block mb-1">답변 또는 사유 (대기로 돌릴 때 이슈에 남습니다)</span>
                 <textarea
