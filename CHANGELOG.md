@@ -3,6 +3,13 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.24.8 - 2026-12-14
+
+### 수정
+- `.coderabbit.yaml`: 공식 스키마(`schema.v2.json`)에 없는 키(`tone`, `review`, `rules`, `branch_specific_rules`, `review_format` 등)가 많아 CodeRabbit이 설정 전체를 무시하던 문제. 스키마에 맞게 다시 작성하고 검증했다(오류 0건)
+- 한국어 리뷰, 부드러운 `chill` 프로필(서버가 지적을 자동으로 고치므로 지적이 많으면 수정 라운드만 늘어난다), 변경 요청 상태 미사용, 초안 PR 제외
+- 이 프로젝트 기준(`asyncio.to_thread`, 비밀값 로그 금지, 로거 인자 이름 충돌, 접근성, Zod 검증, 테스트가 실제 GitHub·DB를 건드리지 않기)을 경로별 지침으로 지정
+
 ## 0.24.7 - 2026-12-14
 
 ### 수정
