@@ -101,7 +101,7 @@
 - **API 응답**은 Zod로 검증한다(`services/api.ts`, `services/wsMessages.ts`).
 
 ## 9. 운영 규칙 (2026-12-13)
-- **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel(인터넷 공개)은 쓰지 않는다. 그래서 GitHub 웹훅은 서버에 닿지 않으며(Caddy에 웹훅 경로도 없음), 에이전트는 대시보드에서 단계를 옮길 때 실행되고 이후 단계는 서버가 이어서 실행한다.
+- **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel(인터넷 공개)은 쓰지 않는다. 그래서 GitHub 웹훅은 서버에 닿지 않으며(Caddy에 웹훅 경로도 없음), 에이전트는 대시보드에서 단계를 옮길 때 실행되고 이후 단계는 서버가 이어서 실행한다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`로만 열어 같은 네트워크의 다른 기기가 Caddy의 API 키 자동 주입을 거쳐 들어오지 못하게 한다.
 - **서버 실행**: `./scripts/start-servers.sh {start|stop|status}`. 백엔드는 `uvicorn main:app`으로 뜬다.
 - **모델 설정**: 단계 전용(`PLANNING_MODEL`, `DEVELOPMENT_MODEL`) → `AGENT_MODEL` → `DEFAULT_MODEL` 순으로 쓴다.
 - **QA 응답**: QA 단계에서 대표가 응답한다. **종료**는 `stage/closed`로 옮기고 GitHub 이슈를 닫으며, **대기**는 `stage/pending`으로 되돌리고 사유를 이슈 코멘트로 남긴 뒤 대기 검토를 다시 시작한다. 요청은 저장소(`repo`)와 함께 저장된다(`agent-server/approval.py`).
