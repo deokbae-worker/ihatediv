@@ -57,3 +57,16 @@ describe('ApprovalPanel 마지막 코멘트', () => {
     expect(await screen.findByText('1. 목표는 무엇인가요?')).toBeInTheDocument();
   });
 });
+
+describe('ApprovalPanel 질문별 답변', () => {
+  it('질문마다 답변칸을 두고 번호를 붙여 합쳐 보낸다', async () => {
+    vi.mocked(api.getApprovals).mockResolvedValue([
+      { issue_number: 3, stage: 'qa', requested_at: '', last_comment: '## ❓ 온보딩 질문 (1차)\n\n1. 목표는?\n2. 사용자는?' }
+    ]);
+    const user = userEvent.setup();
+    render(<ApprovalPanel />);
+    await user.type(await screen.findByRole('textbox', { name: '1. 목표는?' }), '영화 예매');
+    await user.click(screen.getByRole('button', { name: '대기' }));
+    expect(api.respondApproval).toHaveBeenCalledWith(3, false, '1. 영화 예매\n2. (답변 없음)');
+  });
+});

@@ -5,6 +5,10 @@ import { issueRef } from '../services/format';
 // 저장소를 아는 요청은 "저장소#번호", 모르면 "#번호"로 부른다
 const approvalRef = (a: PendingApproval) => (a.repo ? issueRef(a.repo, a.issue_number) : `#${a.issue_number}`);
 
+// 온보딩 질문 코멘트에서 "1. ..." 형태의 질문 줄만 뽑는다 (질문 코멘트가 아니면 빈 목록)
+const parseQuestions = (text?: string | null): string[] =>
+  text?.startsWith('## ❓ 온보딩 질문') ? text.split('\n').map(l => l.trim()).filter(l => /^\d+[.)]\s*\S/.test(l)) : [];
+
 /** QA 단계에서 대표의 화면 확인을 기다리는 이슈를 보여주고 종료(이슈 닫힘)·대기(재작업)로 응답하는 패널 (대기 건이 없으면 표시하지 않음) */
 export function ApprovalPanel() {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
@@ -13,6 +17,8 @@ export function ApprovalPanel() {
   const [busy, setBusy] = useState<number | null>(null);
   // 이슈별 답변·사유 입력값 (대기로 돌릴 때 이슈 코멘트로 남고, 온보딩 질문의 답변이 된다)
   const [answers, setAnswers] = useState<Record<number, string>>({});
+  // 질문이 여러 개일 때 질문별 답변 (이슈 번호 → 질문 순서 → 답)
+  const [qAnswers, setQAnswers] = useState<Record<number, string[]>>({});
 
   const load = useCallback(async () => {
     try {
@@ -43,8 +49,14 @@ export function ApprovalPanel() {
     const issueNumber = target.issue_number;
     setBusy(issueNumber);
     try {
-      await api.respondApproval(issueNumber, approve, answers[issueNumber] ?? '');
+      // 질문별 답변이 있으면 "번호. 답" 줄로 합쳐 보낸다 (빈 답은 "(답변 없음)")
+      const questions = parseQuestions(target.last_comment);
+      const perQuestion = questions
+        .map((q, i) => `${q.match(/^\d+/)?.[0] ?? i + 1}. ${qAnswers[issueNumber]?.[i]?.trim() || '(답변 없음)'}`)
+        .join('\n');
+      await api.respondApproval(issueNumber, approve, questions.length > 0 ? perQuestion : answers[issueNumber] ?? '');
       setAnswers(prev => ({ ...prev, [issueNumber]: '' }));
+      setQAnswers(prev => ({ ...prev, [issueNumber]: [] }));
       setMessage({ type: 'success', text: `이슈 ${approvalRef(target)}을(를) ${approve ? '종료했습니다(이슈 닫힘).' : '대기로 돌려 재작업합니다.'}` });
       const list = await load();
       if (list) setApprovals(list);
@@ -66,20 +78,43 @@ export function ApprovalPanel() {
           {approvals.map(a => (
             <li key={a.issue_number} className="flex flex-wrap items-center justify-between gap-2 border border-crt-line p-2">
               <span className="text-sm">이슈 {approvalRef(a)} · {a.stage}</span>
-              {a.last_comment && (
-                <pre className="basis-full whitespace-pre-wrap break-words border border-crt-line p-2 text-sm font-sans max-h-64 overflow-y-auto">
-                  {a.last_comment}
-                </pre>
+              {parseQuestions(a.last_comment).length > 0 ? (
+                // 질문마다 답변칸을 둔다
+                parseQuestions(a.last_comment).map((q, i) => (
+                  <label key={q} className="basis-full text-sm">
+                    <span className="block mb-1">{q}</span>
+                    <textarea
+                      value={qAnswers[a.issue_number]?.[i] ?? ''}
+                      onChange={e =>
+                        setQAnswers(prev => {
+                          const next = [...(prev[a.issue_number] ?? [])];
+                          next[i] = e.target.value;
+                          return { ...prev, [a.issue_number]: next };
+                        })
+                      }
+                      rows={2}
+                      className="w-full border-2 border-crt-line bg-screen p-2"
+                    />
+                  </label>
+                ))
+              ) : (
+                <>
+                  {a.last_comment && (
+                    <pre className="basis-full whitespace-pre-wrap break-words border border-crt-line p-2 text-sm font-sans max-h-64 overflow-y-auto">
+                      {a.last_comment}
+                    </pre>
+                  )}
+                  <label className="basis-full text-sm">
+                    <span className="block mb-1">답변 또는 사유 (대기로 돌릴 때 이슈에 남습니다)</span>
+                    <textarea
+                      value={answers[a.issue_number] ?? ''}
+                      onChange={e => setAnswers(prev => ({ ...prev, [a.issue_number]: e.target.value }))}
+                      rows={2}
+                      className="w-full border-2 border-crt-line bg-screen p-2"
+                    />
+                  </label>
+                </>
               )}
-              <label className="basis-full text-sm">
-                <span className="block mb-1">답변 또는 사유 (대기로 돌릴 때 이슈에 남습니다)</span>
-                <textarea
-                  value={answers[a.issue_number] ?? ''}
-                  onChange={e => setAnswers(prev => ({ ...prev, [a.issue_number]: e.target.value }))}
-                  rows={2}
-                  className="w-full border-2 border-crt-line bg-screen p-2"
-                />
-              </label>
               <span className="flex gap-2">
                 <button
                   type="button"
