@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.20.1 - 2026-12-13
+
+### 수정
+- LLM 호출 제한 시간이 30초로 고정돼, 로컬 모델의 JIT 로드(수십 초)나 긴 답변(수 분)이 항상 시간 초과로 실패하던 문제: `LLM_TIMEOUT_SECONDS`(기본 600초)로 조절
+
 ## 0.20.0 - 2026-12-13
 
 ### 변경
