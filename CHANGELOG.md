@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.24.5 - 2026-12-14
+
+### 수정
+- 개발 에이전트가 모델에 보내는 프롬프트가 문자열이 아니라 튜플이던 문제(`user=(...,)`의 끝 쉼표). 이전 단계 결과가 없으면 `content`가 배열이 되어 LM Studio가 `400 'content' array must only contain objects`로 거부했고(CineHouse 온보딩 2/3 실패), 이전 결과가 있으면 튜플이 `('...',)` 글자 그대로 모델에 전달됐다
+- 이 두 경우를 검사하는 테스트 추가
+
 ## 0.24.4 - 2026-12-14
 
 ### 수정

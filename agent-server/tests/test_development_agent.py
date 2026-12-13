@@ -144,6 +144,22 @@ class TestDevelopmentDelivery:
         assert "PR 생성 실패" in result["message"]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("previous_results", [None, {"planning": {"message": "기획 완료"}}])
+    async def test_모델에_보내는_메시지의_content는_문자열이다(self, development_agent, mock_github_client, previous_results):
+        """프롬프트가 튜플이면 content가 배열이 되어 LM Studio가 400으로 거부하고, 이전 결과가 있으면 튜플이 글자 그대로 들어간다"""
+        mock_github_client.create_pr = Mock(return_value={"number": 42, "url": "https://x/pull/42"})
+        with patch.object(development_agent, "_publish", return_value=["test.py"]):
+            await development_agent.execute(
+                {"issue_number": 1, "repo": "test/repo", "previous_results": previous_results}
+            )
+
+        messages = development_agent.llm.chat.call_args.args[0]
+        for message in messages:
+            assert isinstance(message["content"], str)
+        user = messages[1]["content"]
+        assert "('" not in user and ",)" not in user
+
+    @pytest.mark.asyncio
     async def test_fix_pull_request_applies_changes_to_existing_branch(self, development_agent, tmp_path):
         """지적과 CI 실패를 프롬프트에 넣어 고치고 같은 브랜치에 푸시한다"""
         (tmp_path / "a.py").write_text("x = 1\n")
