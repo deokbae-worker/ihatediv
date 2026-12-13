@@ -15,7 +15,8 @@ case "${1:-start}" in
     # 1. 백엔드 (FastAPI, 포트 8000)
     echo "  → 백엔드 시작 (포트 8000)..."
     cd "$PROJECT_DIR/agent-server"
-    nohup venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8000 > "$LOG_DIR/backend.log" 2>&1 &
+    # 127.0.0.1로만 연다: 외부(같은 Wi-Fi 등)는 직접 못 들어오고 같은 맥의 Caddy만 연결한다
+    nohup venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 > "$LOG_DIR/backend.log" 2>&1 &
     echo $! > "$LOG_DIR/backend.pid"
 
     # 2. 프론트엔드 빌드 (정적 파일 서빙용)

@@ -80,11 +80,19 @@ cp .env.example .env
 uvicorn main:app --reload
 ```
 
-실제 운영(백엔드 + 프론트엔드 빌드 + Caddy + Tailscale Serve)은 한 번에:
+처음 설정부터 서버 시작까지(도구 확인, 파이썬·프런트 패키지, `.env` 점검, LM Studio 서버, 서버 시작, 상태 확인)는 명령 하나로 됩니다. 여러 번 실행해도 안전하지만 서버를 껐다 켜므로, 에이전트가 작업 중일 때는 실행하지 마세요.
+
+```bash
+./scripts/setup.sh
+```
+
+서버만 켜고 끄려면(운영: 백엔드 + 프론트엔드 빌드 + Caddy + Tailscale Serve):
 
 ```bash
 ./scripts/start-servers.sh start    # stop, status 도 있음
 ```
+
+백엔드(8000)와 Caddy(8080)는 이 맥 안(127.0.0.1)에서만 열립니다. 대시보드는 Tailscale Serve 주소로만 접속합니다.
 
 테스트:
 

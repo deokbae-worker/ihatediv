@@ -3,6 +3,18 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.24.1 - 2026-12-14
+
+### 수정
+- 보안: 백엔드(8000)와 Caddy(8080)가 모든 네트워크에서 열려 있어, 같은 Wi-Fi의 다른 기기가 Caddy가 자동으로 붙이는 API 키를 거쳐 API를 호출할 수 있었다. 두 곳 모두 `127.0.0.1`로만 열도록 바꿨다(Tailscale Serve 접속은 그대로)
+- API 키 비교를 시간이 일정한 `secrets.compare_digest`로 바꿨다
+
+### 추가
+- `tests/test_auth.py`: API 키 검증 동작(올바른 키, 틀린 키, 키 없음, 서버 키 미설정) 테스트
+
+### 변경
+- README에 `./scripts/setup.sh` 안내와 로컬 전용 바인딩 설명을 추가
+
 ## 0.24.0 - 2026-12-13
 
 ### 추가

@@ -6,6 +6,7 @@ X-API-Key 헤더로 검증
 from fastapi import Security, HTTPException, status
 from fastapi.security import APIKeyHeader
 import os
+import secrets
 
 
 def get_api_key() -> str | None:
@@ -33,7 +34,8 @@ async def verify_api_key(api_key: str = Security(api_key_header)):
             detail="API key is required. Use X-API-Key header."
         )
 
-    if api_key != expected_key:
+    # 일반 비교(!=)는 틀린 위치에 따라 걸리는 시간이 달라 키를 추측당할 수 있어, 시간이 일정한 비교를 쓴다
+    if not secrets.compare_digest(api_key.encode(), expected_key.encode()):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid API key"
