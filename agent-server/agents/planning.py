@@ -60,8 +60,8 @@ Always respond in your target language.
         )
 
         # 다음 단계로 라벨 변경 (planning → design)
-        await self.gh("add_labels", repo, issue_number, ['stage/design'])
-        await self.gh("remove_label", repo, issue_number, 'stage/planning')
+        # stage/* 라벨을 한 번에 교체 (옛 단계 라벨이 남거나 모두 사라지는 일을 막는다)
+        await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/design")
 
         return {
             "status": "success",

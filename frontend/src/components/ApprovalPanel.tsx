@@ -5,7 +5,7 @@ import { issueRef } from '../services/format';
 // 저장소를 아는 요청은 "저장소#번호", 모르면 "#번호"로 부른다
 const approvalRef = (a: PendingApproval) => (a.repo ? issueRef(a.repo, a.issue_number) : `#${a.issue_number}`);
 
-/** 승인 대기 중인 배포 요청을 보여주고 승인·거부하는 패널 (대기 건이 없으면 표시하지 않음) */
+/** 확인 단계에서 대표의 응답을 기다리는 이슈를 보여주고 승인(종료)·반려(재고)하는 패널 (대기 건이 없으면 표시하지 않음) */
 export function ApprovalPanel() {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -42,7 +42,7 @@ export function ApprovalPanel() {
     setBusy(issueNumber);
     try {
       await api.respondApproval(issueNumber, approve);
-      setMessage({ type: 'success', text: `이슈 ${approvalRef(target)} 배포를 ${approve ? '승인' : '거부'}했습니다.` });
+      setMessage({ type: 'success', text: `이슈 ${approvalRef(target)}을(를) ${approve ? '승인해 종료로' : '반려해 재고로'} 옮겼습니다.` });
       const list = await load();
       if (list) setApprovals(list);
     } catch (error) {
@@ -56,9 +56,9 @@ export function ApprovalPanel() {
   if (approvals.length === 0 && !message) return null;
 
   return (
-    <section className="px-4 sm:px-6 lg:px-8" aria-label="배포 승인 대기">
+    <section className="px-4 sm:px-6 lg:px-8" aria-label="확인 대기">
       <div className="border-2 border-crt-line p-4">
-        <h2 className="text-base font-semibold mb-2">배포 승인 대기 ({approvals.length})</h2>
+        <h2 className="text-base font-semibold mb-2">확인 대기 ({approvals.length})</h2>
         <ul className="space-y-2">
           {approvals.map(a => (
             <li key={a.issue_number} className="flex flex-wrap items-center justify-between gap-2 border border-crt-line p-2">
@@ -78,7 +78,7 @@ export function ApprovalPanel() {
                   onClick={() => void respond(a, false)}
                   className="px-3 py-1 min-h-[44px] border-2 border-crt-line hover:bg-crt-line/10 disabled:opacity-50"
                 >
-                  거부
+                  반려
                 </button>
               </span>
             </li>

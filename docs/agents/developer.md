@@ -27,7 +27,7 @@
 
 - **코드**: 실제구현된 프론트엔드/백엔드 코드
 - **_commit message**: PR 또는 커밋 메시지
-- **자동화**: GitHub에 code를 push 하고 PR 생성 (또는 main에 직접 merge)
+- **자동화**: GitHub에 브랜치를 만들어 code를 push 하고 PR 생성 (main에 직접 merge하지 않음)
 
 ## 예시
 

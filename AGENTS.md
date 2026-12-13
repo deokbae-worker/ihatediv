@@ -32,12 +32,12 @@
 ## 3. 기술 스택 및 코딩 원칙
 
 ### 프론트엔드
-- **핵심 스택**: React 19, Vite, TypeScript, Sass/CSS
-- **품질 도구**: oxlint (린트)
+- **핵심 스택**: React 19, Vite, TypeScript, Tailwind CSS(+ `styles/global.css`), `@dnd-kit/react`(드래그), Zod(응답 검증)
+- **품질 도구**: oxlint(린트), Vitest + Testing Library + axe(테스트), Playwright(E2E)
 
 ### 에이전트 서버 (백엔드)
-- **핵심 스택**: Python 3.11+, FastAPI, PyGithub
-- **LLM 연동**: OpenAI 호환 API (LM Studio / Ollama)
+- **핵심 스택**: Python 3.11+, FastAPI, PyGithub, SQLite, pytest
+- **LLM 연동**: OpenAI 호환 API (LM Studio / Ollama), `AsyncOpenAI` 사용. 동기 라이브러리(PyGithub 등)는 `async` 코드에서 `asyncio.to_thread`로 호출한다(이벤트 루프를 막으면 WebSocket이 멈춘다)
 
 ### 코딩 7대 원칙
 1. **엄격한 타입 명시**: TypeScript는 `any` 타입 사용을 절대 금지합니다.
@@ -60,18 +60,20 @@
 ---
 
 ## 5. 프로젝트 도메인 및 기능 명세
-- **서비스 개요**: 이슈 등록부터 배포까지 완전 자동화된 멀티 에이전트 시스템
-- **에이전트 구조**: 기획 → 디자인 → 개발 → QA → 배포 (각 단계별 에이전트가 이전 단계 결과를 컨텍스트로 전달)
-- **데이터 소스**: GitHub Issues/PR 연동
-- **배포**: Mac Mini (launchd 서비스)
+- **서비스 개요**: 이슈 등록부터 배포까지 자동화된 멀티 에이전트 시스템
+- **단계**: 대기 → 착수 → 기획 → 디자인 → 개발 → QA → 배포 → 확인 → 재고 / 종료 (10단계). 정의와 구현 현황은 `docs/WORKFLOW.md`
+- **에이전트 구조**: 기획 → 디자인 → 개발 → QA → 배포 5개 에이전트(각 단계가 이전 단계 결과를 컨텍스트로 전달). 끝나면 오케스트레이터가 이어서 다음 에이전트를 실행하고, QA가 FAIL이면 개발로 되돌린다(같은 단계 연쇄 3회까지)
+- **확인 단계**: 배포가 성공하면 `확인`으로 이동해 대표에게 승인(→종료)·반려(→재고)를 요청한다. 배포 전 승인은 없다
+- **데이터 소스**: GitHub Issues 연동(단계는 `stage/*`, 긴급도는 `priority/*` 라벨)
+- **운영**: 개발자 MacBook Pro에서 `scripts/start-servers.sh`로 실행. Mac Mini용 `deploy.sh`도 있으나 현재 쓰지 않는다
 
 ---
 
 ## 6. 테스트 및 검증 기준
 - 기능 개발 시 반드시 실제 테스트 코드를 함께 작성합니다.
-- PR 생성 전 아래 스크립트가 모두 오류 없이 통과해야 합니다.
-  - **린트 검사**: `npm run lint` (oxlint)
-  - **프로덕션 빌드**: `npm run build`
+- PR 생성 전 아래 검사가 모두 오류 없이 통과해야 합니다.
+  - **프론트엔드**: `npm run lint`(oxlint, 경고 0건), `npm test -- --run`, `npm run build`
+  - **백엔드**: `cd agent-server && venv/bin/python -m pytest tests/`
 
 ---
 
@@ -95,7 +97,8 @@
 - **API 응답**은 Zod로 검증한다(`services/api.ts`, `services/wsMessages.ts`).
 
 ## 9. 운영 규칙 (2026-12-13)
-- **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel(인터넷 공개)은 쓰지 않는다. 그래서 GitHub 웹훅은 서버에 닿지 않으며, 에이전트는 대시보드에서 단계를 옮길 때 실행된다.
+- **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel(인터넷 공개)은 쓰지 않는다. 그래서 GitHub 웹훅은 서버에 닿지 않으며(Caddy에 웹훅 경로도 없음), 에이전트는 대시보드에서 단계를 옮길 때 실행되고 이후 단계는 서버가 이어서 실행한다.
 - **서버 실행**: `./scripts/start-servers.sh {start|stop|status}`. 백엔드는 `uvicorn main:app`으로 뜬다.
 - **모델 설정**: 에이전트는 `AGENT_MODEL`, 없으면 `DEFAULT_MODEL`을 쓴다.
-- **승인**: 배포 단계는 승인이 있어야 실행되며, 승인하면 저장된 저장소에서 이어서 실행되고, 실행 뒤 승인은 소진된다(다음 배포는 다시 승인).
+- **승인**: 배포 **후** 확인 단계에서 받는다. 승인하면 `closed`(종료), 반려하면 `review`(재고)로 이동하고 반려 사유는 이슈 코멘트로 남는다. 승인 요청은 저장소(`repo`)와 함께 저장된다(`agent-server/approval.py`).
+- **자동 시작**: launchd 등록(`com.ihatediv.servers`)은 macOS 폴더 접근 제한으로 실패한다. 부팅 후 `start-servers.sh start`를 직접 실행한다(`docs/DEVELOPMENT.md` 6절).

@@ -135,8 +135,8 @@ Only output the file changes needed. Do not include explanations outside the fil
             pr_url = f"(PR 생성 실패: {str(e)})"
 
         # 다음 단계로 라벨 변경 (development → qa)
-        await self.gh("add_labels", repo, issue_number, ['stage/qa'])
-        await self.gh("remove_label", repo, issue_number, 'stage/development')
+        # stage/* 라벨을 한 번에 교체 (옛 단계 라벨이 남거나 모두 사라지는 일을 막는다)
+        await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/qa")
 
         return {
             "status": "success",

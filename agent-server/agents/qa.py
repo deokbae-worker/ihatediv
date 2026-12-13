@@ -79,8 +79,9 @@ Always respond in your target language.
                 f"상세 출력:\n```\n{test_results.get('details', '')[:2000]}\n```"
             )
 
-            # 코멘트 등록
+            # 코멘트 등록 후 개발 단계로 되돌려 수정 요청 (QA 피드백 루프)
             await self.gh("add_comment", repo, issue_number, failure_msg)
+            await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/development")
 
             return {
                 "status": "error",
@@ -118,12 +119,13 @@ Always respond in your target language.
         # 코멘트 등록
         await self.gh("add_comment", repo, issue_number, result)
 
-        # 라벨 변경 (qa → deploy)
-        await self.gh("add_labels", repo, issue_number, ['stage/deploy'])
+        # 판정에 따라 단계 이동: PASS면 배포, FAIL이면 개발로 되돌려 수정 요청
+        next_stage = "stage/deploy" if verdict == "PASS" else "stage/development"
+        await self.gh("replace_label_group", repo, issue_number, "stage/", next_stage)
         self.workspace.cleanup(repo)
 
         return {
-            "status": "success",
+            "status": "success" if verdict == "PASS" else "error",
             "message": result,
             "data": {
                 "timestamp": test_results.get("timestamp"),
