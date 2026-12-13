@@ -116,6 +116,7 @@ class PlanningAgent(BaseAgent):
 ```
 
 - 모델은 단계 전용(`PLANNING_MODEL`: 대기 검토·기획 및 디자인, `DEVELOPMENT_MODEL`: 개발 및 배포) → `AGENT_MODEL` → `DEFAULT_MODEL` → 코드 기본값 순으로 정합니다.
+- 모든 에이전트는 실행할 때 대상 저장소의 `AGENTS.md`를 읽어 system 프롬프트에 프로젝트 규칙으로 덧붙입니다(`BaseAgent.project_rules`, `GitHubClient.get_agents_md`).
 - 기획 및 디자인은 `PlanDesignAgent`가 기획과 디자인을 순서대로 실행하고 라벨을 마지막에 한 번만 개발 및 배포로 옮깁니다.
 - QA 에이전트와 배포 에이전트는 없습니다. QA는 대표가 하고(서버는 요청만 만듦), 배포는 개발 및 배포 단계가 맡습니다.
 

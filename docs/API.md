@@ -238,6 +238,7 @@ GET /health/notifications
 - `LLM_BASE_URL`: LLM API 서버 URL (default: http://localhost:1234/v1, LM Studio)
 - `LLM_API_KEY`: API 키 (로컬이므로 더미 값 가능)
 - `DEFAULT_MODEL`: 기본 모델명 (default: qwen2.5-coder-32b)
+- `AGENTS_MD_MAX_CHARS`: 대상 저장소의 `AGENTS.md`를 에이전트 프롬프트에 넣을 최대 글자 수 (default: 12000, 넘으면 앞부분만)
 - `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 600, JIT 모델 로드와 긴 답변을 기다릴 수 있게)
 - `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)
 - `PLANNING_MODEL`: 대기 검토와 기획 및 디자인 모델명 (예: gemma-4-26b-a4b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)

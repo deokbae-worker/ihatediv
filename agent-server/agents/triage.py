@@ -58,16 +58,17 @@ REASON: <one short sentence in Korean>
 
         issue = await self.gh("get_issue", repo, issue_number)
         user_text = f"이슈 #{issue_number}: {issue['title']}\n\n{issue['body'][:2000]}"
+        rules = await self.project_rules(repo)
 
         # 1. 기획 및 디자인 담당자가 먼저 본다
-        planner_claim, planner_reason = await self._judge(self.PLANNER_PROMPT, user_text, self.model, default_claim=True)
+        planner_claim, planner_reason = await self._judge(self.system_with_rules(self.PLANNER_PROMPT, rules), user_text, self.model, default_claim=True)
         lines = [f"- 기획 및 디자인 담당자: {'맡겠습니다' if planner_claim else '맡지 않겠습니다'} — {planner_reason}"]
 
         if planner_claim:
             next_stage = "planning"
         else:
             # 2. 맡지 않으면 풀스택 개발자가 본다
-            dev_claim, dev_reason = await self._judge(self.DEVELOPER_PROMPT, user_text, self.developer_model, default_claim=False)
+            dev_claim, dev_reason = await self._judge(self.system_with_rules(self.DEVELOPER_PROMPT, rules), user_text, self.developer_model, default_claim=False)
             lines.append(f"- 풀스택 개발자: {'맡겠습니다' if dev_claim else '맡지 않겠습니다'} — {dev_reason}")
             # 3. 둘 다 맡지 않으면 안전하게 기획부터
             next_stage = "development" if dev_claim else "planning"

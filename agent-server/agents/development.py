@@ -75,8 +75,10 @@ Only output the file changes needed. Do not include explanations outside the fil
         issue = await self.gh("get_issue", repo, issue_number)
 
         # LLM에게 코드 변경안 생성 요청 (이전 단계 결과가 있으면 컨텍스트로 전달)
+        rules = await self.project_rules(repo)
+        system = self.system_with_rules(self.system_prompt, rules)
         prompt = self._build_prompt(
-            system=self.system_prompt,
+            system=system,
             user=(
                 f"이슈 #{issue_number}: {issue['title']}\n\n내용:\n{issue['body']}\n\n"
                 f"위 이슈를 해결하는 코드를 작성해주세요. "
@@ -88,7 +90,11 @@ Only output the file changes needed. Do not include explanations outside the fil
             previous_results=task.get('previous_results') or None,
         )
 
-        response = await self.llm.chat(prompt, model=self.model)
+        # chat은 메시지 목록을 받는다 (문자열을 넘기면 서버가 거부한다)
+        response = await self.llm.chat(
+            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            model=self.model,
+        )
 
         # 응답에서 파일 변경 파싱
         changes = self._parse_changes(response)
@@ -174,8 +180,9 @@ Only output the file changes needed. Do not include explanations outside the fil
             f"{problems}## 지적된 파일의 현재 내용\n{file_context}\n\n"
             f"고칠 파일의 전체 내용을 아래 형식으로 출력하세요:\n\n===FILE: 파일경로===\n파일내용\n===END_FILE==="
         )
+        system = self.system_with_rules(self.system_prompt, await self.project_rules(repo))
         response = await self.llm.chat(
-            [{"role": "system", "content": self.system_prompt}, {"role": "user", "content": prompt}],
+            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             model=self.model,
         )
 
