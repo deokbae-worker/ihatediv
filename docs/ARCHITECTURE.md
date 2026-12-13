@@ -32,7 +32,8 @@ ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동
 ```
 agent-server/
 ├── main.py              # FastAPI 앱: API, WebSocket, 웹훅, QA 응답(종료·대기)
-├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, QA 확인 요청
+├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, QA 확인 요청
+├── delivery.py          # 개발 및 배포: PR의 CI·CodeRabbit 감시, 수정 요청, 병합
 ├── approval.py          # QA 확인 요청 저장소 (SQLite)
 ├── websocket.py         # WebSocket 연결 관리·방송
 ├── auth.py              # X-API-Key 인증
@@ -85,7 +86,7 @@ frontend/e2e/                # Playwright E2E
    ▼
 기획 및 디자인: 설계 문서 → 디자인 문서 (이슈 코멘트), 끝나면 개발 및 배포로
    ▼
-개발 및 배포: 코드 생성 → 브랜치·PR → (구현 중: CodeRabbit 반영, CI 성공 시 자동 병합)
+개발 및 배포: 코드 생성 → 브랜치·PR → 서버가 PR 감시(delivery.py): CI·CodeRabbit 반영(최대 3회) → CI 통과 시 squash 병합
    ▼ 서버가 바뀐 단계 라벨을 읽어 이어서 실행 (같은 단계 연쇄 최대 3회)
 QA: 대표에게 이슈 코멘트·알림, 대시보드 "QA 대기" 패널
    ├─ 종료 → stage/closed, GitHub 이슈 닫힘

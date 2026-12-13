@@ -118,3 +118,60 @@ class TestDevelopmentAgent:
 
         # Then
         assert result["status"] == "error"
+
+
+class TestDevelopmentDelivery:
+    """PR 생성 결과와 PR 수정 라운드"""
+
+    @pytest.mark.asyncio
+    async def test_execute_returns_pr_number_and_does_not_move_stage(self, development_agent, mock_github_client):
+        """PR을 올리면 번호를 돌려주고, 단계 라벨은 병합된 뒤에 서버가 옮기므로 여기서는 옮기지 않는다"""
+        mock_github_client.create_pr = Mock(return_value={"number": 42, "url": "https://x/pull/42"})
+        with patch.object(development_agent, "_publish", return_value=["test.py"]):
+            result = await development_agent.execute({"issue_number": 1, "repo": "test/repo"})
+
+        assert result["status"] == "success"
+        assert result["data"]["pr_number"] == 42
+        assert result["data"]["branch"].startswith("agent/issue-1-")
+        mock_github_client.replace_label_group.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_execute_reports_error_when_pr_creation_fails(self, development_agent, mock_github_client):
+        mock_github_client.create_pr = Mock(side_effect=Exception("422"))
+        with patch.object(development_agent, "_publish", return_value=["test.py"]):
+            result = await development_agent.execute({"issue_number": 1, "repo": "test/repo"})
+        assert result["status"] == "error"
+        assert "PR 생성 실패" in result["message"]
+
+    @pytest.mark.asyncio
+    async def test_fix_pull_request_applies_changes_to_existing_branch(self, development_agent, tmp_path):
+        """지적과 CI 실패를 프롬프트에 넣어 고치고 같은 브랜치에 푸시한다"""
+        (tmp_path / "a.py").write_text("x = 1\n")
+        with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+             patch.object(development_agent, "_publish", return_value=["a.py"]) as publish:
+            ok = await development_agent.fix_pull_request(
+                "test/repo", "agent/issue-1-x", 1,
+                ["test: 1 failed"], [{"id": 1, "path": "a.py", "line": 1, "body": "상수를 이름 있는 값으로"}],
+            )
+
+        assert ok is True
+        prompt = development_agent.llm.chat.call_args.args[0][1]["content"]
+        assert "test: 1 failed" in prompt and "상수를 이름 있는 값으로" in prompt and "x = 1" in prompt
+        assert publish.call_args.args[3] == "agent/issue-1-x"
+        assert publish.call_args.args[6] is True  # 기존 브랜치를 이어서 고침
+
+    @pytest.mark.asyncio
+    async def test_fix_pull_request_returns_false_without_changes(self, development_agent, tmp_path):
+        development_agent.llm.chat = AsyncMock(return_value="고칠 게 없습니다")
+        with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+             patch.object(development_agent, "_publish") as publish:
+            ok = await development_agent.fix_pull_request("test/repo", "b", 1, ["x"], [])
+        assert ok is False
+        publish.assert_not_called()
+
+    def test_read_files_skips_paths_outside_the_repo(self, development_agent, tmp_path):
+        (tmp_path / "a.txt").write_text("안")
+        outside = tmp_path.parent / "secret.txt"
+        outside.write_text("비밀")
+        text = development_agent._read_files(tmp_path, ["a.txt", "../secret.txt", "없는파일"])
+        assert "안" in text and "비밀" not in text

@@ -79,6 +79,11 @@ class WorkspaceManager:
         else:
             self._run(["git", "checkout", "-b", branch], repo_path)
 
+    def checkout_remote_branch(self, repo_path: Path, branch: str) -> None:
+        """원격에 올라간 브랜치를 받아 그 상태로 이동 (PR 수정 라운드용: 로컬 변경은 버린다)"""
+        self._run(["git", "fetch", "origin", branch], repo_path)
+        self._run(["git", "checkout", "-B", branch, f"origin/{branch}"], repo_path)
+
     def _branch_exists(self, repo_path: Path, branch: str) -> bool:
         """브랜치 존재 여부 확인"""
         result = subprocess.run(

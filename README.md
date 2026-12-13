@@ -139,7 +139,7 @@ DEFAULT_MODEL=qwen2.5-coder-32b        # 기본 모델. 단계별 지정이 없�
 ### 3. 개발 및 배포
 ![풀스택 개발자](frontend/public/images/developer.png)
 
-풀스택 개발자(qwen 계열 모델, `DEVELOPMENT_MODEL`)가 코드를 만들고 PR을 올립니다. CodeRabbit 코드 리뷰와 CI 성공 뒤 자동 배포까지 끝나면 다음 단계로 넘어갑니다(자동 병합 부분은 구현 중, [docs/WORKFLOW.md](docs/WORKFLOW.md) 참고).
+풀스택 개발자(qwen 계열 모델, `DEVELOPMENT_MODEL`)가 코드를 만들고 PR을 올립니다. 서버가 PR을 감시해 **CI 실패와 CodeRabbit 지적이 있으면 모델이 고쳐 다시 푸시(최대 3번)** 하고, CI가 통과하고 새 지적이 없으면 **자동으로 병합(배포)** 한 뒤 QA로 넘깁니다. 자세한 규칙과 중단 조건은 [docs/WORKFLOW.md](docs/WORKFLOW.md)를 보세요.
 
 ### 4. QA (대표)
 ![대표](frontend/public/images/representative.png)

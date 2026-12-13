@@ -3,6 +3,18 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.19.0 - 2026-12-13
+
+### 추가 (개발 및 배포 자동화)
+- **PR 감시**(`agent-server/delivery.py`): 개발 에이전트가 PR을 올리면 서버가 백그라운드에서 CI와 CodeRabbit 리뷰를 기다린다. CI 실패·CodeRabbit 인라인 지적이 있으면 개발 모델이 고쳐 같은 브랜치에 다시 푸시(최대 3회), CI가 통과하고 새 지적이 없으면 squash 병합(=배포) 후 QA로 넘긴다
+- 중단 조건(CI 시간 초과, 3회 수정 후에도 실패, 병합 충돌, PR 닫힘, 수정 실패)에서는 이슈에 사유를 코멘트로 남기고 단계를 그대로 둔다. 사용자가 카드를 다른 단계로 옮기면 감시를 조용히 멈춘다
+- `GitHubClient.get_pr_info`, `get_ci_status`(CI와 CodeRabbit 검사를 분리해 판단), `get_review_feedback`, `squash_merge_pr`, `WorkspaceManager.checkout_remote_branch`
+- 환경변수 `DELIVERY_POLL_SECONDS`, `DELIVERY_CI_TIMEOUT_SECONDS`, `DELIVERY_CI_GRACE_SECONDS`, `DELIVERY_REVIEW_GRACE_SECONDS`, `DELIVERY_REVIEW_TIMEOUT_SECONDS`, `DELIVERY_MAX_FIX_ROUNDS`
+- WebSocket 방송 `delivery_update`
+
+### 변경
+- 개발 에이전트는 PR을 올려도 단계 라벨을 옮기지 않는다(병합된 뒤 서버가 QA로 옮김). PR 생성에 실패하면 오류로 처리. git 작업은 스레드로 실행해 이벤트 루프를 막지 않음
+
 ## 0.18.0 - 2026-12-13
 
 ### 변경 (프로세스를 5단계로 압축)
