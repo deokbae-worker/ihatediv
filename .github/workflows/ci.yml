@@ -45,7 +45,8 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          # 운영 맥의 파이썬(3.15)과 맞춘다. 버전 차이로만 생기는 오류를 CI에서 먼저 잡기 위함
+          python-version: '3.15'
 
       - name: Install dependencies
         run: |
