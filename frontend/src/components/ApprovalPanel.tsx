@@ -122,7 +122,7 @@ export function ApprovalPanel() {
                   onClick={() => void respond(a, true)}
                   className="px-3 py-1 min-h-[44px] border-2 border-crt-line bg-crt-fg/20 hover:bg-crt-fg/30 disabled:opacity-50"
                 >
-                  종료
+                  {busy === a.issue_number ? '처리 중...' : '종료'}
                 </button>
                 <button
                   type="button"
@@ -130,7 +130,7 @@ export function ApprovalPanel() {
                   onClick={() => void respond(a, false)}
                   className="px-3 py-1 min-h-[44px] border-2 border-crt-line hover:bg-crt-line/10 disabled:opacity-50"
                 >
-                  대기
+                  {busy === a.issue_number ? '처리 중...' : '대기'}
                 </button>
               </span>
             </li>

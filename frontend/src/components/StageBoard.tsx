@@ -28,7 +28,7 @@ const priorityBadgeClass = (priority?: string) =>
   'bg-blue-500/20 text-blue-400';
 
 // 카드 윗부분(번호·중요도 배지·제목·저장소): 드래그로 잡는 영역이자 드래그 중 미리보기에도 쓴다
-function CardSummary({ issue }: { issue: Issue }) {
+function CardSummary({ issue, saving = false }: { issue: Issue; saving?: boolean }) {
   return (
     <>
       <div className="flex items-start justify-between mb-2">
@@ -38,6 +38,8 @@ function CardSummary({ issue }: { issue: Issue }) {
         )}
       </div>
       <h4 className="text-sm font-medium">{issue.title}</h4>
+      {/* 단계·중요도 저장 요청이 끝나기 전까지 표시 */}
+      {saving && <p role="status" className="text-xs text-crt-dim mt-1 animate-pulse">저장 중...</p>}
       {issue.repo && (
         <p className="text-xs text-crt-dim mt-1 truncate" title={issue.repo}>
           {displayRepo(issue.repo)}
@@ -84,11 +86,12 @@ function Column({ id, name, count, children }: ColumnProps) {
 
 interface CardProps {
   issue: Issue;
+  saving: boolean;
   onOpen: () => void;
 }
 
 // 이슈 카드: 윗부분을 잡고 끌어 옮기고, 아래 "상세보기" 버튼으로 상세 창(중요도 변경)을 연다
-function Card({ issue, onOpen }: CardProps) {
+function Card({ issue, saving, onOpen }: CardProps) {
   const { ref, handleRef, isDragging } = useDraggable({ id: issueKey(issue) });
   return (
     <div
@@ -99,7 +102,7 @@ function Card({ issue, onOpen }: CardProps) {
     >
       {/* 이 영역을 잡고 끈다 (터치는 길게 눌러 시작). 손잡이는 누르면 바로 끌기가 시작돼 클릭이 먹히지 않으므로 상세는 아래 버튼으로 연다 */}
       <div ref={handleRef} className="cursor-grab touch-manipulation">
-        <CardSummary issue={issue} />
+        <CardSummary issue={issue} saving={saving} />
       </div>
       <button
         type="button"
@@ -122,6 +125,15 @@ interface StageBoardProps {
 export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps) {
   // 상세 창에 보여 줄 이슈 키 (목록이 갱신돼도 최신 값을 보이도록 키로 보관)
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // 저장 요청이 진행 중인 이슈 (카드에 "저장 중"을 보여 준다)
+  const [savingKeys, setSavingKeys] = useState<Set<string>>(new Set());
+  const markSaving = (key: string, on: boolean) =>
+    setSavingKeys(prev => {
+      const next = new Set(prev);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // 토스트 자동 제거: 메시지가 바뀌면 3초 후 사라진다
@@ -171,6 +183,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     <Card
       key={issueKey(issue)}
       issue={issue}
+      saving={savingKeys.has(issueKey(issue))}
       onOpen={() => {
         setOpenKey(issueKey(issue));
         onIssueClick?.(issue);
@@ -186,6 +199,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     // 낙관적 업데이트 (optimistic update)
     setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, stage: newStage } : i)));
 
+    markSaving(issueKey(issue), true);
     try {
       // 백엔드에 단계 변경 요청 (라벨 수정 + 에이전트 할당 트리거)
       await api.updateStage(issue.repo, issue.id, newStage);
@@ -195,6 +209,8 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
       setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, stage: oldStage } : i)));
       setFeedback({ type: 'error', message: '단계 변경에 실패했습니다. 다시 시도해주세요.' });
       console.error('단계 변경 실패:', error);
+    } finally {
+      markSaving(issueKey(issue), false);
     }
   };
 
@@ -205,6 +221,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
 
     setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, priority } : i)));
 
+    markSaving(issueKey(issue), true);
     try {
       await api.updatePriority(issue.repo, issue.id, priority);
       setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}의 중요도를 ${priority}(으)로 바꿨습니다.` });
@@ -212,6 +229,8 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
       setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, priority: oldPriority } : i)));
       setFeedback({ type: 'error', message: '중요도 변경에 실패했습니다. 다시 시도해주세요.' });
       console.error('중요도 변경 실패:', error);
+    } finally {
+      markSaving(issueKey(issue), false);
     }
   };
 
