@@ -15,7 +15,8 @@ class GitHubClient:
     
     def __init__(self):
         self.token = os.getenv("GITHUB_TOKEN", "")
-        self.client = Github(self.token) if self.token else None
+        # 한 쪽에 100개씩 받아 페이지 왕복을 줄인다 (기본 30개)
+        self.client = Github(self.token, per_page=100) if self.token else None
         self._rate_limit_remaining = None
         self._rate_limit_reset = None
     
@@ -119,7 +120,8 @@ class GitHubClient:
         """이슈 목록 조회 (limit이 있으면 앞에서부터 그 개수까지만 읽는다: 닫힌 이슈가 많을 때 API 호출을 줄이기 위함)"""
         try:
             self._check_rate_limit()
-            repo_obj = self.client.get_repo(repo)
+            # lazy=True: 저장소 정보 조회(GET /repos) 왕복 없이 바로 이슈 목록을 요청한다
+            repo_obj = self.client.get_repo(repo, lazy=True)
             
             # labels가 None이면 전달하지 않음 (PyGithub는 None을 받지 않음)
             if labels is not None:
