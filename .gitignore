@@ -53,3 +53,6 @@ frontend/test-results/
 
 # 처음 이슈를 등록한 저장소 기억 파일 (서버가 만든다)
 agent-server/known_repos.json
+
+# 에이전트가 대상 저장소를 받아 두는 작업 공간 (다른 저장소의 git 사본이라 추적하지 않는다)
+workspaces/
