@@ -109,3 +109,37 @@ async def test_chain_stops_after_max_repeats():
     # 사용자가 직접 옮기면 횟수가 지워져 다시 실행된다
     await orch.process_stage("development", 18, "o/r")
     assert not any(k.startswith("o/r#18:") for k in orch._chain_counts)
+
+
+@pytest.mark.asyncio
+async def test_agent_error_result_is_reported_on_the_issue():
+    """에이전트가 오류를 돌려주면(권한 없음, PR 생성 실패 등) 이유를 이슈 코멘트로 남긴다"""
+    orch = Orchestrator()
+    agent = AsyncMock()
+    agent.execute.return_value = {"status": "error", "message": "PR 생성 실패: 403 권한 없음"}
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=9, repo_owner="o", repo_name="r")
+
+    with patch.object(orch, "get_agent", return_value=agent), \
+         patch.object(orch.github, "add_comment") as comment, \
+         patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development"]}), \
+         patch("websocket.manager.broadcast", new=AsyncMock()), \
+         patch.object(orch.cache, "save"):
+        await orch._execute_task(task)
+
+    assert "PR 생성 실패: 403 권한 없음" in comment.call_args.args[2]
+
+
+@pytest.mark.asyncio
+async def test_agent_exception_is_reported_on_the_issue():
+    orch = Orchestrator()
+    agent = AsyncMock()
+    agent.execute.side_effect = RuntimeError("LLM API 오류: Connection error.")
+    task = Task(stage=Stage.PENDING, issue_number=9, repo_owner="o", repo_name="r")
+
+    with patch.object(orch, "get_agent", return_value=agent), \
+         patch.object(orch.github, "add_comment") as comment, \
+         patch("websocket.manager.broadcast", new=AsyncMock()):
+        with pytest.raises(RuntimeError):
+            await orch._execute_task(task)
+
+    assert "Connection error" in comment.call_args.args[2]

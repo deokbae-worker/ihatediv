@@ -21,6 +21,7 @@ from webhook import verify_github_signature
 from logger import get_logger
 from health import get_health_status
 from notification import get_notification_manager
+from repos import load_known_repos, remember_repo
 
 load_dotenv()
 
@@ -61,6 +62,11 @@ AGENT_STAGES = {s.value for s in Stage}
 # 중요도(화면 표기) 값과 GitHub 라벨 접두사 (라벨 이름 priority/* 는 기존 호환을 위해 유지)
 VALID_PRIORITIES = ("높음", "보통", "낮음")
 PRIORITY_PREFIX = "priority/"
+
+
+def _all_repos() -> list:
+    """대시보드가 보여 줄 저장소: .env의 GITHUB_REPOS + 이슈를 등록하면서 기억된 저장소 (중복 제거)"""
+    return list(dict.fromkeys([*GITHUB_REPOS, *load_known_repos()]))
 
 
 def _start_agent(stage: str, issue_number: int, repo: str):
@@ -234,6 +240,9 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
             "number": issue.get("number")
         })
 
+        # 이 저장소를 기억해 두면 .env를 고치지 않아도 이후 대시보드에 이슈가 보인다
+        remember_repo(repo)
+
         # 대기 검토: 기획부터 할지 바로 개발할지 모델이 판단해 해당 단계로 보낸다
         _start_agent("pending", issue.get("number"), repo)
 
@@ -250,13 +259,14 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
 @app.get("/api/issues", response_model=IssueListResponse)
 async def get_issues(api_key: str = Depends(verify_api_key)):
     """이슈 목록 조회 (대시보드용, 멀티 리포지토리 지원)"""
-    logger.info("이슈 목록 조회 요청", repos=GITHUB_REPOS)
+    repos = _all_repos()
+    logger.info("이슈 목록 조회 요청", repos=repos)
 
     try:
         all_issues = []
 
         # 각 저장소에서 이슈 조회 및 집계
-        for repo in GITHUB_REPOS:
+        for repo in repos:
             try:
                 issues = await asyncio.to_thread(orchestrator.github.get_issues, repo, "open")
                 # 종료 단계 이슈는 GitHub에서 닫혀 있으므로 따로 읽는다 (최근 것만)
@@ -296,8 +306,8 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
                 logger.warning("저장소 이슈 조회 실패", repo=repo, error=str(repo_error))
                 continue
 
-        logger.info("이슈 목록 조회 완료", count=len(all_issues), repos=len(GITHUB_REPOS))
-        return JSONResponse({"issues": all_issues, "repos": GITHUB_REPOS})
+        logger.info("이슈 목록 조회 완료", count=len(all_issues), repos=len(repos))
+        return JSONResponse({"issues": all_issues, "repos": repos})
 
     except Exception as e:
         logger.error("이슈 목록 조회 실패", error=str(e))

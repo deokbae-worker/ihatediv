@@ -12,6 +12,8 @@ import asyncio
 from .base import BaseAgent
 from typing import Dict, Any, List
 import policy
+import subprocess
+from delivery import NO_CI_MARKER
 from workspace import WorkspaceManager
 
 
@@ -165,6 +167,9 @@ Only output the file changes needed. Do not include explanations outside the fil
         paths = sorted({f["path"] for f in feedback if f.get("path")})
         repo_path = await asyncio.to_thread(self._checkout_for_fix, owner, name, token, branch)
         file_context = self._read_files(repo_path, paths)
+        # CI를 새로 만들어야 하는 요청이면, 모델이 명령을 지어내지 않도록 저장소 구조와 설정 파일을 보여 준다
+        if any(f.startswith(NO_CI_MARKER) for f in failures):
+            file_context += "\n\n## 저장소 구조와 설정 파일\n" + await asyncio.to_thread(self._project_overview, repo_path)
 
         problems = ""
         if failures:
@@ -200,6 +205,24 @@ Only output the file changes needed. Do not include explanations outside the fil
             print(f"PR 수정 푸시 실패: {e}")
             return False
         return True
+
+    # 프로젝트가 어떤 도구를 쓰는지 알려 주는 파일들 (CI 명령을 정할 근거)
+    MANIFESTS = ["package.json", "pyproject.toml", "requirements.txt", "Makefile", "go.mod", "Cargo.toml", "pom.xml", "build.gradle", "Gemfile"]
+
+    def _project_overview(self, repo_path, max_files: int = 200, per_file: int = 3000) -> str:
+        """파일 목록(앞 200개)과 설정 파일 내용을 모아 돌려준다"""
+        listing = ""
+        try:
+            out = subprocess.run(["git", "ls-files"], cwd=str(repo_path), capture_output=True, text=True, timeout=60).stdout
+            listing = "\n".join(out.splitlines()[:max_files])
+        except Exception as e:
+            listing = f"(파일 목록을 읽지 못했습니다: {e})"
+        parts = [f"### 파일 목록\n{listing}"]
+        for name in self.MANIFESTS:
+            f = repo_path / name
+            if f.is_file():
+                parts.append(f"### {name}\n```\n{f.read_text(encoding='utf-8', errors='replace')[:per_file]}\n```")
+        return "\n\n".join(parts)
 
     def _checkout_for_fix(self, owner: str, name: str, token: str, branch: str):
         """작업공간을 최신으로 만들고 PR 브랜치로 이동한 뒤 경로를 돌려준다"""

@@ -3,6 +3,16 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.22.0 - 2026-12-13
+
+### 추가
+- **새 프로젝트는 저장소 + `AGENTS.md`만으로 시작**: 처음 이슈를 등록한 저장소를 서버가 기억(`known_repos.json`, `KNOWN_REPOS_FILE`)해 `.env`의 `GITHUB_REPOS`를 고치지 않아도 보드에 보임
+- **CI 자동 구축**: PR에 검사가 하나도 없으면 병합하지 않고 개발 에이전트에게 `.github/workflows/ci.yml` 추가를 요청(저장소 파일 목록과 package.json 등 설정 파일을 근거로 제공). 추가한 뒤에도 검사가 없으면 멈춤
+- 단계 실행이 실패하면(토큰 권한, PR 생성 실패, LLM 연결 실패 등) 이유를 이슈 코멘트로 기록
+
+### 변경
+- CI가 없는 저장소에서 90초 뒤 검사 없이 병합하던 동작을 **병합하지 않음**으로 변경(안전 규칙)
+
 ## 0.21.0 - 2026-12-13
 
 ### 추가

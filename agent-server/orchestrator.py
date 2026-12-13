@@ -171,7 +171,12 @@ class Orchestrator:
         except Exception as e:
             # 실패해도 화면이 알 수 있게 알리고, 워커는 계속 돌도록 예외를 다시 던진다
             await self._notify("agent_failed", task, repo, error=str(e))
+            await self._report_failure(task, repo, str(e))
             raise
+
+        # 에이전트가 오류를 돌려줬으면(예: 권한 없음, PR 생성 실패) 이유를 이슈에 남긴다
+        if result.get('status') == 'error':
+            await self._report_failure(task, repo, result.get('message', ''))
 
         # 에이전트가 라벨(단계)을 바꿨을 수 있으므로 대시보드가 다시 읽도록 알린다
         await self._notify("agent_finished", task, repo, status=result.get('status', 'unknown'))
@@ -204,6 +209,16 @@ class Orchestrator:
             return
 
         await self._advance(task, repo, result)
+
+    async def _report_failure(self, task: Task, repo: str, message: str):
+        """단계 실행이 실패한 이유를 이슈 코멘트로 남긴다 (서버 로그를 열어 보지 않아도 알 수 있도록)"""
+        try:
+            await asyncio.to_thread(
+                self.github.add_comment, repo, task.issue_number,
+                f"## ⚠️ {task.stage.value} 단계 실행 실패\n\n{message[:800]}\n\n원인을 해결한 뒤 카드를 다시 옮기면 다시 시도합니다."
+            )
+        except Exception as e:
+            print(f"실패 안내 코멘트 실패 (무시): {e}")
 
     async def _notify(self, event: str, task: Task, repo: str, **extra):
         """에이전트 진행 상황을 WebSocket으로 알림 (알림 실패가 작업을 막지 않도록 예외는 삼킨다)"""

@@ -31,6 +31,18 @@ def _cfg() -> Dict[str, float]:
     }
 
 
+# CI가 하나도 없는 저장소: 병합하지 않고 개발 에이전트에게 CI 워크플로를 먼저 추가시킨다.
+# 개발 에이전트는 이 표시로 "CI 구축 요청"임을 알아보고 저장소 구조를 프롬프트에 넣는다
+NO_CI_MARKER = "[CI 없음]"
+NO_CI_REQUEST = (
+    f"{NO_CI_MARKER} 이 저장소에는 PR에서 실행되는 CI(GitHub Actions)가 없습니다. "
+    "`.github/workflows/ci.yml`을 추가하세요(이미 워크플로가 있는데 pull_request에서 실행되지 않으면 그 파일을 고치세요). "
+    "pull_request와 main 브랜치 push에서 실행되고, AGENTS.md에 적힌 설치·테스트·빌드 명령을 쓰세요. "
+    "명령이 적혀 있지 않으면 아래 프로젝트 파일(package.json, pyproject.toml, requirements.txt 등)을 보고 "
+    "가장 기본적인 검사(의존성 설치, 린트·테스트가 있으면 테스트, 빌드)만 넣으세요. 존재하지 않는 명령을 만들어 쓰지 마세요."
+)
+
+
 @dataclass
 class DeliveryResult:
     merged: bool
@@ -71,6 +83,7 @@ class DeliveryPipeline:
     async def run(self, repo: str, issue_number: int, pr_number: int, branch: str) -> DeliveryResult:
         cfg = _cfg()
         seen: Set[int] = set()  # 이미 반영한 CodeRabbit 코멘트 (같은 지적을 다시 고치지 않도록)
+        ci_requested = False    # CI 구축을 한 번 요청했는지
 
         for round_no in range(cfg["max_fix_rounds"] + 1):
             # 사용자가 카드를 다른 단계로 옮겼다면 더 진행하지 않는다
@@ -84,6 +97,16 @@ class DeliveryPipeline:
                 return DeliveryResult(False, "PR이 병합되지 않고 닫혔습니다", round_no)
             if checks["timed_out"]:
                 return DeliveryResult(False, "CI가 제한 시간 안에 끝나지 않았습니다", round_no)
+
+            # CI가 하나도 없으면 병합하지 않는다. 한 번은 개발 에이전트에게 CI를 만들게 하고, 그래도 없으면 멈춘다
+            if checks["ci"] == "none":
+                if ci_requested:
+                    return DeliveryResult(False, "CI 워크플로를 추가했지만 검사가 나타나지 않아 병합하지 않고 멈췄습니다", round_no)
+                ci_requested = True
+                await self._say("이 저장소에는 CI(자동 검사)가 없어 병합하지 않고, 먼저 CI 워크플로를 추가합니다.")
+                if not await self.fixer(repo, branch, issue_number, [NO_CI_REQUEST], []):
+                    return DeliveryResult(False, "CI 워크플로를 만들거나 푸시하지 못했습니다", round_no + 1)
+                continue
 
             feedback = await asyncio.to_thread(self.github.get_review_feedback, repo, pr_number, "coderabbitai", seen)
             seen.update(f["id"] for f in feedback)
