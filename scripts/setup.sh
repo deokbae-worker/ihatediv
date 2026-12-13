@@ -54,7 +54,8 @@ elif [ -x "$LMS" ]; then
 fi
 if [ -x "$LMS" ]; then
   loaded=$("$LMS" ps 2>/dev/null | grep -ci "ready\|idle\|loaded")
-  [ "${loaded:-0}" -gt 0 ] && warn "모델이 수동으로 올라와 있습니다. JIT가 관리하도록 내리세요: $LMS unload --all"
+  # 에이전트가 한 번이라도 돌면 JIT가 모델을 자동으로 올려 두므로(TTL 동안 유지) 문제로 세지 않고 안내만 한다
+  [ "${loaded:-0}" -gt 0 ] && echo "  ℹ️  모델이 올라와 있습니다(에이전트가 쓴 자동 로드면 정상). 직접 올린 것이라면 JIT가 관리하도록 내리세요: $LMS unload --all"
 fi
 
 step "6/7 서버 시작 (백엔드·화면 빌드·Caddy·Tailscale Serve)"
