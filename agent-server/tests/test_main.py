@@ -365,3 +365,14 @@ def test_new_repo_starts_onboarding(client, auth_headers, monkeypatch):
         client.post("/api/issues", json={"repo": "o/brandnew", "title": "첫 이슈"}, headers=auth_headers)
     assert [t for t, _ in created] == ["첫 이슈", "[온보딩 1/3] AGENTS.md 숙지와 문답"]
     assert "stage/pending" in created[1][1]
+
+
+def test_approvals_include_last_agent_comment(client, auth_headers):
+    """QA 대기 목록에 에이전트의 마지막 코멘트(질문 등)를 담는다. 서버의 QA 확인 요청 안내는 건너뛴다"""
+    from approval import get_approval_queue
+    get_approval_queue().request_approval(901, "qa", "o/r")
+    comments = [{"user": "a", "body": "## ❓ 온보딩 질문 (1차)\n\n1. 목표는?"}, {"user": "a", "body": "## ✅ ihatediv QA 확인 요청\n..."}]
+    with patch("main.orchestrator.github.get_comments", return_value=comments):
+        response = client.get("/api/approvals", headers=auth_headers)
+    item = next(a for a in response.json()["approvals"] if a["issue_number"] == 901)
+    assert "1. 목표는?" in item["last_comment"]

@@ -583,6 +583,25 @@ async def get_approvals(api_key: str = Depends(verify_api_key)):
     queue = get_approval_queue()
     pending = [a for a in queue.get_pending_approvals() if a.get("stage") == "qa"]
 
+    # 대표가 무엇을 확인·답변해야 하는지 알 수 있도록 에이전트의 마지막 코멘트(질문 등)를 함께 준다
+    async def with_comment(item: dict) -> dict:
+        repo = item.get("repo")
+        if not repo:
+            return item
+        try:
+            comments = await asyncio.to_thread(orchestrator.github.get_comments, repo, item["issue_number"])
+        except Exception as e:
+            logger.warning("QA 대기 코멘트 조회 실패", repo=repo, error=str(e))
+            return item
+        # 서버가 자동으로 남기는 QA 확인 요청 안내는 건너뛰고 그 앞의 에이전트 코멘트를 보여 준다
+        for c in reversed(comments):
+            body = (c.get("body") or "").strip()
+            if body and not body.startswith("## ✅ ihatediv QA 확인 요청"):
+                return {**item, "last_comment": body[:3000]}
+        return item
+
+    pending = list(await asyncio.gather(*(with_comment(a) for a in pending)))
+
     logger.info("QA 확인 대기 목록 조회", count=len(pending))
     return JSONResponse({"approvals": pending})
 
