@@ -9,9 +9,11 @@ LLM에게 받은 코드 변경안을 대상 저장소 워크스페이스에 실�
 import os
 import re
 import asyncio
+from datetime import date
 from .base import BaseAgent
 from typing import Dict, Any, List
 import policy
+import onboarding
 import subprocess
 from delivery import NO_CI_MARKER
 from workspace import WorkspaceManager
@@ -76,13 +78,18 @@ Only output the file changes needed. Do not include explanations outside the fil
         # 이슈 내용 조회
         issue = await self.gh("get_issue", repo, issue_number)
 
+        step = onboarding.step_of(issue.get("body"))
+
         # LLM에게 코드 변경안 생성 요청 (이전 단계 결과가 있으면 컨텍스트로 전달)
         rules = await self.project_rules(repo)
         system = self.system_with_rules(self.system_prompt, rules)
+        # 온보딩 2·3번: 틀 문서를 함께 보여 준다 (에이전트는 맥의 로컬 경로를 읽을 수 없다)
+        templates = onboarding.templates_text(step) if step in (2, 3) else ""
         prompt = self._build_prompt(
             system=system,
             user=(
                 f"이슈 #{issue_number}: {issue['title']}\n\n내용:\n{issue['body']}\n\n"
+                f"{templates}\n\n"
                 f"위 이슈를 해결하는 코드를 작성해주세요. "
                 f"변경할 파일과 내용을 아래 형식으로 출력하세요:\n\n"
                 f"===FILE: 파일경로===\n"
@@ -92,14 +99,25 @@ Only output the file changes needed. Do not include explanations outside the fil
             previous_results=task.get('previous_results') or None,
         )
 
-        # chat은 메시지 목록을 받는다 (문자열을 넘기면 서버가 거부한다)
-        response = await self.llm.chat(
-            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            model=self.model,
-        )
+        if step == 1:
+            # 문답 기록은 모델이 고쳐 쓰지 않고 코멘트를 그대로 AGENTS.md 끝에 덧붙인다 (기존 내용 보존)
+            comments = await self.gh("get_comments", repo, issue_number)
+            record = onboarding.build_qna_record(comments)
+            agents_md = await asyncio.to_thread(self.github.get_agents_md, repo)
+            if not record or not agents_md:
+                return {"status": "error", "message": "반영할 문답이나 AGENTS.md가 없습니다.", "data": None}
+            changes = [{"path": "AGENTS.md", "content": onboarding.append_qna(agents_md, record, date.today().isoformat())}]
+        else:
+            # chat은 메시지 목록을 받는다 (문자열을 넘기면 서버가 거부한다)
+            response = await self.llm.chat(
+                [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                model=self.model,
+            )
 
-        # 응답에서 파일 변경 파싱
-        changes = self._parse_changes(response)
+            # 응답에서 파일 변경 파싱
+            changes = self._parse_changes(response)
+            if step in (2, 3) and changes:
+                changes = self._fix_onboarding_docs(changes, step)
 
         if not changes:
             return {"status": "error", "message": "코드 변경이 없습니다. LLM 응답을 확인하세요.", "data": None}
@@ -144,6 +162,19 @@ Only output the file changes needed. Do not include explanations outside the fil
                 "pr_number": pr_data.get("number"),
             },
         }
+
+    @staticmethod
+    def _fix_onboarding_docs(changes: List[Dict[str, Any]], step: int) -> List[Dict[str, Any]]:
+        """온보딩 2·3번 결과를 규칙대로 바로잡는다: ROADMAP·DEPLOYMENT·DEVELOPMENT는 docs/ 아래, CLAUDE.md는 고정 한 줄(3번)"""
+        fixed: Dict[str, Dict[str, Any]] = {}
+        for ch in changes:
+            name = str(ch.get("path", "")).split("/")[-1]
+            path = {"ROADMAP.md": "docs/ROADMAP.md"}.get(name) or onboarding.DOC_PATHS.get(name, ch.get("path"))
+            fixed[path] = {**ch, "path": path}
+        if step == 3:
+            # 모델이 CLAUDE.md를 빠뜨려도 항상 만들고, 내용은 항상 고정 문구로 덮어쓴다
+            fixed["CLAUDE.md"] = {"path": "CLAUDE.md", "content": onboarding.CLAUDE_MD}
+        return list(fixed.values())
 
     def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str, existing: bool) -> List[str]:
         """변경을 작업공간에 적용하고 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다)"""

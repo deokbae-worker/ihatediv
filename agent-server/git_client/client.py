@@ -186,6 +186,16 @@ class GitHubClient:
             self._handle_github_error(e, "라벨 제거")
             raise
     
+    def get_comments(self, repo: str, issue_number: int) -> List[Dict[str, str]]:
+        """이슈 코멘트 목록 (오래된 순). 온보딩 문답을 모으는 데 쓴다"""
+        try:
+            self._check_rate_limit()
+            issue = self.client.get_repo(repo).get_issue(issue_number)
+            return [{"user": c.user.login if c.user else "", "body": c.body or ""} for c in issue.get_comments()]
+        except GithubException as e:
+            self._handle_github_error(e, "코멘트 조회")
+            raise
+
     def add_comment(self, repo: str, issue_number: int, body: str) -> bool:
         """이슈에 코멘트 추가 (에이전트 결과·승인 요청 기록용)"""
         try:

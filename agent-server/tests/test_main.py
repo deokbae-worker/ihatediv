@@ -348,3 +348,20 @@ def test_issue_list_includes_closed_issues(client, auth_headers):
         response = client.get("/api/issues", headers=auth_headers)
     stages = {i["id"]: i["stage"] for i in response.json()["issues"]}
     assert stages == {1: "planning", 2: "closed"}
+
+
+def test_new_repo_starts_onboarding(client, auth_headers, monkeypatch):
+    """처음 보는 저장소에 첫 이슈를 등록하면 온보딩 1번 이슈가 함께 만들어진다 (ONBOARDING_AUTO=0이면 만들지 않음)"""
+    monkeypatch.setenv("ONBOARDING_AUTO", "1")
+    created = []
+
+    def fake_create(repo, title, body, labels=None):
+        created.append((title, labels))
+        return {"number": len(created), "title": title, "body": body}
+
+    with patch("main.orchestrator.github.create_issue", side_effect=fake_create), \
+         patch("main.remember_repo", return_value=True), \
+         patch("main._start_agent"):
+        client.post("/api/issues", json={"repo": "o/brandnew", "title": "첫 이슈"}, headers=auth_headers)
+    assert [t for t, _ in created] == ["첫 이슈", "[온보딩 1/3] AGENTS.md 숙지와 문답"]
+    assert "stage/pending" in created[1][1]

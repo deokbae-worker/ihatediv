@@ -3,6 +3,13 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.23.0 - 2026-12-13
+
+### 추가
+- **프로젝트 온보딩**: 처음 보는 저장소에 첫 이슈를 등록하면(또는 `POST /api/onboarding`) 이슈 3개를 순서대로 자동 진행. 1) AGENTS.md를 읽고 질문 → 대표 답변을 AGENTS.md `## 문답 기록`에 덧붙이는 PR, 2) 문답을 바탕으로 `docs/ROADMAP.md`(WBS), 3) CHANGELOG·CLAUDE·DEPLOYMENT·DEVELOPMENT·README를 v0.1.0 기준으로 생성(`CLAUDE.md`는 `@AGENTS.md` 고정, DEPLOYMENT·DEVELOPMENT는 `docs/`). 앞 이슈를 종료하면 다음 이슈가 생김. `ONBOARDING_AUTO=0`이면 자동 시작을 끔
+- 틀 문서 5종을 `templates/`에 두고 2·3번 이슈에서 개발 에이전트에게 전달(`TEMPLATES_DIR`로 위치 변경 가능)
+- 이슈 코멘트 조회(`get_comments`), QA 대기 패널의 답변·사유 입력칸(대기 응답과 함께 이슈에 기록)
+
 ## 0.22.0 - 2026-12-13
 
 ### 추가
