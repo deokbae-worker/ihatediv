@@ -30,6 +30,28 @@ class BaseAgent(ABC):
             or "qwen2.5-coder-32b"
         )
     
+    async def project_rules(self, repo: str) -> str:
+        """대상 저장소의 AGENTS.md를 읽어 온다. 없거나 읽지 못하면 빈 문자열(규칙 없이 진행).
+        모델 문맥이 넘치지 않도록 AGENTS_MD_MAX_CHARS(기본 12000자)까지만 쓴다"""
+        try:
+            text = await asyncio.to_thread(self.github.get_agents_md, repo)
+        except Exception as e:
+            print(f"AGENTS.md를 읽지 못했습니다 (규칙 없이 진행): {e}")
+            return ""
+        if not isinstance(text, str):
+            return ""
+        limit = int(os.getenv("AGENTS_MD_MAX_CHARS", "12000"))
+        if len(text) > limit:
+            text = text[:limit] + f"\n\n(… AGENTS.md가 길어 앞 {limit}자만 전달했습니다)"
+        return text
+
+    @staticmethod
+    def system_with_rules(system: str, rules: str) -> str:
+        """역할 지시(system)에 프로젝트 규칙을 덧붙인다 (규칙이 없으면 그대로)"""
+        if not rules.strip():
+            return system
+        return f"{system.rstrip()}\n\n# 프로젝트 규칙 (이 저장소의 AGENTS.md — 반드시 따르세요)\n{rules}"
+
     async def gh(self, method: str, *args, **kwargs):
         """동기 GitHub 호출을 스레드로 보내 이벤트 루프(WebSocket·API)가 멈추지 않게 한다"""
         return await asyncio.to_thread(getattr(self.github, method), *args, **kwargs)

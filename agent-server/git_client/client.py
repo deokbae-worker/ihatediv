@@ -73,6 +73,30 @@ class GitHubClient:
             self._handle_github_error(e, "저장소 목록 조회")
             raise
 
+    # AGENTS.md 짧은 캐시 (저장소 → (읽은 시각, 내용)). 에이전트가 연달아 실행돼도 API 호출을 줄인다
+    _agents_md_cache: Dict[str, tuple] = {}
+    AGENTS_MD_TTL_SECONDS = 60
+
+    def get_agents_md(self, repo: str) -> str:
+        """저장소 루트의 AGENTS.md 내용을 읽는다 (없으면 빈 문자열). 에이전트들이 같은 프로젝트 규칙을 따르게 하기 위함"""
+        cached = self._agents_md_cache.get(repo)
+        if cached and time.time() - cached[0] < self.AGENTS_MD_TTL_SECONDS:
+            return cached[1]
+        text = ""
+        try:
+            self._check_rate_limit()
+            content = self.client.get_repo(repo).get_contents("AGENTS.md")
+            # 디렉터리거나(목록이 돌아옴) 파일이 아니면 무시
+            if not isinstance(content, list):
+                text = content.decoded_content.decode("utf-8", errors="replace")
+        except GithubException as e:
+            # 파일이 없는 저장소는 정상(규칙 없이 진행). 그 밖의 오류만 알린다
+            if e.status != 404:
+                self._handle_github_error(e, "AGENTS.md 조회")
+                raise
+        self._agents_md_cache[repo] = (time.time(), text)
+        return text
+
     def get_issue(self, repo: str, issue_number: int) -> Dict[str, Any]:
         """이슈 조회"""
         try:

@@ -106,3 +106,4 @@
 - **모델 설정**: 단계 전용(`PLANNING_MODEL`, `DEVELOPMENT_MODEL`) → `AGENT_MODEL` → `DEFAULT_MODEL` 순으로 쓴다.
 - **QA 응답**: QA 단계에서 대표가 응답한다. **종료**는 `stage/closed`로 옮기고 GitHub 이슈를 닫으며, **대기**는 `stage/pending`으로 되돌리고 사유를 이슈 코멘트로 남긴 뒤 대기 검토를 다시 시작한다. 요청은 저장소(`repo`)와 함께 저장된다(`agent-server/approval.py`).
 - **자동 시작**: launchd 등록(`com.ihatediv.servers`)은 macOS 폴더 접근 제한으로 실패한다. 부팅 후 `start-servers.sh start`를 직접 실행한다(`docs/DEVELOPMENT.md` 6절).
+- **프로젝트 규칙 전달**: 에이전트가 실행될 때마다 **대상 저장소 루트의 `AGENTS.md`**를 읽어 모든 에이전트(대기 검토의 두 판단, 기획, 디자인, 개발, PR 수정 라운드)의 system 프롬프트에 규칙으로 넣는다. 저장소마다 규칙이 다르므로 이 파일이 그 프로젝트의 규칙이다. 파일이 없거나 읽지 못하면 규칙 없이 진행하고, `AGENTS_MD_MAX_CHARS`(기본 12000자)를 넘으면 앞부분만 쓴다. LM Studio의 모델 문맥 길이를 이보다 넉넉하게 설정해야 규칙이 잘리지 않는다.

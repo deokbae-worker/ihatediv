@@ -46,8 +46,9 @@ Always respond in your target language.
         issue = await self.gh("get_issue", repo, issue_number)
 
         # 설계 문서 생성 (이전 단계 결과가 있으면 컨텍스트로 전달)
+        rules = await self.project_rules(repo)
         prompt = self._build_prompt(
-            system=self.system_prompt,
+            system=self.system_with_rules(self.system_prompt, rules),
             user=f" 이슈 {issue_number}: {issue['title']}\n\n내용:\n{issue['body']}",
             previous_results=task.get('previous_results', {})
         )
