@@ -16,7 +16,7 @@ case "${1:-start}" in
     echo "  → 백엔드 시작 (포트 8000)..."
     cd "$PROJECT_DIR/agent-server"
     # 127.0.0.1로만 연다: 외부(같은 Wi-Fi 등)는 직접 못 들어오고 같은 맥의 Caddy만 연결한다
-    nohup venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 > "$LOG_DIR/backend.log" 2>&1 &
+    nohup venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 >> "$LOG_DIR/backend.log" 2>&1 &
     echo $! > "$LOG_DIR/backend.pid"
 
     # 2. 프론트엔드 빌드 (정적 파일 서빙용)
@@ -35,7 +35,7 @@ case "${1:-start}" in
     fi
 
     echo "  → Caddy 시작 (포트 8080)..."
-    caddy start --config "$PROJECT_DIR/scripts/Caddyfile" > "$LOG_DIR/caddy.log" 2>&1 &
+    caddy start --config "$PROJECT_DIR/scripts/Caddyfile" >> "$LOG_DIR/caddy.log" 2>&1 &
     echo $! > "$LOG_DIR/caddy.pid"
 
     # 4. Tailscale Serve (포트 8080을 tailnet 안에서만 노출, 인터넷 공개 Funnel은 쓰지 않음)
