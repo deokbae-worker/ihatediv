@@ -368,6 +368,113 @@ class GitHubClient:
             self._handle_github_error(e, "PR merge")
             raise
 
+    def get_pr_info(self, repo: str, pr_number: int) -> Dict[str, Any]:
+        """PR 상태 요약 (감시용): 최신 커밋, 열림/병합 여부, 병합 가능 여부"""
+        try:
+            self._check_rate_limit()
+            pr = self.client.get_repo(repo).get_pull(pr_number)
+            return {
+                "head_sha": pr.head.sha,
+                "branch": pr.head.ref,
+                "state": pr.state,
+                "merged": pr.merged,
+                "mergeable": pr.mergeable,
+            }
+        except GithubException as e:
+            self._handle_github_error(e, "PR 정보 조회")
+            raise
+
+    def get_ci_status(self, repo: str, sha: str) -> Dict[str, Any]:
+        """커밋의 CI 결과 요약.
+
+        - ci: 일반 검사(테스트·빌드 등) 상태 success / failure / pending / none(검사 없음)
+        - review: CodeRabbit 검사 상태 done / pending / none
+        - failures: 실패한 검사 이름과 요약
+        CodeRabbit는 코드 리뷰 도구라 CI 성공 여부와 분리해서 본다.
+        """
+        try:
+            self._check_rate_limit()
+            commit = self.client.get_repo(repo).get_commit(sha)
+            ci_states: List[str] = []
+            review_states: List[str] = []
+            failures: List[str] = []
+
+            for run in commit.get_check_runs():
+                name = run.name or ""
+                is_review = "coderabbit" in name.lower()
+                if run.status != "completed":
+                    state = "pending"
+                elif run.conclusion in ("success", "neutral", "skipped"):
+                    state = "success"
+                else:
+                    state = "failure"
+                    if not is_review:
+                        summary = ((run.output.title or "") + " " + (run.output.summary or "")).strip() if run.output else ""
+                        failures.append(f"{name}: {summary[:300]}" if summary else name)
+                (review_states if is_review else ci_states).append(state)
+
+            combined = commit.get_combined_status()
+            for st in combined.statuses:
+                is_review = "coderabbit" in (st.context or "").lower()
+                state = {"success": "success", "pending": "pending"}.get(st.state, "failure")
+                if state == "failure" and not is_review:
+                    failures.append(f"{st.context}: {(st.description or '')[:300]}")
+                (review_states if is_review else ci_states).append(state)
+
+            def summarize(states: List[str]) -> str:
+                if not states:
+                    return "none"
+                if "failure" in states:
+                    return "failure"
+                if "pending" in states:
+                    return "pending"
+                return "success"
+
+            review = summarize(review_states)
+            return {
+                "ci": summarize(ci_states),
+                "review": {"success": "done", "failure": "done"}.get(review, review),
+                "failures": failures,
+            }
+        except GithubException as e:
+            self._handle_github_error(e, "CI 상태 조회")
+            raise
+
+    def get_review_feedback(self, repo: str, pr_number: int, reviewer: str = "coderabbitai", exclude_ids: Optional[set] = None) -> List[Dict[str, Any]]:
+        """PR의 인라인 리뷰 코멘트 중 특정 리뷰어(기본 CodeRabbit)의 것만 모은다 (이미 본 코멘트는 제외)"""
+        try:
+            self._check_rate_limit()
+            pr = self.client.get_repo(repo).get_pull(pr_number)
+            exclude_ids = exclude_ids or set()
+            result = []
+            for c in pr.get_review_comments():
+                login = (c.user.login if c.user else "") or ""
+                if not login.lower().startswith(reviewer) or c.id in exclude_ids:
+                    continue
+                result.append({"id": c.id, "path": c.path, "line": c.line or c.original_line, "body": c.body or ""})
+            return result
+        except GithubException as e:
+            self._handle_github_error(e, "리뷰 코멘트 조회")
+            raise
+
+    def squash_merge_pr(self, repo: str, pr_number: int, title: Optional[str] = None) -> Dict[str, Any]:
+        """PR을 squash로 병합하고 브랜치를 지운다. 충돌 등으로 병합할 수 없으면 사유를 돌려준다"""
+        try:
+            self._check_rate_limit()
+            pr = self.client.get_repo(repo).get_pull(pr_number)
+            if pr.merged:
+                return {"merged": True, "message": "이미 병합됨"}
+            if pr.mergeable is False:
+                return {"merged": False, "message": "충돌 등으로 병합할 수 없습니다"}
+            kwargs = {"merge_method": "squash", "delete_branch": True}
+            if title:
+                kwargs["commit_title"] = title
+            result = pr.merge(**kwargs)
+            return {"merged": bool(result.merged), "message": result.message}
+        except GithubException as e:
+            self._handle_github_error(e, "PR 병합")
+            raise
+
     def get_pr(self, repo: str, pr_number: int) -> Dict[str, Any]:
         """PR 조회"""
         try:

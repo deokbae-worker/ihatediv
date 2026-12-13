@@ -1,6 +1,6 @@
 # 풀스택 개발자 (Development Agent)
 
-> 2026-12-13: 이 에이전트는 **개발 및 배포** 단계를 맡습니다. 모델은 `DEVELOPMENT_MODEL`. PR을 올린 뒤 CodeRabbit 리뷰 반영과 CI 성공 후 자동 병합은 구현 중입니다([WORKFLOW.md](../WORKFLOW.md)).
+> 2026-12-13: 이 에이전트는 **개발 및 배포** 단계를 맡습니다. 모델은 `DEVELOPMENT_MODEL`. PR을 올린 뒤에는 서버가 CI와 CodeRabbit 리뷰를 감시하며, 이 에이전트(`fix_pull_request`)가 지적·실패를 반영해 같은 브랜치에 다시 푸시하고(최대 3회), CI가 통과하면 서버가 자동 병합합니다([WORKFLOW.md](../WORKFLOW.md)).
 
 ## 역할
 

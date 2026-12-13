@@ -1,0 +1,247 @@
+"""개발 및 배포 단계의 PR 감시(delivery.py)와 오케스트레이터 연결 테스트"""
+import pytest
+from unittest.mock import AsyncMock, Mock, patch
+
+from delivery import DeliveryPipeline
+from orchestrator import Orchestrator, Stage, Task
+
+
+@pytest.fixture(autouse=True)
+def fast_timing(monkeypatch):
+    """실제로 기다리지 않도록 시간 설정을 거의 0으로"""
+    monkeypatch.setenv("DELIVERY_POLL_SECONDS", "0")
+    monkeypatch.setenv("DELIVERY_CI_GRACE_SECONDS", "0")
+    monkeypatch.setenv("DELIVERY_REVIEW_GRACE_SECONDS", "0")
+    monkeypatch.setenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "5")
+    monkeypatch.setenv("DELIVERY_CI_TIMEOUT_SECONDS", "5")
+    monkeypatch.setenv("DELIVERY_MAX_FIX_ROUNDS", "2")
+
+
+def make_github(ci_states, feedback_rounds=None, merge=None):
+    """ci_states: 라운드마다 get_ci_status가 돌려줄 값 목록 (하나씩 소진, 마지막 값은 반복)"""
+    gh = Mock()
+    gh.get_pr_info = Mock(return_value={"head_sha": "abc", "branch": "b", "state": "open", "merged": False, "mergeable": True})
+    states = list(ci_states)
+    gh.get_ci_status = Mock(side_effect=lambda repo, sha: states.pop(0) if len(states) > 1 else states[0])
+    fb = list(feedback_rounds or [[]])
+    gh.get_review_feedback = Mock(side_effect=lambda *a, **k: fb.pop(0) if len(fb) > 1 else fb[0])
+    gh.squash_merge_pr = Mock(return_value=merge or {"merged": True, "message": "ok"})
+    return gh
+
+
+OK = {"ci": "success", "review": "done", "failures": []}
+FAIL = {"ci": "failure", "review": "done", "failures": ["test: 1 failed"]}
+
+
+def pipeline(gh, fixer=None, **kw):
+    return DeliveryPipeline(gh, fixer or AsyncMock(return_value=True), sleep=AsyncMock(), **kw)
+
+
+@pytest.mark.asyncio
+async def test_merges_when_ci_passes_and_no_review_comments():
+    gh = make_github([OK])
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert result.merged and result.fix_rounds == 0
+    fixer.assert_not_called()
+    gh.squash_merge_pr.assert_called_once_with("o/r", 10)
+
+
+@pytest.mark.asyncio
+async def test_fixes_ci_failure_then_merges():
+    gh = make_github([FAIL, OK])
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert result.merged and result.fix_rounds == 1
+    fixer.assert_awaited_once_with("o/r", "b", 1, ["test: 1 failed"], [])
+
+
+@pytest.mark.asyncio
+async def test_applies_coderabbit_feedback_once_and_does_not_repeat_it():
+    comment = {"id": 5, "path": "a.py", "line": 3, "body": "None 처리 필요"}
+    gh = make_github([OK, OK], feedback_rounds=[[comment], []])
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert result.merged
+    assert fixer.await_args.args[4] == [comment]
+    # 두 번째 조회에는 이미 본 코멘트 id가 제외 목록으로 전달된다
+    assert 5 in gh.get_review_feedback.call_args_list[1].args[3]
+
+
+@pytest.mark.asyncio
+async def test_stops_after_max_fix_rounds():
+    gh = make_github([FAIL])
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert not result.merged
+    assert fixer.await_count == 2  # DELIVERY_MAX_FIX_ROUNDS=2
+    assert "멈췄습니다" in result.message
+    gh.squash_merge_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_stops_when_fixer_fails():
+    gh = make_github([FAIL])
+    result = await pipeline(gh, AsyncMock(return_value=False)).run("o/r", 1, 10, "b")
+    assert not result.merged and "푸시하지 못했습니다" in result.message
+    gh.squash_merge_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_ci_timeout_does_not_merge(monkeypatch):
+    monkeypatch.setenv("DELIVERY_CI_TIMEOUT_SECONDS", "0")
+    gh = make_github([{"ci": "pending", "review": "pending", "failures": []}])
+    result = await pipeline(gh).run("o/r", 1, 10, "b")
+    assert not result.merged and "제한 시간" in result.message
+    gh.squash_merge_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_waits_for_checks_to_appear_before_treating_as_no_ci(monkeypatch):
+    """PR을 올린 직후 검사가 안 보여도 바로 '검사 없음'으로 보고 병합하지 않는다"""
+    monkeypatch.setenv("DELIVERY_CI_GRACE_SECONDS", "3600")
+    monkeypatch.setenv("DELIVERY_CI_TIMEOUT_SECONDS", "0")
+    gh = make_github([{"ci": "none", "review": "none", "failures": []}])
+    result = await pipeline(gh).run("o/r", 1, 10, "b")
+    assert not result.merged
+    gh.squash_merge_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_aborts_quietly_when_issue_left_the_stage():
+    gh = make_github([OK])
+    result = await pipeline(gh, is_active=AsyncMock(return_value=False)).run("o/r", 1, 10, "b")
+    assert result.aborted and not result.merged
+    gh.squash_merge_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_reports_merge_failure():
+    gh = make_github([OK], merge={"merged": False, "message": "충돌 등으로 병합할 수 없습니다"})
+    result = await pipeline(gh).run("o/r", 1, 10, "b")
+    assert not result.merged and "충돌" in result.message
+
+
+# ---- 오케스트레이터 연결 ----
+
+@pytest.mark.asyncio
+async def test_development_success_with_pr_starts_delivery_instead_of_chaining():
+    orch = Orchestrator()
+    agent = AsyncMock()
+    agent.execute.return_value = {"status": "success", "data": {"pr_number": 7, "branch": "agent/x"}}
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=3, repo_owner="o", repo_name="r")
+
+    with patch.object(orch, "get_agent", return_value=agent), \
+         patch.object(orch, "_start_delivery") as start, \
+         patch.object(orch, "_advance", new=AsyncMock()) as advance, \
+         patch("websocket.manager.broadcast", new=AsyncMock()), \
+         patch.object(orch.cache, "save"):
+        await orch._execute_task(task)
+
+    start.assert_called_once()
+    advance.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_merged_delivery_moves_issue_to_qa():
+    orch = Orchestrator()
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=3, repo_owner="o", repo_name="r")
+    fake_agent = Mock(fix_pull_request=AsyncMock())
+
+    async def fake_run(self, *a, **k):
+        from delivery import DeliveryResult
+        return DeliveryResult(True, "병합했습니다")
+
+    with patch.object(orch, "get_agent", return_value=fake_agent), \
+         patch("delivery.DeliveryPipeline.run", new=fake_run), \
+         patch.object(orch.github, "add_comment"), \
+         patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development"]}), \
+         patch.object(orch.github, "replace_label_group") as replace, \
+         patch.object(orch, "process_stage", new=AsyncMock()) as process, \
+         patch("websocket.manager.broadcast", new=AsyncMock()):
+        await orch._deliver(task, "o/r", {"pr_number": 7, "branch": "agent/x"})
+
+    replace.assert_called_once_with("o/r", 3, "stage/", "stage/qa")
+    process.assert_awaited_once_with("qa", 3, "o/r", chained=True)
+
+
+@pytest.mark.asyncio
+async def test_failed_delivery_comments_and_keeps_stage():
+    orch = Orchestrator()
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=3, repo_owner="o", repo_name="r")
+    fake_agent = Mock(fix_pull_request=AsyncMock())
+
+    async def fake_run(self, *a, **k):
+        from delivery import DeliveryResult
+        return DeliveryResult(False, "CI 실패가 남았습니다")
+
+    with patch.object(orch, "get_agent", return_value=fake_agent), \
+         patch("delivery.DeliveryPipeline.run", new=fake_run), \
+         patch.object(orch.github, "add_comment") as comment, \
+         patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development"]}), \
+         patch.object(orch.github, "replace_label_group") as replace, \
+         patch.object(orch, "process_stage", new=AsyncMock()) as process, \
+         patch("websocket.manager.broadcast", new=AsyncMock()):
+        await orch._deliver(task, "o/r", {"pr_number": 7, "branch": "agent/x"})
+
+    replace.assert_not_called()
+    process.assert_not_awaited()
+    assert "자동 배포 중단" in comment.call_args_list[-1].args[2]
+
+
+# ---- GitHubClient: CI·리뷰 요약 로직 (PyGithub 객체를 흉내 내서 검증) ----
+
+def _client_with(runs=(), statuses=(), comments=()):
+    from git_client.client import GitHubClient
+    gh = GitHubClient()
+    commit = Mock()
+    commit.get_check_runs.return_value = list(runs)
+    commit.get_combined_status.return_value = Mock(statuses=list(statuses))
+    pr = Mock()
+    pr.get_review_comments.return_value = list(comments)
+    repo = Mock()
+    repo.get_commit.return_value = commit
+    repo.get_pull.return_value = pr
+    gh.client = Mock()
+    gh.client.get_repo.return_value = repo
+    return gh
+
+
+def _run(name, status="completed", conclusion="success", title="", summary=""):
+    run = Mock(status=status, conclusion=conclusion, output=Mock(title=title, summary=summary))
+    run.name = name  # Mock(name=...)은 목 자신의 이름이라 속성으로 따로 지정한다
+    return run
+
+
+def test_ci_status_success_failure_pending_and_none():
+    assert _client_with().get_ci_status("o/r", "s")["ci"] == "none"
+    assert _client_with(runs=[_run("test")]).get_ci_status("o/r", "s")["ci"] == "success"
+    assert _client_with(runs=[_run("test", status="in_progress", conclusion=None)]).get_ci_status("o/r", "s")["ci"] == "pending"
+
+    failed = _client_with(runs=[_run("test"), _run("build", conclusion="failure", title="빌드 실패", summary="오류 3개")]).get_ci_status("o/r", "s")
+    assert failed["ci"] == "failure"
+    assert "build" in failed["failures"][0] and "오류 3개" in failed["failures"][0]
+
+
+def test_coderabbit_check_is_tracked_separately_from_ci():
+    """CodeRabbit 검사는 CI 성공 여부에 섞이지 않고 리뷰 진행 상태로만 본다"""
+    st = _client_with(runs=[_run("test"), _run("CodeRabbit", status="in_progress", conclusion=None)]).get_ci_status("o/r", "s")
+    assert st["ci"] == "success" and st["review"] == "pending"
+    st = _client_with(runs=[_run("test"), _run("CodeRabbit")]).get_ci_status("o/r", "s")
+    assert st["review"] == "done"
+    st = _client_with(runs=[_run("test")]).get_ci_status("o/r", "s")
+    assert st["review"] == "none"
+
+
+def test_commit_statuses_are_included():
+    status = Mock(state="failure", description="실패", **{"context": "ci/legacy"})
+    st = _client_with(statuses=[status]).get_ci_status("o/r", "s")
+    assert st["ci"] == "failure" and "ci/legacy" in st["failures"][0]
+
+
+def test_review_feedback_keeps_only_new_coderabbit_inline_comments():
+    def comment(cid, login, body="수정 필요"):
+        return Mock(id=cid, path="a.py", line=3, original_line=3, body=body, user=Mock(login=login))
+    gh = _client_with(comments=[comment(1, "coderabbitai[bot]"), comment(2, "someone"), comment(3, "coderabbitai[bot]")])
+    result = gh.get_review_feedback("o/r", 5, exclude_ids={3})
+    assert [c["id"] for c in result] == [1]

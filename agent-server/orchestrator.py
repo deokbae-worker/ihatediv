@@ -70,6 +70,9 @@ class Orchestrator:
         # 큐에 이미 추가된 작업 키 (중복 방지)
         self._queued_tasks: Set[str] = set()
 
+        # 진행 중인 PR 감시(개발 및 배포의 CI·리뷰 반영·병합) 작업. 이슈당 하나만 둔다
+        self._deliveries: Dict[str, asyncio.Task] = {}
+
         # 연쇄 실행 횟수 (저장소#이슈:단계 → 횟수). 사용자가 직접 단계를 옮기면 그 이슈의 횟수를 지운다
         self._chain_counts: Dict[str, int] = {}
 
@@ -193,6 +196,13 @@ class Orchestrator:
         if result.get('status') == 'success':
             print(f"작업 완료: {task.stage}")
 
+        # 개발 에이전트가 PR을 올렸으면 CI·리뷰 반영·병합 감시를 따로 띄운다.
+        # 오래 걸리므로 워커를 막지 않고, 단계 라벨은 병합된 뒤에 QA로 옮긴다
+        data = result.get('data') or {}
+        if task.stage == Stage.DEVELOPMENT and result.get('status') == 'success' and data.get('pr_number'):
+            self._start_delivery(task, repo, data)
+            return
+
         await self._advance(task, repo, result)
 
     async def _notify(self, event: str, task: Task, repo: str, **extra):
@@ -222,6 +232,59 @@ class Orchestrator:
                 await self.process_stage(current, task.issue_number, repo, chained=True)
         except Exception as e:
             print(f"다음 단계 진행 실패 (이슈 #{task.issue_number}): {e}")
+
+    def _start_delivery(self, task: Task, repo: str, data: Dict[str, Any]):
+        """PR 감시를 백그라운드 작업으로 시작한다 (이슈당 하나)"""
+        key = f"{repo}#{task.issue_number}"
+        if key in self._deliveries and not self._deliveries[key].done():
+            print(f"이미 PR 감시 중입니다: {key}")
+            return
+        job = asyncio.create_task(self._deliver(task, repo, data))
+        self._deliveries[key] = job
+        job.add_done_callback(lambda _j, k=key: self._deliveries.pop(k, None))
+
+    async def _deliver(self, task: Task, repo: str, data: Dict[str, Any]):
+        """CI 통과·CodeRabbit 반영·병합까지 감시하고, 병합되면 QA로 넘긴다. 실패하면 이유를 이슈에 남기고 멈춘다"""
+        from delivery import DeliveryPipeline, DeliveryResult
+
+        issue_number = task.issue_number
+        agent = self.get_agent(Stage.DEVELOPMENT)
+
+        async def progress(message: str):
+            await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"🚚 **개발 및 배포**: {message}")
+            await self._notify("delivery_update", task, repo, message=message)
+
+        async def is_active() -> bool:
+            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+            return "stage/development" in issue.get("labels", [])
+
+        await progress(f"PR #{data['pr_number']}을 올렸습니다. CI와 CodeRabbit 리뷰를 기다립니다.")
+        pipeline = DeliveryPipeline(self.github, agent.fix_pull_request, progress, is_active)
+        try:
+            result = await pipeline.run(repo, issue_number, data["pr_number"], data["branch"])
+        except Exception as e:
+            result = DeliveryResult(False, f"감시 중 오류가 났습니다: {e}")
+
+        if result.aborted:
+            return
+        if not result.merged:
+            try:
+                await asyncio.to_thread(
+                    self.github.add_comment, repo, issue_number,
+                    f"## ⚠️ 자동 배포 중단\n\n{result.message}\n\nPR을 직접 확인한 뒤, 다시 진행하려면 카드를 대기 또는 개발 및 배포로 옮겨 주세요."
+                )
+            except Exception as e:
+                print(f"배포 중단 코멘트 실패 (무시): {e}")
+            await self._notify("agent_failed", task, repo, error=result.message)
+            return
+
+        try:
+            await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"## ✅ 배포 완료\n\n{result.message}")
+            await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/qa")
+            await self._broadcast_stage(issue_number, repo, "qa")
+            await self.process_stage("qa", issue_number, repo, chained=True)
+        except Exception as e:
+            print(f"QA 단계로 넘기지 못했습니다 (이슈 #{issue_number}): {e}")
 
     async def _broadcast_stage(self, issue_number: int, repo: str, new_stage: str):
         """단계가 바뀐 것을 화면에 알린다"""

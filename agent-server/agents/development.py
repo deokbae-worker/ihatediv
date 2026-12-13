@@ -8,6 +8,7 @@ LLM에게 받은 코드 변경안을 대상 저장소 워크스페이스에 실�
 
 import os
 import re
+import asyncio
 from .base import BaseAgent
 from typing import Dict, Any, List
 import policy
@@ -101,50 +102,118 @@ Only output the file changes needed. Do not include explanations outside the fil
             return {"status": "error", "message": f"정책 위반: {reason}", "data": None}
 
         token = os.getenv("GITHUB_TOKEN", "")
-        
+        branch_name = f"agent/issue-{issue_number}-{self._slug(issue['title'])}"
+
         try:
-            repo_path = self.workspace.ensure_repo(owner, name, token)
-
-            # 브랜치 생성 (이슈 번호 기반)
-            branch_name = f"agent/issue-{issue_number}-{self._slug(issue['title'])}"
-            self.workspace.create_branch(repo_path, branch_name)
-
-            # 코드 변경 적용
-            changed_files = self._apply_changes(repo_path, changes)
-
-            # 커밋
-            commit_message = f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}"
-            self.workspace.commit_changes(repo_path, commit_message)
-
-            # 푸시
-            self.workspace.push_branch(repo_path, branch_name, token)
+            # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
+            changed_files = await asyncio.to_thread(
+                self._publish, owner, name, token, branch_name, changes,
+                f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}", False
+            )
         except Exception as e:
             return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
 
-        # PR 생성
-        pr_url = ""
+        # PR 생성 (CI·CodeRabbit 감시와 병합은 오케스트레이터가 이어받는다)
         try:
-            pr_data = await self.gh("create_pr", 
+            pr_data = await self.gh("create_pr",
                 repo,
                 title=f"feat: {issue['title'][:50]}",
                 body=self._pr_body(issue_number, changed_files),
                 head=branch_name,
                 base="main",
             )
-            pr_url = pr_data.get("url", "") if isinstance(pr_data, dict) else ""
         except Exception as e:
-            # PR 생성 실패해도 코드는 푸시됐으므로 보고
-            pr_url = f"(PR 생성 실패: {str(e)})"
+            return {"status": "error", "message": f"PR 생성 실패: {str(e)} (브랜치 {branch_name}에는 푸시됨)", "data": {"branch": branch_name}}
 
-        # 다음 단계로 라벨 변경 (development → qa)
-        # stage/* 라벨을 한 번에 교체 (옛 단계 라벨이 남거나 모두 사라지는 일을 막는다)
-        await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/qa")
-
+        # 단계 라벨은 PR이 병합된 뒤에 오케스트레이터가 QA로 옮긴다 (여기서는 옮기지 않는다)
         return {
             "status": "success",
-            "message": f"코드 변경 완료 (브랜치: {branch_name}, 파일 {len(changed_files)}개)",
-            "data": {"files_changed": changed_files, "branch": branch_name, "pr_url": pr_url},
+            "message": f"PR 생성 완료 (브랜치: {branch_name}, 파일 {len(changed_files)}개)",
+            "data": {
+                "files_changed": changed_files,
+                "branch": branch_name,
+                "pr_url": pr_data.get("url", ""),
+                "pr_number": pr_data.get("number"),
+            },
         }
+
+    def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str, existing: bool) -> List[str]:
+        """변경을 작업공간에 적용하고 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다)"""
+        repo_path = self.workspace.ensure_repo(owner, name, token)
+        if existing:
+            self.workspace.checkout_remote_branch(repo_path, branch)
+        else:
+            self.workspace.create_branch(repo_path, branch)
+        changed = self._apply_changes(repo_path, changes)
+        self.workspace.commit_changes(repo_path, message)
+        self.workspace.push_branch(repo_path, branch, token)
+        return changed
+
+    async def fix_pull_request(self, repo: str, branch: str, issue_number: int, failures: List[str], feedback: List[Dict[str, Any]]) -> bool:
+        """CI 실패와 CodeRabbit 지적을 읽고 코드를 고쳐 같은 PR 브랜치에 푸시한다. 푸시까지 성공하면 True"""
+        owner, name = repo.split('/', 1)
+        token = os.getenv("GITHUB_TOKEN", "")
+        issue = await self.gh("get_issue", repo, issue_number)
+
+        # 지적된 파일의 현재 내용을 프롬프트에 넣는다 (파일 전체를 다시 쓰게 하므로 원문이 필요)
+        paths = sorted({f["path"] for f in feedback if f.get("path")})
+        repo_path = await asyncio.to_thread(self._checkout_for_fix, owner, name, token, branch)
+        file_context = self._read_files(repo_path, paths)
+
+        problems = ""
+        if failures:
+            problems += "## CI 실패\n" + "\n".join(f"- {x}" for x in failures) + "\n\n"
+        if feedback:
+            problems += "## 코드 리뷰 지적 (CodeRabbit)\n" + "\n".join(
+                f"- {f.get('path')}:{f.get('line')} {f.get('body', '')[:600]}" for f in feedback
+            ) + "\n\n"
+
+        prompt = (
+            f"이슈 #{issue_number}: {issue['title']}\n\n{issue['body'][:1500]}\n\n"
+            f"이 이슈를 구현한 PR에서 아래 문제가 발견됐습니다. 문제를 고치는 변경만 출력하세요.\n\n"
+            f"{problems}## 지적된 파일의 현재 내용\n{file_context}\n\n"
+            f"고칠 파일의 전체 내용을 아래 형식으로 출력하세요:\n\n===FILE: 파일경로===\n파일내용\n===END_FILE==="
+        )
+        response = await self.llm.chat(
+            [{"role": "system", "content": self.system_prompt}, {"role": "user", "content": prompt}],
+            model=self.model,
+        )
+
+        changes = self._parse_changes(response)
+        if not changes:
+            return False
+        ok, _reason = policy.validate_changes(changes)
+        if not ok:
+            return False
+        try:
+            await asyncio.to_thread(
+                self._publish, owner, name, token, branch, changes, "fix: CI 실패·코드 리뷰 지적 반영", True
+            )
+        except Exception as e:
+            print(f"PR 수정 푸시 실패: {e}")
+            return False
+        return True
+
+    def _checkout_for_fix(self, owner: str, name: str, token: str, branch: str):
+        """작업공간을 최신으로 만들고 PR 브랜치로 이동한 뒤 경로를 돌려준다"""
+        repo_path = self.workspace.ensure_repo(owner, name, token)
+        self.workspace.checkout_remote_branch(repo_path, branch)
+        return repo_path
+
+    def _read_files(self, repo_path, paths: List[str], limit: int = 30000) -> str:
+        """파일 내용을 모아 하나의 문자열로 (프롬프트가 너무 커지지 않게 전체 길이를 제한)"""
+        parts, used = [], 0
+        for rel in paths:
+            f = (repo_path / rel).resolve()
+            # 저장소 밖 경로나 없는 파일은 건너뛴다
+            if repo_path.resolve() not in f.parents or not f.is_file():
+                continue
+            text = f.read_text(encoding="utf-8", errors="replace")
+            if used + len(text) > limit:
+                break
+            parts.append(f"### {rel}\n```\n{text}\n```")
+            used += len(text)
+        return "\n\n".join(parts) or "(파일 내용 없음)"
 
     def _parse_changes(self, response: str) -> List[Dict[str, Any]]:
         """LLM 응답에서 파일 변경 파싱"""

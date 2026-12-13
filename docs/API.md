@@ -241,6 +241,7 @@ GET /health/notifications
 - `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)
 - `PLANNING_MODEL`: 대기 검토와 기획 및 디자인 모델명 (예: gemma-4-26b-a4b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
 - `DEVELOPMENT_MODEL`: 개발 및 배포 모델명 (예: qwen4-35b-a3b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
+- `DELIVERY_*`: PR 감시 시간·횟수 (`DELIVERY_POLL_SECONDS`=20, `DELIVERY_CI_TIMEOUT_SECONDS`=1200, `DELIVERY_CI_GRACE_SECONDS`=90, `DELIVERY_REVIEW_GRACE_SECONDS`=120, `DELIVERY_REVIEW_TIMEOUT_SECONDS`=600, `DELIVERY_MAX_FIX_ROUNDS`=3)
 - `SLACK_WEBHOOK_URL`: Slack 알림 웹훅 URL (선택)
 - `WEBHOOK_URL`: 일반 웹훅 URL (선택)
 - `EMAIL_SMTP_SERVER`, `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_RECIPIENTS`: 이메일 알림 (선택)
@@ -305,7 +306,7 @@ GET /health/notifications
 
 ### WebSocket 메시지 (`/ws`)
 클라이언트: `{"type":"ping"}` → 서버 `{"type":"pong"}`.
-서버 방송: `issue_created`, `issue_updated`(`issue_id`,`repo`,`new_stage`), `priority_updated`(`issue_id`,`repo`,`priority`), `stage_changed`, `approval_updated`, `agent_started`·`agent_finished`·`agent_failed`(`stage`,`issue`,`repo`).
+서버 방송: `issue_created`, `issue_updated`(`issue_id`,`repo`,`new_stage`), `priority_updated`(`issue_id`,`repo`,`priority`), `stage_changed`, `approval_updated`, `agent_started`·`agent_finished`·`agent_failed`(`stage`,`issue`,`repo`), `delivery_update`(PR 감시 진행 메시지, `message`).
 
 ### 웹훅 (`POST /webhook/github`)
 `GITHUB_WEBHOOK_SECRET`이 없으면 503으로 거부하고, 서명이 틀리면 401.
