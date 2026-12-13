@@ -22,6 +22,7 @@ class LLMClient:
         self.api_key = os.getenv("LLM_API_KEY", "lm-studio")  # 로컬이므로 더미
         self.client = AsyncOpenAI(base_url=self.base_url, api_key=self.api_key)
         self.max_retries = max_retries
+        self.timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "600"))
         self.base_delay = base_delay
     
     async def chat(self, messages: List[Dict[str, str]], model: str = None) -> str:
@@ -39,7 +40,8 @@ class LLMClient:
                     messages=messages,
                     temperature=0.7,
                     max_tokens=4096,
-                    timeout=30.0  # 30초 타임아웃
+                    # 로컬 모델은 JIT 로드(수십 초)와 긴 답변(수 분)이 있어 넉넉히 둔다. 환경변수로 조절
+                    timeout=self.timeout
                 )
                 
                 return response.choices[0].message.content
