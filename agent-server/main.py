@@ -561,7 +561,8 @@ async def websocket_endpoint(websocket: WebSocket):
                 if message.get("type") == "ping":
                     await websocket.send_text(json.dumps({"type": "pong"}))
             except json.JSONDecodeError:
-                logger.warning("잘못된 JSON 메시지 수신", message=data)
+                # 로거의 첫 인자 이름(message)과 겹치면 TypeError로 연결이 끊기므로 raw로 쓴다
+                logger.warning("잘못된 JSON 메시지 수신", raw=data)
     except WebSocketDisconnect:
         pass
     except Exception as e:

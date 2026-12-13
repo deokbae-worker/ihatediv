@@ -46,7 +46,8 @@ class StructuredLogger:
         
         # 콘솔에도 출력 (개발용)
         context = " ".join(f"{k}={v}" for k, v in kwargs.items())
-        print(f"[{level.value}] {message} {context}".rstrip())
+        # flush=True: nohup으로 파일에 리다이렉트하면 출력이 버퍼에 쌓여 로그가 몇 분 늦게 보이므로 바로 내보낸다
+        print(f"[{level.value}] {message} {context}".rstrip(), flush=True)
     
     def debug(self, message: str, **kwargs):
         """DEBUG 레벨 로깅"""
