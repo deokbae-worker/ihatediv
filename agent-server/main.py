@@ -14,6 +14,7 @@ from models import (
 import os
 import json
 import asyncio
+from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 from websocket import manager
 from orchestrator import orchestrator, Stage
@@ -26,7 +27,23 @@ from repos import load_known_repos, remember_repo
 
 load_dotenv()
 
-app = FastAPI(title="ihatediv Agent Server", version="1.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """서버 시작 시 오케스트레이터를 켜고, 종료 시 멈춘다 (on_event 대신 lifespan 사용)"""
+    logger.info("Agent Server 시작", version="1.0.0")
+    await orchestrator.start()
+
+    # 헬스 체크 (동기 함수라 스레드에서 실행해 이벤트 루프를 막지 않는다)
+    health = await asyncio.to_thread(get_health_status)
+    logger.info("시작 헬스 체크", **health)
+
+    yield  # 이 시점부터 요청을 받는다
+
+    logger.info("Agent Server 종료")
+    await orchestrator.stop()
+
+
+app = FastAPI(title="ihatediv Agent Server", version="1.0.0", lifespan=lifespan)
 
 # 환경 변수
 GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
@@ -106,22 +123,6 @@ async def start_onboarding(request: Request, api_key: str = Depends(verify_api_k
     remember_repo(repo)
     return JSONResponse({"status": "success", "issue": issue})
 
-
-@app.on_event("startup")
-async def startup_event():
-    """서버 시작 시 오케스트레이터 초기화"""
-    logger.info("Agent Server 시작", version="1.0.0")
-    await orchestrator.start()
-    
-    # 헬스 체크 및 알림 전송 (서버 시작)
-    health = await asyncio.to_thread(get_health_status)
-    logger.info("시작 헬스 체크", **health)
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """서버 종료 시 오케스트레이터 중지"""
-    logger.info("Agent Server 종료")
-    await orchestrator.stop()
 
 @app.get("/")
 async def root():
