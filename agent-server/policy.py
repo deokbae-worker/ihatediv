@@ -13,6 +13,9 @@ PROTECTED_PATHS: List[str] = [
     ".git/*",
     ".env",
     ".env.*",
+    # 하위 폴더의 비밀값 파일도 막는다 (모노레포의 apps/web/.env 등)
+    "**/.env",
+    "**/.env.*",
     "secrets/**",
     "credentials/**",
     "**/*.pem",
@@ -49,8 +52,14 @@ class PolicyError(Exception):
     pass
 
 
+# 보호 패턴에 걸려도 허용하는 예시 파일 (비밀값 없이 변수 이름만 적는 틀이라 새 프로젝트 구성에 필요하다)
+ALLOWED_PATHS: List[str] = [".env.example", "**/.env.example", ".env.sample", "**/.env.sample"]
+
+
 def is_protected_path(file_path: str) -> bool:
-    """보호된 경로인지 확인 (글로브 패턴 매칭)"""
+    """보호된 경로인지 확인 (글로브 패턴 매칭, 예시 파일은 제외)"""
+    if any(fnmatch.fnmatch(file_path, pattern) for pattern in ALLOWED_PATHS):
+        return False
     return any(fnmatch.fnmatch(file_path, pattern) for pattern in PROTECTED_PATHS)
 
 
