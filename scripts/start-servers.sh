@@ -41,8 +41,8 @@ case "${1:-start}" in
     # 4. Tailscale Serve (포트 8080을 tailnet 안에서만 노출, 인터넷 공개 Funnel은 쓰지 않음)
     # Funnel은 주소만 알면 누구나 API를 쓸 수 있어 끈다 (2026-12-13 결정)
     echo "  → Tailscale Serve 설정 중 (tailnet 전용)..."
-    tailscale funnel reset > "$LOG_DIR/funnel.log" 2>&1 || true
-    tailscale serve --bg 8080 >> "$LOG_DIR/funnel.log" 2>&1 || true
+    tailscale funnel reset > "$LOG_DIR/tailscale.log" 2>&1 || true
+    tailscale serve --bg 8080 >> "$LOG_DIR/tailscale.log" 2>&1 || true
 
     echo "✅ 모든 서버가 시작되었습니다."
     echo "  → https://ryushin0-macbookpro.tail82a564.ts.net/"

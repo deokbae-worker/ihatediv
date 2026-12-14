@@ -307,6 +307,15 @@ GET /health/notifications
 - `GET /api/approval/history/{issue}`: 응답 이력
 - `POST /api/approval/request`: QA 요청을 직접 만듭니다(인증 필요, 기본 단계 `qa`)
 
+### 비서용 현황 (`GET /api/status`, 2026-12-14)
+대시보드 좌측 하단 비서가 30초마다와 실시간 알림 때 읽는다.
+```json
+{"llm": "healthy", "current": {"repo": "owner/repo", "issue": 1, "stage": "planning", "started_at": 1797203558.0}, "queued": ["owner/repo#1"], "deliveries": ["owner/repo#3"]}
+```
+- `llm`: LM Studio 상태(`healthy`가 아니면 비서가 이상으로 알림)
+- `current`: 지금 실행 중인 작업(없으면 `null`), `started_at`은 유닉스 초
+- `queued`: 줄 서 있는 이슈, `deliveries`: PR 감시(CI·리뷰 반영·병합) 중인 이슈. 둘 다 `owner/repo#번호`
+
 ### WebSocket 메시지 (`/ws`)
 클라이언트: `{"type":"ping"}` → 서버 `{"type":"pong"}`.
 서버 방송: `issue_created`, `issue_updated`(`issue_id`,`repo`,`new_stage`), `priority_updated`(`issue_id`,`repo`,`priority`), `stage_changed`, `approval_updated`, `agent_started`·`agent_finished`·`agent_failed`(`stage`,`issue`,`repo`), `delivery_update`(PR 감시 진행 메시지, `message`).

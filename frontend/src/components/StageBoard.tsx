@@ -179,6 +179,9 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     }, new Map<string, Issue[]>())
   );
 
+  // 상세 창에 띄운 이슈 (목록이 갱신돼도 최신 값을 쓰도록 매번 키로 찾는다)
+  const openIssue = issues.find(i => issueKey(i) === openKey) ?? null;
+
   const renderCard = (issue: Issue) => (
     <Card
       key={issueKey(issue)}
@@ -286,8 +289,8 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
 
         {/* 이슈 상세 창 (중요도 변경) */}
         <IssueDetailModal
-          issue={issues.find(i => issueKey(i) === openKey) ?? null}
-          stageName={STAGE_NAMES[issues.find(i => issueKey(i) === openKey)?.stage ?? ''] ?? ''}
+          issue={openIssue}
+          stageName={STAGE_NAMES[openIssue?.stage ?? ''] ?? ''}
           onClose={() => setOpenKey(null)}
           onPriorityChange={(issue, priority) => void changePriority(issue, priority)}
         />

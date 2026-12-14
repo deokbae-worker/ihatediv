@@ -15,7 +15,7 @@
 ## 2. Git 워크플로우 및 배포 자동화 규칙
 - **로컬 Git 계정 고정**:
   - `user.name`: `deokbae-worker`
-  - `user.email`: `deokbae-worker@gmail.com`
+  - `user.email`: `366827634+deokbae-worker@users.noreply.github.com` (GitHub noreply 주소. 계정에 연결되어 커밋 작성자가 표시된다)
 - **원격 저장소**:
   - [repository](https://github.com/deokbae-worker/ihatediv)
 - **작업 시작 전 동기화 (필수)**:
@@ -68,7 +68,7 @@
 - **자동 진행**: 이슈를 등록하면 대기 검토(순차 맡기)가 기획부터 할지 바로 개발할지 정해 보내고, 에이전트가 끝나면 서버가 바뀐 단계 라벨을 읽어 다음 단계를 이어서 실행한다(같은 단계 연쇄 3회 제한)
 - **모델**: 기획 및 디자인(대기 검토 포함)은 `PLANNING_MODEL`(gemma-4-26b-a4b 4-bit), 개발 및 배포는 `DEVELOPMENT_MODEL`(qwen4-35b-a3b 4-bit). 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`
 - **데이터 소스**: GitHub Issues 연동(단계는 `stage/*`, 중요도는 `priority/*` 라벨). 종료 단계 이슈는 GitHub에서 닫힌다
-- **운영**: 개발자 MacBook Pro에서 `scripts/start-servers.sh`로 실행. Mac Mini용 `deploy.sh`도 있으나 현재 쓰지 않는다
+- **운영**: 개발자 MacBook Pro에서 `scripts/start-servers.sh`로 실행
 
 ---
 
@@ -96,7 +96,7 @@
 - **토스트(피드백 메시지)**: 이슈 등록 버튼과 같은 높이(`h-14`)·`border-2`·`bg-screen`·`shadow-lg`로 통일한다. 둥근 모서리와 초록·빨강 배경을 쓰지 않는다.
 - **이슈 이름**: 이슈는 **저장소#번호**(예: `ihatediv#91`)로 부른다(`issueRef`). 카드 번호, 접근성 이름, 상세 창 제목, 토스트, 승인 패널이 모두 같은 형식이라 저장소가 달라 번호가 같아도 구분된다.
 - **저장소 표기**: 화면에는 `deokbae-worker/`를 뺀 이름만 보인다(`displayRepo`). 데이터와 API에는 전체 이름(`owner/repo`)을 쓴다.
-- **비서**: 좌측 하단 고정(이슈 등록 버튼과 같은 크기). 알림 규칙은 `services/secretary.ts`의 순수 함수에 두고, 서버 현황은 `GET /api/status`를 30초마다와 실시간 알림 때 읽는다. 패널 바탕은 `bg-crt-bg`(`bg-screen`은 Tailwind 색으로 정의되어 있지 않다).
+- **비서**: 좌측 하단 고정(이슈 등록 버튼과 같은 크기). 알림 규칙은 `services/secretary.ts`의 순수 함수에 두고, 서버 현황은 `GET /api/status`를 30초마다와 실시간 알림 때 읽는다. 패널 바탕은 다른 창과 같은 `bg-screen`(`global.css`의 `--color-screen`).
 - **맨 위로 버튼**: 스크롤을 내린 상태에서만 이슈 등록 버튼 바로 위에 같은 크기(`w-14 h-14`)로 나타난다.
 - **실시간**: WebSocket 연결은 `App`에서 한 번만 연다(탭당 1개). 알림에 담긴 변경(`issue_updated`, `priority_updated`)은 먼저 화면에 적용하고 뒤에서 전체 목록을 다시 읽어 맞춘다.
 - **API 응답**은 Zod로 검증한다(`services/api.ts`, `services/wsMessages.ts`).
@@ -106,7 +106,7 @@
 - **서버 실행**: `./scripts/start-servers.sh {start|stop|status}`. 백엔드는 `uvicorn main:app`으로 뜬다.
 - **모델 설정**: 단계 전용(`PLANNING_MODEL`, `DEVELOPMENT_MODEL`) → `AGENT_MODEL` → `DEFAULT_MODEL` 순으로 쓴다.
 - **QA 응답**: QA 단계에서 대표가 응답한다. **종료**는 `stage/closed`로 옮기고 GitHub 이슈를 닫으며, **대기**는 `stage/pending`으로 되돌리고 사유를 이슈 코멘트로 남긴 뒤 대기 검토를 다시 시작한다. 요청은 저장소(`repo`)와 함께 저장된다(`agent-server/approval.py`).
-- **자동 시작**: launchd 등록(`com.ihatediv.servers`)은 macOS 폴더 접근 제한으로 실패한다. 부팅 후 `start-servers.sh start`를 직접 실행한다(`docs/DEVELOPMENT.md` 6절).
+- **자동 시작**: 쓰지 않는다(launchd는 macOS 폴더 접근 제한으로 실패). 부팅 후 `start-servers.sh start`를 직접 실행한다(`docs/DEVELOPMENT.md`).
 - **프로젝트 규칙 전달**: 에이전트가 실행될 때마다 **대상 저장소 루트의 `AGENTS.md`**를 읽어 모든 에이전트(대기 검토의 두 판단, 기획, 디자인, 개발, PR 수정 라운드)의 system 프롬프트에 규칙으로 넣는다. 저장소마다 규칙이 다르므로 이 파일이 그 프로젝트의 규칙이다. 파일이 없거나 읽지 못하면 규칙 없이 진행하고, `AGENTS_MD_MAX_CHARS`(기본 12000자)를 넘으면 앞부분만 쓴다. LM Studio의 모델 문맥 길이를 이보다 넉넉하게 설정해야 규칙이 잘리지 않는다.
 - **온보딩**: 처음 보는 저장소의 첫 이슈를 등록하면 온보딩 이슈 3개(문답 → `docs/ROADMAP.md` → 기본 문서 5종)가 순서대로 만들어진다. 틀 문서는 이 저장소 `templates/`에 있고, 끄려면 `ONBOARDING_AUTO=0`. 자세한 흐름은 `docs/WORKFLOW.md`.
 - **새 저장소와 CI**: 처음 이슈를 등록한 저장소는 `known_repos.json`에 기억되어 대시보드에 자동 표시된다. PR에 CI(검사)가 하나도 없으면 병합하지 않고 개발 에이전트가 `.github/workflows/ci.yml`을 먼저 추가한다. 단계 실행이 실패하면(권한, PR 생성, LLM 연결 등) 이유를 이슈 코멘트로 남긴다.

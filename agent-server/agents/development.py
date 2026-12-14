@@ -17,6 +17,10 @@ import onboarding
 import subprocess
 from delivery import NO_CI_MARKER
 from workspace import WorkspaceManager
+from logger import get_logger
+
+# print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
+logger = get_logger("development")
 
 
 class DevelopmentAgent(BaseAgent):
@@ -234,7 +238,7 @@ Only output the file changes needed. Do not include explanations outside the fil
                 self._publish, owner, name, token, branch, changes, "fix: CI 실패·코드 리뷰 지적 반영", True
             )
         except Exception as e:
-            print(f"PR 수정 푸시 실패: {e}")
+            logger.warning(f"PR 수정 푸시 실패: {e}")
             return False
         return True
 

@@ -17,18 +17,23 @@ class GitHubClient:
         self.token = os.getenv("GITHUB_TOKEN", "")
         # 한 쪽에 100개씩 받아 페이지 왕복을 줄인다 (기본 30개)
         self.client = Github(self.token, per_page=100) if self.token else None
-        self._rate_limit_remaining = None
-        self._rate_limit_reset = None
     
+    # 남은 요청 수가 이보다 적으면 새 요청을 보내지 않는다
+    RATE_LIMIT_FLOOR = 10
+
     def _check_rate_limit(self):
-        """Rate limit 상태 확인 및 대기"""
-        if self._rate_limit_remaining is not None and self._rate_limit_remaining < 10:
-            # Rate limit 임박: 재설정 시간까지 대기
-            if self._rate_limit_reset:
-                wait_time = max(0, self._rate_limit_reset - time.time()) + 1
-                if wait_time > 0:
-                    print(f"GitHub API rate limit 대기: {wait_time}초")
-                    time.sleep(wait_time)
+        """남은 요청 수가 거의 없으면 기다리지 않고 바로 실패시킨다
+
+        값은 직전 응답 헤더에서 읽으므로 추가 호출이 없다(첫 요청 전에만 한 번 조회).
+        재설정까지 sleep하면 작업 스레드가 길게는 한 시간 붙잡히므로 대기하지 않는다.
+        """
+        # 테스트용 가짜 클라이언트에는 이 값이 없다
+        if not isinstance(self.client, Github):
+            return
+        remaining, _limit = self.client.rate_limiting
+        if 0 <= remaining < self.RATE_LIMIT_FLOOR:
+            wait = max(0, int(self.client.rate_limiting_resettime - time.time()))
+            raise Exception(f"GitHub API 요청 한도가 거의 소진되었습니다(남은 {remaining}회, 약 {wait}초 후 재설정)")
     
     def _handle_github_error(self, e: GithubException, operation: str) -> None:
         """GitHub API 오류 핸들링"""

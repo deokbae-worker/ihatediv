@@ -20,7 +20,7 @@ README에서 옮긴 자세한 안내입니다(아키텍처, 설정, 단계별 �
 ```
 
 - 카드를 끌어 단계를 옮기면 해당 단계의 에이전트가 실행되고, 이후 단계는 에이전트가 끝날 때마다 이어서 실행됩니다. 단계별 정의와 구현 현황은 [WORKFLOW.md](WORKFLOW.md)를 보세요.
-- 현재 운영 기기는 개발자의 MacBook Pro이며(`scripts/start-servers.sh`), Mac Mini 배포용 `deploy.sh`도 남아 있습니다.
+- 운영 기기는 개발자의 MacBook Pro이며 `scripts/start-servers.sh`로 실행합니다([DEPLOYMENT.md](DEPLOYMENT.md)).
 
 ## 설정
 

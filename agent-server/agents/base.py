@@ -7,6 +7,10 @@ from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional
 import os
 import asyncio
+from logger import get_logger
+
+# print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
+logger = get_logger("agents")
 
 
 class BaseAgent(ABC):
@@ -36,7 +40,7 @@ class BaseAgent(ABC):
         try:
             text = await asyncio.to_thread(self.github.get_agents_md, repo)
         except Exception as e:
-            print(f"AGENTS.md를 읽지 못했습니다 (규칙 없이 진행): {e}")
+            logger.info(f"AGENTS.md를 읽지 못했습니다 (규칙 없이 진행): {e}")
             return ""
         if not isinstance(text, str):
             return ""

@@ -19,8 +19,11 @@ class AgentResult:
         stage: str,
         status: str,
         output: Dict[str, Any],
-        duration_ms: int = 0
+        duration_ms: int = 0,
+        repo: str = ""
     ):
+        # 이슈 번호는 저장소마다 겹치므로 저장소(owner/repo)와 함께 구분한다
+        self.repo = repo
         self.issue_number = issue_number
         self.stage = stage
         self.status = status  # success, error, timeout
@@ -30,6 +33,7 @@ class AgentResult:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            'repo': self.repo,
             'issue_number': self.issue_number,
             'stage': self.stage,
             'status': self.status,
@@ -56,9 +60,16 @@ class SQLiteCache:
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
 
         with sqlite3.connect(self.db_path) as conn:
+            # 예전 표(저장소 열 없음)는 이름을 바꿔 두고 새 표로 옮긴다 (SQLite는 UNIQUE 조건을 바꿀 수 없다)
+            cols = [row[1] for row in conn.execute("PRAGMA table_info(agent_results)")]
+            migrate = bool(cols) and "repo" not in cols
+            if migrate:
+                conn.execute("ALTER TABLE agent_results RENAME TO agent_results_old")
+
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS agent_results (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    repo TEXT NOT NULL DEFAULT '',
                     issue_number INTEGER NOT NULL,
                     stage TEXT NOT NULL,
                     status TEXT NOT NULL,
@@ -66,14 +77,22 @@ class SQLiteCache:
                     duration_ms INTEGER DEFAULT 0,
                     timestamp TEXT NOT NULL,
 
-                    UNIQUE(issue_number, stage)
+                    UNIQUE(repo, issue_number, stage)
                 )
             """)
 
+            if migrate:
+                # 예전 기록은 어느 저장소 것인지 알 수 없으므로 저장소를 빈 값으로 둔다 (다른 저장소 이슈에 섞이지 않음)
+                conn.execute("""
+                    INSERT INTO agent_results (repo, issue_number, stage, status, output, duration_ms, timestamp)
+                    SELECT '', issue_number, stage, status, output, duration_ms, timestamp FROM agent_results_old
+                """)
+                conn.execute("DROP TABLE agent_results_old")
+
             # 인덱스 추가 (조회 성능 향상)
             conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_issue_stage
-                ON agent_results(issue_number, stage)
+                CREATE INDEX IF NOT EXISTS idx_repo_issue_stage
+                ON agent_results(repo, issue_number, stage)
             """)
 
     def save(self, result: AgentResult) -> None:
@@ -82,10 +101,11 @@ class SQLiteCache:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO agent_results
-                (issue_number, stage, status, output, duration_ms, timestamp)
-                VALUES (?, ?, ?, ?, ?, ?)
+                (repo, issue_number, stage, status, output, duration_ms, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    result.repo,
                     result.issue_number,
                     result.stage,
                     result.status,
@@ -95,16 +115,16 @@ class SQLiteCache:
                 )
             )
 
-    def get(self, issue_number: int, stage: str) -> Optional[Dict[str, Any]]:
+    def get(self, issue_number: int, stage: str, repo: str = "") -> Optional[Dict[str, Any]]:
         """특정 이슈·단계의 결과 조회"""
         with sqlite3.connect(self.db_path) as conn:
             row = conn.execute(
                 """
                 SELECT output, status, duration_ms, timestamp
                 FROM agent_results
-                WHERE issue_number = ? AND stage = ?
+                WHERE repo = ? AND issue_number = ? AND stage = ?
                 """,
-                (issue_number, stage)
+                (repo, issue_number, stage)
             ).fetchone()
 
         if row is None:
@@ -117,17 +137,17 @@ class SQLiteCache:
             'timestamp': row[3]
         }
 
-    def get_by_issue(self, issue_number: int) -> List[Dict[str, Any]]:
+    def get_by_issue(self, issue_number: int, repo: str = "") -> List[Dict[str, Any]]:
         """특정 이슈의 모든 단계 결과 조회"""
         with sqlite3.connect(self.db_path) as conn:
             rows = conn.execute(
                 """
                 SELECT stage, status, output, duration_ms, timestamp
                 FROM agent_results
-                WHERE issue_number = ?
+                WHERE repo = ? AND issue_number = ?
                 ORDER BY timestamp ASC
                 """,
-                (issue_number,)
+                (repo, issue_number)
             ).fetchall()
 
         return [
@@ -146,7 +166,7 @@ class SQLiteCache:
         with sqlite3.connect(self.db_path) as conn:
             rows = conn.execute(
                 """
-                SELECT issue_number, stage, status, output, duration_ms, timestamp
+                SELECT issue_number, stage, status, output, duration_ms, timestamp, repo
                 FROM agent_results
                 ORDER BY timestamp DESC
                 LIMIT ?
@@ -161,23 +181,24 @@ class SQLiteCache:
                 'status': row[2],
                 'output': json.loads(row[3]),
                 'duration_ms': row[4],
-                'timestamp': row[5]
+                'timestamp': row[5],
+                'repo': row[6]
             }
             for row in rows
         ]
 
-    def delete(self, issue_number: int, stage: Optional[str] = None) -> int:
+    def delete(self, issue_number: int, stage: Optional[str] = None, repo: str = "") -> int:
         """결과 삭제 (stage가 없으면 이슈의 모든 결과 삭제)"""
         with sqlite3.connect(self.db_path) as conn:
             if stage:
                 cursor = conn.execute(
-                    "DELETE FROM agent_results WHERE issue_number = ? AND stage = ?",
-                    (issue_number, stage)
+                    "DELETE FROM agent_results WHERE repo = ? AND issue_number = ? AND stage = ?",
+                    (repo, issue_number, stage)
                 )
             else:
                 cursor = conn.execute(
-                    "DELETE FROM agent_results WHERE issue_number = ?",
-                    (issue_number,)
+                    "DELETE FROM agent_results WHERE repo = ? AND issue_number = ?",
+                    (repo, issue_number)
                 )
 
             return cursor.rowcount

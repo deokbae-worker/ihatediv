@@ -73,9 +73,8 @@ export function Secretary({ issues, wsDown }: SecretaryProps) {
         <section
           id={panelId}
           aria-label="비서 알림"
-          className="absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto border-2 border-crt-line bg-crt-bg text-crt-fg shadow-lg p-3"
+          className="absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto border-2 border-crt-line bg-screen text-crt-fg shadow-lg p-3"
         >
-          <h2 className="text-sm font-semibold mb-2">비서</h2>
           {alerts.length === 0 ? (
             <p className="text-sm text-crt-dim">지금은 급한 일이나 막힌 곳이 없습니다.</p>
           ) : (

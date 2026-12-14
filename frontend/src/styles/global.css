@@ -107,6 +107,8 @@
   --color-crt-fg: var(--crt-fg);
   --color-crt-dim: var(--crt-dim);
   --color-crt-line: var(--crt-line);
+  /* bg-screen 클래스: 창·토스트·드래그 미리보기 바탕. 등록하지 않으면 클래스가 아무 색도 만들지 않아 바탕이 투명해져요. */
+  --color-screen: var(--screen);
   /* font-pixel 클래스: 갈무리11을 먼저 쓰고, 없으면 고정폭 글꼴을 써요. --font-galmuri는 app/layout.tsx가 만들어요. */
   --font-pixel: var(--font-galmuri), ui-monospace, monospace;
   /* font-pixel-mono 클래스: 글자 폭이 모두 같은 갈무리모노11(ASCII만). 칸을 맞춰 그린 ASCII 그림(404·오프라인)에 써요. */

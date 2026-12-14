@@ -18,8 +18,9 @@ PROTECTED_PATHS: List[str] = [
     "**/*.pem",
     "**/*.key",
     ".github/workflows/shell.yml",
-    "deploy.sh",
-    "start_agent_server.sh",
+    # 서버 실행·노출 설정 (127.0.0.1 바인딩, tailnet 전용)은 에이전트가 바꾸지 못하게 한다
+    "scripts/start-servers.sh",
+    "scripts/Caddyfile",
     "agent-server/venv/**",
     "workspaces/**",
 ]

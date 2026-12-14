@@ -100,8 +100,12 @@ https://ryushin0-macbookpro.tail82a564.ts.net/
 
 개발 서버(`npm run dev`)는 `/api`, `/ws`를 백엔드로 프록시하며, API 인증용으로 `IHATEDIV_API_KEY` 환경변수를 읽는다.
 
-### launchd 자동 시작 (현재 동작하지 않음)
-`~/Library/LaunchAgents/com.ihatediv.servers.plist`가 등록돼 있지만 로그인 시 `start-servers.sh` 실행이 `Operation not permitted`로 실패한다(`logs/launchd.log`, 종료 코드 126). 프로젝트가 `~/Documents` 아래에 있어 macOS의 폴더 접근 제한에 막히는 것으로 보이며, 해결하려면 시스템 설정에서 `/bin/bash`에 전체 디스크 접근 권한을 주거나 프로젝트를 `~/Documents` 밖으로 옮겨야 한다. 그때까지는 부팅 뒤 `./scripts/start-servers.sh start`를 직접 실행한다.
+### 자동 시작 (쓰지 않음)
+launchd 자동 시작은 프로젝트가 `~/Documents` 아래에 있어 macOS 폴더 접근 제한(`Operation not permitted`)에 막혀 동작하지 않으므로 쓰지 않는다. 부팅 뒤 `./scripts/start-servers.sh start`를 직접 실행한다. 예전에 등록한 `com.ihatediv.servers`가 남아 있으면 아래 명령으로 지운다.
+```bash
+launchctl bootout gui/$(id -u)/com.ihatediv.servers
+rm ~/Library/LaunchAgents/com.ihatediv.servers.plist
+```
 
 ### API 인증
 `/api/*`는 `X-API-Key` 헤더가 필요하다(서버 `.env`의 `IHATEDIV_API_KEY`). 운영에서는 Caddy가 붙이므로 브라우저는 키를 모른다.
@@ -109,5 +113,5 @@ https://ryushin0-macbookpro.tail82a564.ts.net/
 curl -H "X-API-Key: your-secret-key" http://localhost:8000/api/issues
 ```
 
-**인증이 필요한 엔드포인트**: `/api/*` 전부(이슈, 단계·중요도 변경, 저장소 목록, QA 응답(종료·대기) 등)
+**인증이 필요한 엔드포인트**: `/api/*` 전부(이슈, 단계·중요도 변경, 저장소 목록, QA 응답(종료·대기), 비서용 현황 `/api/status` 등)
 **인증이 없는 엔드포인트**: `/`, `/health*`, `/ws`(WebSocket, tailnet 전용이라 별도 인증 없음), `/webhook/github`(GitHub 서명으로 검증)

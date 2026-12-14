@@ -3,6 +3,25 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.25.1 - 2026-12-14
+
+### 수정
+- 저장소가 달라도 이슈 번호가 같으면 에이전트의 이전 결과와 이슈 잠금을 함께 쓰던 문제(예: ihatediv#1과 CineHouse#1). 결과·잠금을 `저장소#번호`로 구분하고, SQLite 결과 표에 `repo` 열을 넣었다. 예전 표는 기록을 보존한 채 자동으로 옮긴다(예전 기록의 저장소는 빈 값)
+- `bg-screen` 색이 Tailwind에 등록되지 않아 이슈 등록·상세 창, 토스트, 드래그 미리보기, QA 패널 바탕이 투명하던 문제(`--color-screen` 등록)
+- GitHub 요청 제한 검사가 값을 갱신하지 않아 동작하지 않던 문제. 직전 응답의 남은 횟수를 읽고, 10회 미만이면 기다리지 않고 바로 실패한다(작업 스레드를 최대 한 시간 붙잡던 `sleep` 제거)
+- 에이전트 커밋 작성자 이메일이 계정에 등록된 주소와 달라 GitHub에서 작성자가 연결되지 않던 문제. 기본값을 deokbae-worker의 GitHub noreply 주소로 바꿨다
+
+### 변경
+- 서버 코드의 `print()` 29곳을 구조화 로거로 바꿨다(`logs/backend.log`에 남음)
+- 비서 패널에서 "비서" 제목 글자를 뺐다(화면 읽기 프로그램용 이름은 유지). 바탕은 다른 창과 같은 `bg-screen`
+- Tailscale 로그 이름을 `funnel.log`에서 `tailscale.log`로 바꿨다(Serve 설정 로그)
+- 에이전트 보호 경로에서 지운 스크립트를 빼고 `scripts/start-servers.sh`, `scripts/Caddyfile`을 넣었다
+- 상세 창에 띄울 이슈를 한 번만 찾는다
+
+### 제거
+- 쓰지 않는 `deploy.sh`(Mac Mini), `start_agent_server.sh`(0.0.0.0으로 열던 옛 실행 스크립트), `agent-server/install.sh`, 12-13 검수 보고서 `REPORT.md`(내용은 git 기록과 WBS에 남음)
+- 문서의 Mac Mini 배포·launchd 등록 안내
+
 ## 0.25.0 - 2026-12-14
 
 ### 추가
