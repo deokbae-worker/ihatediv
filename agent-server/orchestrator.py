@@ -13,7 +13,7 @@ ihatediv Agent Orchestrator
 import asyncio
 import time
 from dotenv import load_dotenv
-from typing import Dict, Any, Optional, Set, List
+from typing import Dict, Any, Optional, Set
 from dataclasses import dataclass
 from enum import Enum
 import onboarding
@@ -355,32 +355,44 @@ class Orchestrator:
             await self._notify("agent_failed", task, repo, error=result.message)
             return
 
-        # 병합으로 CHANGELOG 버전이 올라갔으면 그 버전의 태그·릴리스를 만든다 (저장소 규칙: 병합마다 릴리스)
-        release_note = ""
-        try:
-            tag = await asyncio.to_thread(self.github.release_from_changelog, repo)
-            if tag:
-                release_note = f"\n\n릴리스 `{tag}`를 발행했습니다."
-        except Exception as e:
-            logger.warning(f"릴리스를 만들지 못했습니다 (배포는 완료): {e}")
+        await self._after_merge(repo, issue_number, result.message)
 
+    async def _after_merge(self, repo: str, issue_number: int, merge_message: str):
+        """PR이 병합된 뒤의 처리: 릴리스 → 배포 완료 코멘트 → (온보딩이면) 닫고 다음 차례 / (아니면) QA로"""
+        release_note = await self._release_after_merge(repo)
         try:
-            await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"## ✅ 배포 완료\n\n{result.message}{release_note}")
-            # 온보딩 이슈는 문서만 만드는 단계라 QA 확인 없이 닫고 다음 온보딩(또는 첫 이슈)으로 넘어간다
+            await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"## ✅ 배포 완료\n\n{merge_message}{release_note}")
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
             if onboarding.step_of(issue.get("body")):
-                await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/closed")
-                await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "closed")
-                await self._broadcast_stage(issue_number, repo, "closed")
-                await self.finish_onboarding_step(repo, issue.get("body"))
-                return
-            await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/qa")
-            # PR 본문의 closes 키워드 등으로 병합 순간 닫혔으면 QA 동안 보드에 보이도록 다시 연다
-            await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "open")
-            await self._broadcast_stage(issue_number, repo, "qa")
-            await self.process_stage("qa", issue_number, repo, chained=True)
+                await self._close_onboarding_issue(repo, issue_number, issue.get("body"))
+            else:
+                await self._move_to_qa(repo, issue_number)
         except Exception as e:
-            logger.info(f"QA 단계로 넘기지 못했습니다 (이슈 #{issue_number}): {e}")
+            logger.info(f"병합 뒤 다음 단계로 넘기지 못했습니다 (이슈 #{issue_number}): {e}")
+
+    async def _release_after_merge(self, repo: str) -> str:
+        """병합으로 CHANGELOG 버전이 올라갔으면 그 버전의 태그·릴리스를 만든다 (코멘트에 붙일 안내, 없으면 빈 문자열)"""
+        try:
+            tag = await asyncio.to_thread(self.github.release_from_changelog, repo)
+            return f"\n\n릴리스 `{tag}`를 발행했습니다." if tag else ""
+        except Exception as e:
+            logger.warning(f"릴리스를 만들지 못했습니다 (배포는 완료): {e}")
+            return ""
+
+    async def _close_onboarding_issue(self, repo: str, issue_number: int, body: Optional[str]):
+        """온보딩 이슈는 문서만 만드는 단계라 QA 확인 없이 닫고 다음 온보딩(또는 기다리던 첫 이슈)으로 넘어간다"""
+        await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/closed")
+        await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "closed")
+        await self._broadcast_stage(issue_number, repo, "closed")
+        await self.finish_onboarding_step(repo, body)
+
+    async def _move_to_qa(self, repo: str, issue_number: int):
+        """QA로 옮기고 대표에게 확인을 요청한다"""
+        await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/qa")
+        # PR 본문의 closes 키워드 등으로 병합 순간 닫혔으면 QA 동안 보드에 보이도록 다시 연다
+        await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "open")
+        await self._broadcast_stage(issue_number, repo, "qa")
+        await self.process_stage("qa", issue_number, repo, chained=True)
 
     async def create_onboarding_issue(self, repo: str, step: int, parent: int = 0) -> Dict[str, Any]:
         """온보딩 n번 이슈를 만들고 시작한다 (1번은 대기에서 문답, 2·3번은 틀 문서를 받아 바로 개발 및 배포)"""
