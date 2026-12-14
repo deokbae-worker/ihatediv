@@ -4,6 +4,7 @@ ihatediv 변경 정책
 """
 
 import fnmatch
+import re
 from typing import List, Tuple
 from pathlib import Path
 
@@ -54,6 +55,16 @@ class PolicyError(Exception):
 
 # 보호 패턴에 걸려도 허용하는 예시 파일 (비밀값 없이 변수 이름만 적는 틀이라 새 프로젝트 구성에 필요하다)
 ALLOWED_PATHS: List[str] = [".env.example", "**/.env.example", ".env.sample", "**/.env.sample"]
+
+
+def is_outside_repo(file_path: str) -> bool:
+    """저장소 밖을 가리키는 경로인지 (절대 경로, 상위 폴더 이동 '..', 윈도 드라이브·역슬래시)
+
+    모델이 준 경로를 그대로 작업 폴더에 붙이면 '/etc/x'는 그 절대 경로로, '../x'는 폴더 밖으로 쓰인다.
+    """
+    if not file_path or file_path.startswith(("/", "~")) or "\\" in file_path or re.match(r"^[A-Za-z]:", file_path):
+        return True
+    return ".." in Path(file_path).parts
 
 
 def is_protected_path(file_path: str) -> bool:
@@ -129,6 +140,8 @@ def validate_changes(files: List[dict]) -> Tuple[bool, str]:
 
     for f in files:
         path = f.get("path", "")
+        if is_outside_repo(path):
+            return False, f"저장소 밖을 가리키는 경로 '{path}'"
         if is_protected_path(path):
             return False, f"보호된 경로 '{path}' 수정 시도"
 

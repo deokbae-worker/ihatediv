@@ -52,12 +52,13 @@ class WorkspaceManager:
         return path
 
     def ensure_repo(self, owner: str, name: str, token: str = "") -> Path:
-        """저장소 클론 또는 최신화 (main 브랜치 기준)"""
+        """저장소 클론 또는 최신화 (원격의 기본 브랜치 기준: main이 아닐 수도 있다)"""
         path = self.root / owner / name
         if path.exists() and (path / ".git").exists():
             _run(["git", "fetch", "origin"], path)
-            _run(["git", "checkout", "main"], path)
-            _run(["git", "pull", "--ff-only", "origin", "main"], path)
+            base = self.default_branch(path)
+            _run(["git", "checkout", base], path)
+            _run(["git", "pull", "--ff-only", "origin", base], path)
         elif path.exists():
             # .git 없이 디렉토리만 있으면 제거 후 재클론
             shutil.rmtree(path)
@@ -66,6 +67,15 @@ class WorkspaceManager:
             path.parent.mkdir(parents=True, exist_ok=True)
             self._clone(owner, name, token, path)
         return path
+
+    @staticmethod
+    def default_branch(path: Path) -> str:
+        """클론할 때 기록된 원격 기본 브랜치 이름 (origin/HEAD, 알 수 없으면 main)"""
+        try:
+            ref = _run(["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], path).strip()
+            return ref.split("/", 1)[1] if "/" in ref else "main"
+        except Exception:
+            return "main"
 
     def _clone(self, owner: str, name: str, token: str, path: Path) -> None:
         """저장소 클론 (토큰이 있으면 인증된 원격 사용)"""

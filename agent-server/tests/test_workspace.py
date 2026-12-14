@@ -80,3 +80,16 @@ def test_브랜치를_만들고_커밋하고_지운다(manager):
     git(path, "checkout", "-q", "main")
     manager.delete_branch(path, "agent/issue-3-test")
     assert "agent/issue-3-test" not in git(path, "branch")
+
+
+def test_default_branch_follows_origin_head(tmp_path):
+    """기본 브랜치가 main이 아닌 저장소(master)도 원격 기본 브랜치를 따라간다"""
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "master", str(origin))
+    work = tmp_path / "w"
+    git(tmp_path, "clone", "-q", str(origin), str(work))
+    git(work, "commit", "-q", "--allow-empty", "-m", "init")
+    git(work, "push", "-q", "origin", "master")
+    clone = tmp_path / "c"
+    git(tmp_path, "clone", "-q", str(origin), str(clone))
+    assert WorkspaceManager.default_branch(clone) == "master"

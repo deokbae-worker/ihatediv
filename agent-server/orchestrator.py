@@ -338,6 +338,8 @@ class Orchestrator:
                 await self.finish_onboarding_step(repo, issue.get("body"))
                 return
             await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/qa")
+            # PR 본문의 closes 키워드 등으로 병합 순간 닫혔으면 QA 동안 보드에 보이도록 다시 연다
+            await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "open")
             await self._broadcast_stage(issue_number, repo, "qa")
             await self.process_stage("qa", issue_number, repo, chained=True)
         except Exception as e:

@@ -131,12 +131,14 @@ class DevelopmentAgent(BaseAgent):
 
         # PR 생성 (CI·CodeRabbit 감시와 병합은 오케스트레이터가 이어받는다)
         try:
+            # 기본 브랜치가 main이 아닌 저장소(master 등)도 있으므로 저장소에 물어본다
+            base = await self.gh("default_branch", repo)
             pr_data = await self.gh("create_pr",
                 repo,
                 title=f"feat: {issue['title'][:50]}",
                 body=self._pr_body(issue_number, changed_files),
                 head=branch_name,
-                base="main",
+                base=base,
             )
         except Exception as e:
             return {"status": "error", "message": f"PR 생성 실패: {str(e)} (브랜치 {branch_name}에는 푸시됨)", "data": {"branch": branch_name}}
@@ -280,8 +282,12 @@ class DevelopmentAgent(BaseAgent):
     def _apply_changes(self, repo_path, changes: List[Dict[str, Any]]) -> List[str]:
         """변경된 파일을 워크스페이스에 적용"""
         changed = []
+        root = repo_path.resolve()
         for change in changes:
-            file_path = repo_path / change['path']
+            file_path = (repo_path / change['path']).resolve()
+            # 정책 검사를 지나쳐도 작업 폴더 밖(심볼릭 링크 포함)에는 절대 쓰지 않는다
+            if root not in file_path.parents:
+                raise ValueError(f"저장소 밖 경로에는 쓸 수 없습니다: {change['path']}")
 
             # 하위 디렉토리가 없으면 생성
             file_path.parent.mkdir(parents=True, exist_ok=True)
@@ -316,7 +322,8 @@ class DevelopmentAgent(BaseAgent):
 **변경된 파일:**
 {files_list}
 
-closes #{issue_number}
+관련 이슈: #{issue_number}
+(이슈는 병합 뒤 QA에서 대표가 종료하면 닫힙니다. closes 키워드를 쓰면 병합 순간 닫혀 QA를 건너뛴다)
 """
 
     async def validate_output(self, task: Dict[str, Any], result: Dict[str, Any]) -> bool:
