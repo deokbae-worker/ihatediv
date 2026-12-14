@@ -157,11 +157,14 @@ async def test_merged_delivery_moves_issue_to_qa():
          patch.object(orch.github, "add_comment"), \
          patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development"]}), \
          patch.object(orch.github, "replace_label_group") as replace, \
+         patch.object(orch.github, "set_issue_state") as set_state, \
          patch.object(orch, "process_stage", new=AsyncMock()) as process, \
          patch("websocket.manager.broadcast", new=AsyncMock()):
         await orch._deliver(task, "o/r", {"pr_number": 7, "branch": "agent/x"})
 
     replace.assert_called_once_with("o/r", 3, "stage/", "stage/qa")
+    # 병합 순간 closes 키워드 등으로 닫혔어도 QA 동안 보이도록 다시 연다
+    set_state.assert_called_once_with("o/r", 3, "open")
     process.assert_awaited_once_with("qa", 3, "o/r", chained=True)
 
 

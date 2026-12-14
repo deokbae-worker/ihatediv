@@ -5,6 +5,9 @@ import { issueRef } from '../services/format';
 // 저장소를 아는 요청은 "저장소#번호", 모르면 "#번호"로 부른다
 const approvalRef = (a: PendingApproval) => (a.repo ? issueRef(a.repo, a.issue_number) : `#${a.issue_number}`);
 
+// 입력값·처리 중 상태의 키: 이슈 번호는 저장소마다 겹치므로 저장소까지 붙인다
+const keyOf = (a: PendingApproval) => `${a.repo ?? ''}#${a.issue_number}`;
+
 // 온보딩 질문 코멘트에서 "1. ..." 형태의 질문 줄만 뽑는다 (질문 코멘트가 아니면 빈 목록)
 const parseQuestions = (text?: string | null): string[] =>
   text?.startsWith('## ❓ 온보딩 질문') ? text.split('\n').map(l => l.trim()).filter(l => /^\d+[.)]\s*\S/.test(l)) : [];
@@ -13,12 +16,12 @@ const parseQuestions = (text?: string | null): string[] =>
 export function ApprovalPanel() {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  // 응답 처리 중인 이슈 번호 (중복 클릭 방지)
-  const [busy, setBusy] = useState<number | null>(null);
+  // 응답 처리 중인 요청 (중복 클릭 방지)
+  const [busy, setBusy] = useState<string | null>(null);
   // 이슈별 답변·사유 입력값 (대기로 돌릴 때 이슈 코멘트로 남고, 온보딩 질문의 답변이 된다)
-  const [answers, setAnswers] = useState<Record<number, string>>({});
-  // 질문이 여러 개일 때 질문별 답변 (이슈 번호 → 질문 순서 → 답)
-  const [qAnswers, setQAnswers] = useState<Record<number, string[]>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  // 질문이 여러 개일 때 질문별 답변 (요청 키 → 질문 순서 → 답)
+  const [qAnswers, setQAnswers] = useState<Record<string, string[]>>({});
 
   const load = useCallback(async () => {
     try {
@@ -46,17 +49,17 @@ export function ApprovalPanel() {
   }, [load]);
 
   const respond = async (target: PendingApproval, approve: boolean) => {
-    const issueNumber = target.issue_number;
-    setBusy(issueNumber);
+    const key = keyOf(target);
+    setBusy(key);
     try {
       // 질문별 답변이 있으면 "번호. 답" 줄로 합쳐 보낸다 (빈 답은 "(답변 없음)")
       const questions = parseQuestions(target.last_comment);
       const perQuestion = questions
-        .map((q, i) => `${q.match(/^\d+/)?.[0] ?? i + 1}. ${qAnswers[issueNumber]?.[i]?.trim() || '(답변 없음)'}`)
+        .map((q, i) => `${q.match(/^\d+/)?.[0] ?? i + 1}. ${qAnswers[key]?.[i]?.trim() || '(답변 없음)'}`)
         .join('\n');
-      await api.respondApproval(issueNumber, approve, questions.length > 0 ? perQuestion : answers[issueNumber] ?? '');
-      setAnswers(prev => ({ ...prev, [issueNumber]: '' }));
-      setQAnswers(prev => ({ ...prev, [issueNumber]: [] }));
+      await api.respondApproval(target.issue_number, approve, questions.length > 0 ? perQuestion : answers[key] ?? '', target.repo ?? undefined);
+      setAnswers(prev => ({ ...prev, [key]: '' }));
+      setQAnswers(prev => ({ ...prev, [key]: [] }));
       setMessage({ type: 'success', text: `이슈 ${approvalRef(target)}을(를) ${approve ? '종료했습니다(이슈 닫힘).' : '대기로 돌려 재작업합니다.'}` });
       const list = await load();
       if (list) setApprovals(list);
@@ -76,7 +79,7 @@ export function ApprovalPanel() {
         <h2 className="text-base font-semibold mb-2">QA 대기 ({approvals.length})</h2>
         <ul className="space-y-6">
           {approvals.map(a => (
-            <li key={a.issue_number} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-6 border border-crt-line p-4">
+            <li key={keyOf(a)} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-6 border border-crt-line p-4">
               <span className="text-sm">이슈 {approvalRef(a)} · {a.stage}</span>
               {parseQuestions(a.last_comment).length > 0 ? (
                 // 질문마다 답변칸을 둔다
@@ -84,12 +87,12 @@ export function ApprovalPanel() {
                   <label key={q} className="basis-full text-sm leading-relaxed">
                     <span className="block mb-2">{q}</span>
                     <textarea
-                      value={qAnswers[a.issue_number]?.[i] ?? ''}
+                      value={qAnswers[keyOf(a)]?.[i] ?? ''}
                       onChange={e =>
                         setQAnswers(prev => {
-                          const next = [...(prev[a.issue_number] ?? [])];
+                          const next = [...(prev[keyOf(a)] ?? [])];
                           next[i] = e.target.value;
-                          return { ...prev, [a.issue_number]: next };
+                          return { ...prev, [keyOf(a)]: next };
                         })
                       }
                       rows={3}
@@ -107,8 +110,8 @@ export function ApprovalPanel() {
                   <label className="basis-full text-sm leading-relaxed">
                     <span className="block mb-2">답변 또는 사유 (대기로 돌릴 때 이슈에 남습니다)</span>
                     <textarea
-                      value={answers[a.issue_number] ?? ''}
-                      onChange={e => setAnswers(prev => ({ ...prev, [a.issue_number]: e.target.value }))}
+                      value={answers[keyOf(a)] ?? ''}
+                      onChange={e => setAnswers(prev => ({ ...prev, [keyOf(a)]: e.target.value }))}
                       rows={3}
                       className="w-full border-2 border-crt-line bg-screen p-2"
                     />
@@ -118,19 +121,19 @@ export function ApprovalPanel() {
               <span className="flex gap-2 mt-2">
                 <button
                   type="button"
-                  disabled={busy === a.issue_number}
+                  disabled={busy === keyOf(a)}
                   onClick={() => void respond(a, true)}
                   className="px-3 py-1 min-h-[44px] border-2 border-crt-line bg-crt-fg/20 hover:bg-crt-fg/30 disabled:opacity-50"
                 >
-                  {busy === a.issue_number ? '처리 중...' : '종료'}
+                  {busy === keyOf(a) ? '처리 중...' : '종료'}
                 </button>
                 <button
                   type="button"
-                  disabled={busy === a.issue_number}
+                  disabled={busy === keyOf(a)}
                   onClick={() => void respond(a, false)}
                   className="px-3 py-1 min-h-[44px] border-2 border-crt-line hover:bg-crt-line/10 disabled:opacity-50"
                 >
-                  {busy === a.issue_number ? '처리 중...' : '대기'}
+                  {busy === keyOf(a) ? '처리 중...' : '대기'}
                 </button>
               </span>
             </li>

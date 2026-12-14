@@ -427,7 +427,7 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
         # QA가 아닌 곳으로 옮기면 대기 중이던 QA 확인 요청은 취소한다 (패널에 남지 않도록)
         if new_stage != "qa":
             from approval import get_approval_queue
-            get_approval_queue().cancel_approval(issue_id, "qa")
+            get_approval_queue().cancel_approval(issue_id, "qa", repo)
 
         # 변경이 끝난 뒤에 알린다 (클라이언트 재조회 시 최신 상태가 보이도록)
         await manager.broadcast({
@@ -652,12 +652,12 @@ async def get_approvals(api_key: str = Depends(verify_api_key)):
 
 
 @app.get("/api/approval/{issue_number}")
-async def get_approval_status(issue_number: int, api_key: str = Depends(verify_api_key)):
-    """특정 이슈의 QA 확인 요청 상태 조회"""
+async def get_approval_status(issue_number: int, repo: str | None = None, api_key: str = Depends(verify_api_key)):
+    """특정 이슈의 QA 확인 요청 상태 조회 (?repo=owner/repo로 저장소를 지정)"""
     from approval import get_approval_queue
 
     queue = get_approval_queue()
-    status = queue.get_approval_status(issue_number, "qa")
+    status = queue.get_approval_status(issue_number, "qa", repo)
 
     if not status:
         raise HTTPException(status_code=404, detail="QA 확인 요청을 찾을 수 없습니다")
@@ -674,7 +674,8 @@ async def _respond_qa(issue_number: int, request: Request, approved: bool):
     comment = body.get("comment", "")
 
     queue = get_approval_queue()
-    pending = queue.get_approval_status(issue_number, "qa")
+    # 이슈 번호는 저장소마다 겹치므로 화면이 보낸 저장소의 요청만 찾는다 (없으면 가장 최근 요청)
+    pending = queue.get_approval_status(issue_number, "qa", body.get("repo"))
     # 대기 중인 요청이 없으면(이미 처리됐거나 취소됨) 단계를 또 옮기지 않는다
     if not pending or pending.get("status") != "pending":
         raise HTTPException(status_code=409, detail="대기 중인 QA 확인 요청이 없습니다")
@@ -693,7 +694,7 @@ async def _respond_qa(issue_number: int, request: Request, approved: bool):
         logger.error("QA 응답 처리 실패", issue_number=issue_number, error=str(e))
         raise HTTPException(status_code=500, detail=f"단계 이동 실패: {str(e)}")
 
-    result = queue.respond_to_approval(issue_number, "qa", approved=approved, comment=comment)
+    result = queue.respond_to_approval(issue_number, "qa", approved=approved, comment=comment, repo=pending.get("repo"))
 
     # 온보딩 이슈를 직접 종료해도 다음 차례(다음 온보딩 또는 기다리던 첫 이슈)로 넘어간다
     if approved:
@@ -743,12 +744,12 @@ async def reject_issue(issue_number: int, request: Request, api_key: str = Depen
 
 
 @app.get("/api/approval/history/{issue_number}")
-async def get_approval_history(issue_number: int, api_key: str = Depends(verify_api_key)):
+async def get_approval_history(issue_number: int, repo: str | None = None, api_key: str = Depends(verify_api_key)):
     """이슈의 승인/거부 히스토리 조회"""
     from approval import get_approval_queue
 
     queue = get_approval_queue()
-    history = queue.get_history(issue_number, limit=20)
+    history = queue.get_history(issue_number, limit=20, repo=repo)
 
     return JSONResponse({"history": history, "total": len(history)})
 

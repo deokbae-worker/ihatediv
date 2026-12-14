@@ -307,7 +307,7 @@ def test_moving_issue_manually_cancels_pending_qa_request(client, auth_headers):
          patch("main._start_agent"), \
          patch("approval.ApprovalQueue.cancel_approval") as mock_cancel:
         client.post("/api/update-stage", json={"issue_id": 4, "stage": "development", "repo": "o/r"}, headers=auth_headers)
-    mock_cancel.assert_called_once_with(4, "qa")
+    mock_cancel.assert_called_once_with(4, "qa", "o/r")
 
 
 def test_moving_to_closed_closes_issue_and_others_reopen(client, auth_headers):
