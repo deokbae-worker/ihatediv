@@ -16,10 +16,8 @@ MAX_ITEMS = 30
 
 PACKAGE_MANAGERS = {"npm": "npm run", "pnpm": "pnpm", "yarn": "yarn"}
 
-# 서버 쪽 스택이 하나라도 있으면 풀스택 개발자로 소개한다
-BACKEND_STACK = {"FastAPI", "Express", "NestJS", "Supabase", "Node.js"}
 # 컴포저블을 쓰는 프레임워크 (나머지는 커스텀 훅)
-VUE_STACK = {"Vue", "Nuxt"}
+VUE_STACK = {"Vue"}
 DEPLOY_TARGETS = {"Vercel", "Netlify", "Cloudflare Pages", "GitHub Pages"}
 
 
@@ -88,10 +86,10 @@ def render_agents_md(repo: str, form: ProjectForm) -> str:
     deploy = [s for s in stack if s in DEPLOY_TARGETS]
     tools = [s for s in stack if s in {"Vitest", "Playwright"}]
     main_stack = [s for s in stack if s not in DEPLOY_TARGETS and s not in {"Vitest", "Playwright"}]
-    is_fullstack = any(s in BACKEND_STACK for s in stack)
 
     values: Dict[str, str] = {
-        "ROLE": "풀스택 개발자" if is_fullstack else "프론트엔드 개발자",
+        # 양식은 프론트엔드 스택만 받는다 (백엔드가 필요하면 온보딩 문답에서 정한다)
+        "ROLE": "프론트엔드 개발자",
         "ROLE_STACK": ", ".join(main_stack[:4]) or "웹 프론트엔드",
         "GIT_EMAIL": AGENT_NOREPLY_EMAIL,
         "REPO": repo,
