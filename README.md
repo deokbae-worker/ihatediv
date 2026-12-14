@@ -35,7 +35,9 @@ frontend/                  React 대시보드
 └─ public/                 글꼴, 담당자 이미지, 아이콘, 매니페스트
 
 agent-server/              FastAPI 에이전트 오케스트레이터
-├─ main.py                 API, WebSocket, QA 응답(종료·대기), 비서용 현황(/api/status)
+├─ main.py                 앱 생성·시작/종료, 라우터 연결
+├─ common.py               공용 설정(저장소 목록·에이전트 시작·상수)
+├─ routers/                issues(이슈·새 프로젝트), approvals(QA 응답), system(헬스·비서 현황·WebSocket), github_webhook
 ├─ orchestrator.py         단계→에이전트 매핑, 작업 큐, 연쇄 실행
 ├─ delivery.py             PR 감시(CI·리뷰 반영·병합)
 ├─ onboarding.py, project_setup.py  온보딩 이슈, 새 프로젝트 양식 → AGENTS.md
