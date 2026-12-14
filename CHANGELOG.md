@@ -3,6 +3,19 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.27.0 - 2026-12-14
+
+### 추가
+- 에이전트별 역할 지침 `agent-server/skills/<에이전트>/SKILL.md`(triage, planning, design, development, onboarding-qna). 에이전트는 실행할 때 `## 지침` 절을 읽어 system 프롬프트로 쓴다(`load_skill`). 사람용 `## 개요`와 머리말은 모델에게 보내지 않는다. 옮긴 지침은 기존 프롬프트와 같다
+
+### 변경
+- 하단 고정 버튼(비서, 맨 위로, 이슈 등록)의 좌우 간격을 본문 레이아웃 여백과 같게 맞췄다(화면 너비에 따라 16·24·32px)
+- 새 프로젝트 양식: 프레임워크에서 Nuxt·SvelteKit·Astro를 빼고, 스타일의 CSS Modules를 vanilla-extract로 바꾸고, 백엔드 묶음을 없앴다. AGENTS.md의 역할은 프론트엔드 개발자로 고정
+- 개발 에이전트 지침의 "React·Vite / FastAPI로 구현"을 "대상 저장소 AGENTS.md의 스택대로 구현"으로 바꿨다(Vue 등 다른 스택 저장소에서 틀린 지시였음)
+
+### 제거
+- `docs/agents/`의 직무 설명서(planning, design, developer). 내용은 SKILL.md의 개요로 옮겼다
+
 ## 0.26.0 - 2026-12-14
 
 ### 추가

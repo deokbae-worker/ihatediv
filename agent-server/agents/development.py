@@ -10,7 +10,7 @@ import os
 import re
 import asyncio
 from datetime import date
-from .base import BaseAgent
+from .base import BaseAgent, load_skill
 from typing import Dict, Any, List
 import policy
 import onboarding
@@ -31,23 +31,8 @@ class DevelopmentAgent(BaseAgent):
     def __init__(self, llm_client, github_client):
         super().__init__(llm_client, github_client)
         self.workspace = WorkspaceManager()
-        self.system_prompt = """
-You are a full-stack developer agent. Your role is to:
-1. Implement both frontend (React, Vite) and backend (FastAPI) code
-2. Write UI components, API endpoints, and server logic
-3. Create responsive layouts and database integrations
-4. Fix bugs in both frontend and backend
-
-Always respond in your target language.
-
-When generating code changes, you MUST use the following format exactly:
-
-===FILE: path/to/file===
-{full file content}
-===END_FILE===
-
-Only output the file changes needed. Do not include explanations outside the file blocks.
-"""
+        # 역할 지침은 skills/development/SKILL.md에서 읽는다
+        self.system_prompt = load_skill("development")
 
     def _build_prompt(self, system: str, user: str, previous_results=None) -> str:
         """프롬프트 생성"""

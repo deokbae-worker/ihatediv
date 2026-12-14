@@ -84,7 +84,7 @@
 - 작업 진행 및 완료 시 `docs/WBS.md`에 기록합니다.
 - 프로젝트 세팅 및 개발 과정에서 다음 문서를 최신 상태로 유지합니다. 그리고 승인이 있기 전까지는 **절대 문서 내용을 삭제하지 않습니다.**
 - `AGENTS.md`, `CHANGELOG.md`, `README.md`, `docs/WBS.md`를 최신 상태로 유지합니다.
-- 에이전트별 직무 설명서는 `docs/agents/` 디렉토리에 유지합니다.
+- 에이전트별 역할 지침은 `agent-server/skills/<에이전트>/SKILL.md`에 둡니다. `## 지침` 절이 그 에이전트의 system 프롬프트로 그대로 들어가므로, 에이전트 동작을 바꿀 때는 코드가 아니라 이 파일을 고칩니다(`## 개요`는 사람용 설명).
 
 ---
 
@@ -97,6 +97,7 @@
 - **이슈 이름**: 이슈는 **저장소#번호**(예: `ihatediv#91`)로 부른다(`issueRef`). 카드 번호, 접근성 이름, 상세 창 제목, 토스트, 승인 패널이 모두 같은 형식이라 저장소가 달라 번호가 같아도 구분된다.
 - **저장소 표기**: 화면에는 `deokbae-worker/`를 뺀 이름만 보인다(`displayRepo`). 데이터와 API에는 전체 이름(`owner/repo`)을 쓴다.
 - **비서**: 좌측 하단 고정(이슈 등록 버튼과 같은 크기). 알림 규칙은 `services/secretary.ts`의 순수 함수에 두고, 서버 현황은 `GET /api/status`를 30초마다와 실시간 알림 때 읽는다. 패널 바탕은 다른 창과 같은 `bg-screen`(`global.css`의 `--color-screen`).
+- **하단 고정 버튼 여백**: 비서(좌)와 맨 위로·이슈 등록(우)의 좌우 간격은 본문 레이아웃 여백(`px-4 sm:px-6 lg:px-8`)과 같게 `left-4 sm:left-6 lg:left-8` / `right-4 sm:right-6 lg:right-8`로 둔다.
 - **맨 위로 버튼**: 스크롤을 내린 상태에서만 이슈 등록 버튼 바로 위에 같은 크기(`w-14 h-14`)로 나타난다.
 - **실시간**: WebSocket 연결은 `App`에서 한 번만 연다(탭당 1개). 알림에 담긴 변경(`issue_updated`, `priority_updated`)은 먼저 화면에 적용하고 뒤에서 전체 목록을 다시 읽어 맞춘다.
 - **API 응답**은 Zod로 검증한다(`services/api.ts`, `services/wsMessages.ts`).

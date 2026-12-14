@@ -3,7 +3,7 @@ ihatediv Planning Agent
 요구사항 분석 및 설계 문서 생성, 이슈에 코멘트 추가, 다음 단계로 라벨 변경
 """
 
-from .base import BaseAgent
+from .base import BaseAgent, load_skill
 from typing import Dict, Any
 
 
@@ -14,18 +14,8 @@ class PlanningAgent(BaseAgent):
     
     def __init__(self, llm_client, github_client):
         super().__init__(llm_client, github_client)
-        self.system_prompt = """
-You are a software architect and product planning agent. Your role is to:
-1. Analyze issue requests and understand what the user wants
-2. Create a structured design document with:
-   - Problem statement
-   - Proposed solution
-   - User stories (As a... I want... So that...)
-   - Acceptance criteria
-   - Technical approach notes
-
-Always respond in your target language.
-"""
+        # 역할 지침은 skills/planning/SKILL.md에서 읽는다
+        self.system_prompt = load_skill("planning")
     
     async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
         """작업 실행"""

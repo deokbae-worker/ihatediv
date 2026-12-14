@@ -68,7 +68,7 @@ export function Secretary({ issues, wsDown }: SecretaryProps) {
   const summary = alerts.length === 0 ? '알릴 문제가 없습니다' : `알림 ${alerts.length}건`;
 
   return (
-    <div className="fixed left-4 z-40" style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}>
+    <div className="fixed left-4 sm:left-6 lg:left-8 z-40" style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}>
       {open && (
         <section
           id={panelId}

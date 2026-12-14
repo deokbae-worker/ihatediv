@@ -50,6 +50,7 @@ agent-server/
 │   ├── planning.py, design.py, development.py
 │   ├── onboarding_qna.py # 온보딩 1/3 문답 (대기 단계에서 분류 대신 실행)
 │
+├── skills/<에이전트>/SKILL.md # 에이전트별 역할 지침 (`## 지침` 절이 system 프롬프트, load_skill로 읽음)
 ├── llm/client.py        # AsyncOpenAI 기반 클라이언트 (재시도 포함)
 ├── git_client/client.py # GitHub 클라이언트 (동기 PyGithub, 에이전트·API에서는 스레드로 호출)
 ├── cache/               # 에이전트 결과 SQLite 캐시 (저장소·이슈 번호·단계로 구분)

@@ -27,10 +27,10 @@ def test_render_frontend_project_with_pnpm():
     assert "{{" not in text
 
 
-def test_render_fullstack_vue_and_empty_fields():
-    """서버 스택이 있으면 풀스택, Vue는 컴포저블. 빈 칸은 온보딩 문답에서 정한다고 적는다"""
-    text = render_agents_md("o/r", ProjectForm.parse({"stack": ["Vue", "FastAPI"], "package_manager": "yarn"}))
-    assert "풀스택 개발자" in text and "컴포저블(`composables/`)" in text
+def test_render_vue_and_empty_fields():
+    """Vue는 컴포저블. 빈 칸은 온보딩 문답에서 정한다고 적는다"""
+    text = render_agents_md("o/r", ProjectForm.parse({"stack": ["Vue", "vanilla-extract"], "package_manager": "yarn"}))
+    assert "프론트엔드 개발자(Vue, vanilla-extract 전문가)" in text and "컴포저블(`composables/`)" in text
     assert "**서비스 개요**: 온보딩 문답에서 정합니다" in text
     assert "`yarn typecheck`" not in text  # TypeScript를 고르지 않았으면 타입 체크 명령도 없다
 
@@ -135,3 +135,24 @@ def test_env_example_is_allowed_but_real_env_is_protected():
     assert is_protected_path(".env")
     assert is_protected_path(".env.local")
     assert is_protected_path("apps/web/.env")
+
+
+def test_every_agent_reads_its_skill_file():
+    """에이전트 지침은 skills/<이름>/SKILL.md의 지침 절에서 오고, 사람용 개요·머리말은 모델에게 보내지 않는다"""
+    from agents.base import load_skill
+    from agents.triage import TriageAgent
+    from agents.onboarding_qna import OnboardingQnAAgent
+
+    for name in ("planning", "design", "development", "onboarding-qna"):
+        text = load_skill(name)
+        assert text.strip() and "## 개요" not in text and "description:" not in text
+    assert "planner/designer" in TriageAgent.PLANNER_PROMPT
+    assert "full-stack developer" in TriageAgent.DEVELOPER_PROMPT
+    assert "NONE" in OnboardingQnAAgent.SYSTEM
+    assert "===FILE:" in load_skill("development")
+
+
+def test_missing_skill_section_fails_fast():
+    from agents.base import load_skill
+    with pytest.raises(ValueError, match="없습니다"):
+        load_skill("planning", "없는 절")

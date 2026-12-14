@@ -31,13 +31,13 @@
 - ③ 둘 다 맡지 않거나 판단 형식이 불분명하면 기획부터 진행. 두 판단과 사유를 이슈 코멘트로 남김
 
 ### 2. 기획 및 디자인 (Plan-Design Agent)
-**직무 설명서**: [docs/agents/planning.md](agents/planning.md), [docs/agents/design.md](agents/design.md)
+**역할 지침**: [skills/planning/SKILL.md](../agent-server/skills/planning/SKILL.md), [skills/design/SKILL.md](../agent-server/skills/design/SKILL.md)
 
 - 이슈 분석, 설계 문서(요구사항, user story, acceptance criteria), 디자인 문서(UI/UX, 간단한 웹 퍼블리싱 소스 포함 가능)를 순서대로 작성해 이슈 코멘트로 남김
 - 끝나면 개발 및 배포 단계로 전달
 
 ### 3. 개발 및 배포 (Development Agent)
-**직무 설명서**: [docs/agents/developer.md](agents/developer.md)
+**역할 지침**: [skills/development/SKILL.md](../agent-server/skills/development/SKILL.md)
 
 - 프론트엔드(React + Vite)와 백엔드(FastAPI) 통합 구현, 브랜치와 PR 생성
 - PR을 올리면 서버가 감시: CI 실패·CodeRabbit 지적을 반영해 재푸시(최대 3회), CI 통과 시 자동 병합(=배포)
@@ -56,4 +56,4 @@
 ## 참고
 
 - 각 에이전트는 **BaseAgent**를 상속받으며, `_build_prompt()`메서드를 사용해 이전 단계 결과를 컨텍스트로 전달받습니다.
-- 에이전트별 직무 설명서는 `docs/agents/` 디렉토리에 있습니다.
+- 에이전트별 역할 지침은 `agent-server/skills/<에이전트>/SKILL.md`에 있습니다(triage, planning, design, development, onboarding-qna). `## 지침` 절이 system 프롬프트로 그대로 들어가고, 그 뒤에 대상 저장소의 `AGENTS.md`가 프로젝트 규칙으로 붙습니다.
