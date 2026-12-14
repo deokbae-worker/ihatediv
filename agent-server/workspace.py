@@ -9,6 +9,9 @@ import subprocess
 from pathlib import Path
 from typing import Optional, List
 
+# deokbae-worker(사용자 번호 366827634)의 GitHub noreply 주소. 실제 이메일을 드러내지 않고도 커밋이 계정에 연결된다
+AGENT_NOREPLY_EMAIL = "366827634+deokbae-worker@users.noreply.github.com"
+
 
 class WorkspaceError(Exception):
     """작업 공간 관련 오류"""
@@ -120,9 +123,9 @@ class WorkspaceManager:
         """모든 변경을 스테이징·커밋 (커밋 해시 반환)"""
         _run(["git", "add", "-A"], repo_path)
         # 이 맥에는 전역 git 작성자 설정이 없어 커밋이 실패하므로 명령에 직접 지정한다
-        # (대상 저장소 AGENTS.md가 정한 계정 deokbae-worker가 기본값)
+        # 기본값은 deokbae-worker 계정의 GitHub noreply 주소: 계정에 등록되지 않은 이메일이면 커밋이 계정에 연결되지 않는다
         name = os.getenv("AGENT_GIT_NAME") or "deokbae-worker"
-        email = os.getenv("AGENT_GIT_EMAIL") or "deokbae-worker@gmail.com"
+        email = os.getenv("AGENT_GIT_EMAIL") or AGENT_NOREPLY_EMAIL
         _run(["git", "-c", f"user.name={name}", "-c", f"user.email={email}", "commit", "-m", message], repo_path)
         return _run(["git", "rev-parse", "HEAD"], repo_path).strip()
 

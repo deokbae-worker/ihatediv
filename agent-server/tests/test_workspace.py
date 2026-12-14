@@ -61,7 +61,7 @@ def test_전역_git_작성자_설정이_없어도_deokbae_worker로_커밋한다
     (path / "a.txt").write_text("x\n")
     manager.commit_changes(path, "docs: 테스트")
 
-    assert git(path, "log", "-1", "--format=%an <%ae>").strip() == "deokbae-worker <deokbae-worker@gmail.com>"
+    assert git(path, "log", "-1", "--format=%an <%ae>").strip() == "deokbae-worker <366827634+deokbae-worker@users.noreply.github.com>"
 
 
 def test_브랜치를_만들고_커밋하고_지운다(manager):

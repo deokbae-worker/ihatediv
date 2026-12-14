@@ -13,6 +13,10 @@ import os
 import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
+from logger import get_logger
+
+# print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
+logger = get_logger("delivery")
 
 
 def _cfg() -> Dict[str, float]:
@@ -78,7 +82,7 @@ class DeliveryPipeline:
             try:
                 await self._progress(message)
             except Exception as e:
-                print(f"배포 진행 알림 실패 (무시): {e}")
+                logger.warning(f"배포 진행 알림 실패 (무시): {e}")
 
     async def run(self, repo: str, issue_number: int, pr_number: int, branch: str) -> DeliveryResult:
         cfg = _cfg()

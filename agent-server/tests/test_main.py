@@ -3,7 +3,7 @@ FastAPI 엔드포인트 테스트
 """
 import os
 import pytest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 # 테스트용 API Key (auth.py의 기본값과 동일하게 설정)
@@ -398,3 +398,27 @@ def test_orchestrator_status_lists_running_and_queued():
     assert orch.status() == {"current": None, "queued": [], "deliveries": []}
     orch._queued_tasks.add("o/r:development:5")
     assert orch.status()["queued"] == ["o/r#5"]
+
+
+def test_previous_results_do_not_leak_between_repos():
+    """같은 번호라도 다른 저장소 이슈의 이전 결과와 잠금을 공유하지 않는다"""
+    from orchestrator import Orchestrator
+
+    orch = Orchestrator()
+    orch.issue_results[Orchestrator.issue_key("o/a", 1)] = {"planning": {"status": "success"}}
+    assert orch.issue_results.get(Orchestrator.issue_key("o/b", 1)) is None
+    assert orch._get_issue_lock("o/a", 1) is not orch._get_issue_lock("o/b", 1)
+
+
+def test_rate_limit_floor_fails_fast_without_sleeping():
+    """남은 요청이 거의 없으면 기다리지 않고 바로 실패한다"""
+    from github import Github
+    from git_client.client import GitHubClient
+
+    gh = GitHubClient()
+    gh.client = MagicMock(spec=Github)
+    gh.client.rate_limiting = (3, 5000)
+    gh.client.rate_limiting_resettime = 0
+    with patch("git_client.client.time.sleep") as sleep, pytest.raises(Exception, match="한도"):
+        gh._check_rate_limit()
+    sleep.assert_not_called()

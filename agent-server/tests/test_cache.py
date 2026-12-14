@@ -124,3 +124,27 @@ class TestSQLiteCache:
         assert stats['total'] == 2
         assert stats['by_stage']['development'] == 1
 
+
+
+def test_same_number_in_other_repo_is_kept_separately(tmp_path):
+    """저장소가 다르면 이슈 번호·단계가 같아도 서로 덮어쓰지 않는다"""
+    cache = SQLiteCache(db_path=str(tmp_path / "r.db"))
+    cache.save(AgentResult(issue_number=1, stage='planning', status='success', output={'a': 1}, repo='o/a'))
+    cache.save(AgentResult(issue_number=1, stage='planning', status='error', output={'b': 2}, repo='o/b'))
+    assert cache.get(1, 'planning', repo='o/a')['output'] == {'a': 1}
+    assert cache.get(1, 'planning', repo='o/b')['status'] == 'error'
+
+
+def test_old_table_without_repo_is_migrated(tmp_path):
+    """저장소 열이 없던 예전 표는 기록을 보존한 채 새 표로 옮긴다 (저장소는 빈 값)"""
+    import sqlite3
+    db = str(tmp_path / "old.db")
+    with sqlite3.connect(db) as conn:
+        conn.execute("""CREATE TABLE agent_results (id INTEGER PRIMARY KEY AUTOINCREMENT, issue_number INTEGER NOT NULL,
+            stage TEXT NOT NULL, status TEXT NOT NULL, output TEXT NOT NULL, duration_ms INTEGER DEFAULT 0,
+            timestamp TEXT NOT NULL, UNIQUE(issue_number, stage))""")
+        conn.execute("INSERT INTO agent_results (issue_number, stage, status, output, timestamp) VALUES (1, 'planning', 'success', '{}', 't')")
+    cache = SQLiteCache(db_path=db)
+    assert cache.get_all()[0]['repo'] == ''
+    cache.save(AgentResult(issue_number=1, stage='planning', status='success', output={}, repo='o/a'))
+    assert len(cache.get_all()) == 2

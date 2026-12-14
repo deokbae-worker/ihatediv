@@ -14,6 +14,10 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from typing import Dict, Any, Optional, List
 from abc import ABC, abstractmethod
+from logger import get_logger
+
+# print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
+logger = get_logger("notification")
 
 
 class NotificationProvider(ABC):
@@ -89,11 +93,11 @@ class EmailProvider(NotificationProvider):
 
                 # 전송
                 server.sendmail(self.from_email, self.recipients, msg.as_string())
-                print(f"이메일 전송 성공: {len(self.recipients)}명")
+                logger.info(f"이메일 전송 성공: {len(self.recipients)}명")
                 return True
                 
         except Exception as e:
-            print(f"이메일 전송 실패: {e}")
+            logger.warning(f"이메일 전송 실패: {e}")
             return False
     
     async def test_connection(self) -> bool:
@@ -106,7 +110,7 @@ class EmailProvider(NotificationProvider):
                 server.noop()  # 연결만 확인
             return True
         except Exception as e:
-            print(f"SMTP 연결 실패: {e}")
+            logger.warning(f"SMTP 연결 실패: {e}")
             return False
     
     async def send_approval_request(self, issue_number: int, repo: str, requester: str, reason: str) -> bool:
@@ -168,7 +172,7 @@ class EmailProvider(NotificationProvider):
             return True
             
         except Exception as e:
-            print(f"이메일 전송 실패: {e}")
+            logger.warning(f"이메일 전송 실패: {e}")
             return False
 
 
@@ -199,7 +203,7 @@ class WebhookProvider(NotificationProvider):
                 ) as response:
                     return response.status == 200
         except Exception as e:
-            print(f"웹훅 전송 실패: {e}")
+            logger.warning(f"웹훅 전송 실패: {e}")
             return False
     
     async def test_connection(self) -> bool:
@@ -239,7 +243,7 @@ class SlackProvider(NotificationProvider):
                 ) as response:
                     return response.status == 200
         except Exception as e:
-            print(f"Slack 전송 실패: {e}")
+            logger.warning(f"Slack 전송 실패: {e}")
             return False
     
     async def test_connection(self) -> bool:
@@ -351,7 +355,7 @@ class NotificationManager:
                 if success:
                     any_success = True
             except Exception as e:
-                print(f"알림 전송 실패 ({name}): {e}")
+                logger.warning(f"알림 전송 실패 ({name}): {e}")
 
         return any_success
 
@@ -365,7 +369,7 @@ class NotificationManager:
                 results[name] = success
             except Exception as e:
                 results[name] = False
-                print(f"알림 전송 실패 ({name}): {e}")
+                logger.warning(f"알림 전송 실패 ({name}): {e}")
 
         # 실패한 경우 재시도 큐에 추가 (다음 send() 호출 시 지수 백오프로 재시도)
         if not any(results.values()):

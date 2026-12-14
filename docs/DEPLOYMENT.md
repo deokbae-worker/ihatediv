@@ -6,53 +6,38 @@
 
 | 환경 | 실행 위치 | 용도 | 비고 |
 | :--- | :--- | :--- | :--- |
-| **Local** | 개발 머신 | 기능 개발 및 QA 검증 | `npm run dev`, `uvicorn --reload` |
-| **Production** | 개발자 MacBook Pro | 현재 실제 운영 | `scripts/start-servers.sh` (아래 7절). launchd 자동 시작은 권한 문제로 동작하지 않음 |
-| (선택) Mac Mini | Mac Mini | `deploy.sh`로 구성하는 별도 배포 | launchd/systemd 서비스 파일 생성 |
+| **Local** | 개발 머신 | 기능 개발 및 검증 | `npm run dev`, `uvicorn main:app --reload` |
+| **Production** | 개발자 MacBook Pro | 실제 운영 | `scripts/start-servers.sh` (아래 7절) |
 
-## 2. 배포 스크립트 (`deploy.sh`)
+> Mac Mini용 `deploy.sh`, 옛 실행 스크립트 `start_agent_server.sh`, `agent-server/install.sh`, launchd 자동 시작은 쓰지 않아 v0.25.1에서 지웠습니다. 부팅 뒤에는 `./scripts/start-servers.sh start`를 직접 실행합니다.
 
-Mac Mini에서 실행하기 위한 자동화된 배포 스크립트입니다.
+## 2. 처음 설정 (`scripts/setup.sh`)
 
-### 실행 단계
-1. **환경 확인:** Python3, Node.js 설치 여부 점검
-2. **프론트엔드 빌드:** `npm install` → `npm run build` (dist/)
-3. **의존성 설치:** `python3 -m venv venv` → `pip install -r requirements.txt`
-4. **환경 변수 확인:** `.env` 파일 존재 여부 점검
-5. **실행 스크립트 생성:** `start_server.sh` (uvicorn 실행)
-6. **서비스 파일 생성:**
-   - Linux: `ihatediv-agent.service` (systemd)
-   - macOS: `com.ihatediv.agent-server.plist` (launchd)
+도구 확인 → 파이썬·프런트엔드 패키지 설치 → `.env` 점검 → LM Studio 서버 확인 → 서버 시작 → 상태 확인을 한 번에 합니다. 여러 번 실행해도 안전하지만 서버를 껐다 켜므로 에이전트가 작업 중일 때는 실행하지 않습니다.
 
-### 실행 방법
 ```bash
-./deploy.sh
+./scripts/setup.sh
 ```
 
 ## 3. 서버 실행 및 관리
 
-### 수동 실행
 ```bash
-./start_agent_server.sh
+./scripts/start-servers.sh start    # 백엔드 + 프런트엔드 빌드 + Caddy + Tailscale Serve
+./scripts/start-servers.sh status   # 상태 확인 (Funnel이 켜져 있으면 경고)
+./scripts/start-servers.sh stop
 ```
 
-### 로그 확인
-```bash
-tail -f logs/backend.log          # start-servers.sh로 띄운 경우
-tail -f logs/agent-server.log     # start_agent_server.sh로 띄운 경우
-```
+### 로그 (`logs/`)
+| 파일 | 내용 |
+| :--- | :--- |
+| `backend.log` | 백엔드(uvicorn)와 에이전트 로그 |
+| `build.log` | 프런트엔드 빌드 |
+| `caddy.log` | Caddy |
+| `tailscale.log` | Tailscale Serve 설정 |
 
-### 서버 중단
 ```bash
-pkill -f 'uvicorn main:app'
+tail -f logs/backend.log
 ```
-
-### launchd 서비스 등록 (macOS, `deploy.sh`가 만드는 파일 기준)
-```bash
-cp com.ihatediv.agent-server.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/com.ihatediv.agent-server.plist
-```
-> 현재 MacBook에는 `com.ihatediv.servers`(start-servers.sh 실행)가 등록돼 있으나 `Operation not permitted`로 실패합니다. 원인과 해결은 [DEVELOPMENT.md](DEVELOPMENT.md) 6절을 보세요.
 
 ## 4. 환경 변수 관리 기준
 
@@ -81,6 +66,5 @@ launchctl load ~/Library/LaunchAgents/com.ihatediv.agent-server.plist
 ## 7. 노출 방식과 서버 관리 (2026-12-13)
 - **Tailscale Serve(tailnet 전용)**를 쓴다. Funnel(인터넷 공개)은 끈다. `./scripts/start-servers.sh start`가 `tailscale funnel reset` 후 `tailscale serve --bg 8080`을 실행한다.
 - 따라서 GitHub 웹훅은 서버에 닿지 않는다(Caddy에도 `/webhook/*` 경로가 없다). 에이전트는 대시보드에서 단계를 옮길 때 실행되고, 이후 단계는 서버가 이어서 실행한다.
-- `./scripts/start-servers.sh status`로 백엔드·빌드·Caddy·Funnel 상태를 확인한다(Funnel이 켜져 있으면 경고).
 - 백엔드는 `uvicorn main:app`으로 뜨고 로그는 `logs/backend.log`에 쌓인다.
 - 코드를 바꾼 뒤에는 `stop` → `start`로 재기동해야 새 프런트엔드 빌드와 백엔드가 적용된다.

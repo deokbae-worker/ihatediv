@@ -20,6 +20,10 @@ import onboarding
 from llm.client import LLMClient
 from git_client.client import GitHubClient
 from cache.sqlite_cache import SQLiteCache, AgentResult
+from logger import get_logger
+
+# print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
+logger = get_logger("orchestrator")
 
 # 모듈 맨 아래에서 전역 인스턴스를 만들 때 GITHUB_TOKEN 등이 이미 읽혀 있어야 하므로 여기서 먼저 로드한다
 load_dotenv()
@@ -64,10 +68,11 @@ class Orchestrator:
         self.cache = SQLiteCache()
 
         # 이슈별 에이전트 결과 저장 (메모리 캐시, 이전 단계의 출력물을 다음 에이전트에 전달)
-        self.issue_results: Dict[int, Dict[str, Any]] = {}
+        # 키는 "owner/repo#번호" (이슈 번호는 저장소마다 겹친다)
+        self.issue_results: Dict[str, Dict[str, Any]] = {}
 
         # 이슈별 잠금 (동시 진행 방지)
-        self._issue_locks: Dict[int, asyncio.Lock] = {}
+        self._issue_locks: Dict[str, asyncio.Lock] = {}
 
         # 큐에 이미 추가된 작업 키 (중복 방지)
         self._queued_tasks: Set[str] = set()
@@ -91,11 +96,17 @@ class Orchestrator:
             "deliveries": [k for k, job in self._deliveries.items() if not job.done()],
         }
 
-    def _get_issue_lock(self, issue_number: int) -> asyncio.Lock:
-        """이슈 번호에 대한 잠금 반환 (없으면 생성)"""
-        if issue_number not in self._issue_locks:
-            self._issue_locks[issue_number] = asyncio.Lock()
-        return self._issue_locks[issue_number]
+    @staticmethod
+    def issue_key(repo: str, issue_number: int) -> str:
+        """저장소까지 포함한 이슈 식별자 (예: owner/repo#3)"""
+        return f"{repo}#{issue_number}"
+
+    def _get_issue_lock(self, repo: str, issue_number: int) -> asyncio.Lock:
+        """이슈 잠금 반환 (없으면 생성). 다른 저장소의 같은 번호 이슈와 서로 막지 않도록 저장소별로 둔다"""
+        key = self.issue_key(repo, issue_number)
+        if key not in self._issue_locks:
+            self._issue_locks[key] = asyncio.Lock()
+        return self._issue_locks[key]
 
     async def start(self):
         """오케스트레이터 시작"""
@@ -116,9 +127,9 @@ class Orchestrator:
                 issue_num = entry.get('issue_number')
                 stage = entry.get('stage')
                 if issue_num and stage:
-                    if issue_num not in self.issue_results:
-                        self.issue_results[issue_num] = {}
-                    self.issue_results[issue_num][stage] = {
+                    # 저장소가 빈 예전 기록은 "#번호" 키가 되어 어느 저장소 이슈와도 섞이지 않는다
+                    key = self.issue_key(entry.get('repo', ''), issue_num)
+                    self.issue_results.setdefault(key, {})[stage] = {
                         'status': entry.get('status', 'unknown'),
                         'output': entry.get('output', {}),
                         'duration_ms': entry.get('duration_ms', 0),
@@ -126,9 +137,9 @@ class Orchestrator:
                     }
 
             if all_results:
-                print(f"SQLite 캐시에서 {len(all_results)}개 결과 로드")
+                logger.info(f"SQLite 캐시에서 {len(all_results)}개 결과 로드")
         except Exception as e:
-            print(f"캐시 로드 실패 (무시하고 계속): {e}")
+            logger.warning(f"캐시 로드 실패 (무시하고 계속): {e}")
 
     async def stop(self):
         """오케스트레이터 중지"""
@@ -141,7 +152,7 @@ class Orchestrator:
                 task = await asyncio.wait_for(self.task_queue.get(), timeout=1.0)
 
                 # 이슈별 잠금 획득 (동시 진행 방지)
-                lock = self._get_issue_lock(task.issue_number)
+                lock = self._get_issue_lock(f"{task.repo_owner}/{task.repo_name}", task.issue_number)
                 async with lock:
                     # 잠금을 획득해도 큐에 다른 작업이 있으면건너뛰지 않고 실행
                     self._current = {
@@ -162,7 +173,7 @@ class Orchestrator:
             except asyncio.TimeoutError:
                 continue
             except Exception as e:
-                print(f"작업 처리 중 오류: {e}")
+                logger.warning(f"작업 처리 중 오류: {e}")
 
     async def _execute_task(self, task: Task):
         """작업을 실행"""
@@ -176,11 +187,11 @@ class Orchestrator:
         agent = await self._agent_for(task, repo)
 
         if not agent:
-            print(f"{task.stage}에 대한 에이전트를 찾을 수 없습니다.")
+            logger.warning(f"{task.stage}에 대한 에이전트를 찾을 수 없습니다.")
             return
 
         # 이전 단계의 결과 조회 (에이전트 간 데이터 흐름)
-        previous_results = self.issue_results.get(task.issue_number, {})
+        previous_results = self.issue_results.get(self.issue_key(repo, task.issue_number), {})
 
         await self._notify("agent_started", task, repo)
 
@@ -206,13 +217,12 @@ class Orchestrator:
         await self._notify("agent_finished", task, repo, status=result.get('status', 'unknown'))
 
         # 결과 저장 (메모리 + SQLite 영구 캐시)
-        if task.issue_number not in self.issue_results:
-            self.issue_results[task.issue_number] = {}
-        self.issue_results[task.issue_number][task.stage.value] = result
+        self.issue_results.setdefault(self.issue_key(repo, task.issue_number), {})[task.stage.value] = result
 
         # SQLite 캐시에도 저장 (서버 재시작 후에도 유지)
         try:
             self.cache.save(AgentResult(
+                repo=repo,
                 issue_number=task.issue_number,
                 stage=task.stage.value,
                 status=result.get('status', 'unknown'),
@@ -220,10 +230,10 @@ class Orchestrator:
                 duration_ms=result.get('duration_ms', 0)
             ))
         except Exception as e:
-            print(f"캐시 저장 실패 (무시하고 계속): {e}")
+            logger.warning(f"캐시 저장 실패 (무시하고 계속): {e}")
 
         if result.get('status') == 'success':
-            print(f"작업 완료: {task.stage}")
+            logger.info(f"작업 완료: {task.stage}")
 
         # 개발 에이전트가 PR을 올렸으면 CI·리뷰 반영·병합 감시를 따로 띄운다.
         # 오래 걸리므로 워커를 막지 않고, 단계 라벨은 병합된 뒤에 QA로 옮긴다
@@ -242,7 +252,7 @@ class Orchestrator:
                 f"## ⚠️ {task.stage.value} 단계 실행 실패\n\n{message[:800]}\n\n원인을 해결한 뒤 카드를 다시 옮기면 다시 시도합니다."
             )
         except Exception as e:
-            print(f"실패 안내 코멘트 실패 (무시): {e}")
+            logger.warning(f"실패 안내 코멘트 실패 (무시): {e}")
 
     async def _notify(self, event: str, task: Task, repo: str, **extra):
         """에이전트 진행 상황을 WebSocket으로 알림 (알림 실패가 작업을 막지 않도록 예외는 삼킨다)"""
@@ -256,7 +266,7 @@ class Orchestrator:
                 **extra
             })
         except Exception as e:
-            print(f"진행 알림 실패 (무시): {e}")
+            logger.warning(f"진행 알림 실패 (무시): {e}")
 
     async def _advance(self, task: Task, repo: str, result: Dict[str, Any]):
         """에이전트가 끝난 뒤 다음으로 넘어간다.
@@ -270,13 +280,13 @@ class Orchestrator:
             if current and current != task.stage.value and current in {s.value for s in Stage}:
                 await self.process_stage(current, task.issue_number, repo, chained=True)
         except Exception as e:
-            print(f"다음 단계 진행 실패 (이슈 #{task.issue_number}): {e}")
+            logger.warning(f"다음 단계 진행 실패 (이슈 #{task.issue_number}): {e}")
 
     def _start_delivery(self, task: Task, repo: str, data: Dict[str, Any]):
         """PR 감시를 백그라운드 작업으로 시작한다 (이슈당 하나)"""
         key = f"{repo}#{task.issue_number}"
         if key in self._deliveries and not self._deliveries[key].done():
-            print(f"이미 PR 감시 중입니다: {key}")
+            logger.info(f"이미 PR 감시 중입니다: {key}")
             return
         job = asyncio.create_task(self._deliver(task, repo, data))
         self._deliveries[key] = job
@@ -313,7 +323,7 @@ class Orchestrator:
                     f"## ⚠️ 자동 배포 중단\n\n{result.message}\n\nPR을 직접 확인한 뒤, 다시 진행하려면 카드를 대기 또는 개발 및 배포로 옮겨 주세요."
                 )
             except Exception as e:
-                print(f"배포 중단 코멘트 실패 (무시): {e}")
+                logger.warning(f"배포 중단 코멘트 실패 (무시): {e}")
             await self._notify("agent_failed", task, repo, error=result.message)
             return
 
@@ -323,7 +333,7 @@ class Orchestrator:
             await self._broadcast_stage(issue_number, repo, "qa")
             await self.process_stage("qa", issue_number, repo, chained=True)
         except Exception as e:
-            print(f"QA 단계로 넘기지 못했습니다 (이슈 #{issue_number}): {e}")
+            logger.info(f"QA 단계로 넘기지 못했습니다 (이슈 #{issue_number}): {e}")
 
     async def _broadcast_stage(self, issue_number: int, repo: str, new_stage: str):
         """단계가 바뀐 것을 화면에 알린다"""
@@ -354,14 +364,14 @@ class Orchestrator:
         try:
             await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, body)
         except Exception as e:
-            print(f"QA 확인 요청 코멘트 실패 (무시): {e}")
+            logger.warning(f"QA 확인 요청 코멘트 실패 (무시): {e}")
 
         try:
             await get_notification_manager().send_approval_request(
                 task.issue_number, repo, "ihatediv", "개발 및 배포가 끝났습니다. 화면을 확인하고 종료 또는 대기로 응답해 주세요."
             )
         except Exception as e:
-            print(f"QA 확인 요청 알림 실패 (무시): {e}")
+            logger.warning(f"QA 확인 요청 알림 실패 (무시): {e}")
 
     async def _agent_for(self, task: Task, repo: str):
         """단계별 에이전트. 온보딩 1번 이슈(AGENTS.md 문답)는 대기 단계에서 분류 대신 문답 에이전트가 맡는다"""
@@ -372,7 +382,7 @@ class Orchestrator:
                     from agents.onboarding_qna import OnboardingQnAAgent
                     return OnboardingQnAAgent(self.llm, self.github)
             except Exception as e:
-                print(f"온보딩 여부 확인 실패 (일반 분류로 진행): {e}")
+                logger.warning(f"온보딩 여부 확인 실패 (일반 분류로 진행): {e}")
         return self.get_agent(task.stage)
 
     def get_agent(self, stage: Stage):
@@ -411,29 +421,29 @@ class Orchestrator:
             count_key = f"{issue_key}:{stage}"
             self._chain_counts[count_key] = self._chain_counts.get(count_key, 0) + 1
             if self._chain_counts[count_key] > MAX_CHAIN_PER_STAGE:
-                print(f"{issue_key}의 {stage} 단계가 연쇄로 {MAX_CHAIN_PER_STAGE}회를 넘어 중단합니다.")
+                logger.warning(f"{issue_key}의 {stage} 단계가 연쇄로 {MAX_CHAIN_PER_STAGE}회를 넘어 중단합니다.")
                 try:
                     await asyncio.to_thread(
                         self.github.add_comment, repo, issue_number,
                         f"⚠️ {stage} 단계가 자동으로 {MAX_CHAIN_PER_STAGE}회 반복돼 멈췄습니다. 내용을 확인한 뒤 직접 단계를 옮겨 주세요."
                     )
                 except Exception as e:
-                    print(f"중단 안내 코멘트 실패 (무시): {e}")
+                    logger.warning(f"중단 안내 코멘트 실패 (무시): {e}")
                 return
 
         task_key = task.key()
         if task_key in self._queued_tasks:
-            print(f"중복 작업 감지, 건너뜀: {task_key}")
+            logger.info(f"중복 작업 감지, 건너뜀: {task_key}")
             return
 
         # 잠금 상태를 확인하고 대기 (이미 진행 중이면)
-        lock = self._get_issue_lock(issue_number)
+        lock = self._get_issue_lock(repo, issue_number)
         if lock.locked():
-            print(f"이슈 #{issue_number}가 이미 처리 중입니다. 대기열에 추가합니다.")
+            logger.info(f"이슈 #{issue_number}가 이미 처리 중입니다. 대기열에 추가합니다.")
 
         self._queued_tasks.add(task_key)
         await self.task_queue.put(task)
-        print(f"{stage} 단계 작업이 큐에 추가되었습니다. 이슈 번호: #{issue_number}")
+        logger.info(f"{stage} 단계 작업이 큐에 추가되었습니다. 이슈 번호: #{issue_number}")
 
     def get_stage_agent(self, stage: Stage) -> str:
         """단계별 담당 이름 반환"""

@@ -9,6 +9,10 @@ import time
 import asyncio
 from openai import AsyncOpenAI, APIError, APITimeoutError, RateLimitError
 from typing import List, Dict, Any
+from logger import get_logger
+
+# print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
+logger = get_logger("llm")
 
 
 class LLMClient:
@@ -53,14 +57,14 @@ class LLMClient:
                 # Rate limit 오류: 지수 백오프로 재시도
                 last_error = e
                 delay = self.base_delay * (2 ** attempt)
-                print(f"Rate limit 초과. {delay}초 후 재시도 ({attempt + 1}/{self.max_retries})...")
+                logger.warning(f"Rate limit 초과. {delay}초 후 재시도 ({attempt + 1}/{self.max_retries})...")
                 await asyncio.sleep(delay)
                 
             except APITimeoutError as e:
                 # 타임아웃 오류: 재시도
                 last_error = e
                 delay = self.base_delay * (2 ** attempt)
-                print(f"타임아웃 발생. {delay}초 후 재시도 ({attempt + 1}/{self.max_retries})...")
+                logger.warning(f"타임아웃 발생. {delay}초 후 재시도 ({attempt + 1}/{self.max_retries})...")
                 await asyncio.sleep(delay)
                 
             except APIError as e:
