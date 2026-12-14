@@ -39,7 +39,8 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ orchestrator.py         단계→에이전트 매핑, 작업 큐, 연쇄 실행
 ├─ delivery.py             PR 감시(CI·리뷰 반영·병합)
 ├─ onboarding.py, project_setup.py  온보딩 이슈, 새 프로젝트 양식 → AGENTS.md
-├─ agents/                 triage, plan_design, development 등
+├─ agents/                 triage, plan_design, development, onboarding_qna
+├─ skills/                 에이전트별 역할 지침 SKILL.md (system 프롬프트로 사용)
 ├─ git_client/, llm/       GitHub·LLM 클라이언트
 └─ tests/                  pytest
 
