@@ -7,10 +7,33 @@ from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional
 import os
 import asyncio
+from functools import lru_cache
+from pathlib import Path
 from logger import get_logger
 
 # print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
 logger = get_logger("agents")
+
+# 에이전트별 역할 지침 폴더 (agent-server/skills/<이름>/SKILL.md)
+SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
+
+
+@lru_cache(maxsize=None)
+def load_skill(name: str, section: str = "지침") -> str:
+    """SKILL.md에서 `## <section>` 절만 꺼내 모델용 지침으로 돌려준다
+
+    개요(사람용 설명)와 머리말(frontmatter)은 모델에게 보내지 않는다.
+    파일이나 절이 없으면 에이전트가 역할 없이 돌지 않도록 바로 실패시킨다.
+    """
+    text = (SKILLS_DIR / name / "SKILL.md").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    try:
+        start = lines.index(f"## {section}") + 1
+    except ValueError:
+        raise ValueError(f"skills/{name}/SKILL.md에 '## {section}' 절이 없습니다") from None
+    # 다음 ## 제목 전까지가 이 절이다
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+    return "\n" + "\n".join(lines[start:end]).strip() + "\n"
 
 
 class BaseAgent(ABC):

@@ -7,7 +7,7 @@ ihatediv Onboarding Q&A Agent (온보딩 1번 이슈: AGENTS.md 숙지와 문답
 
 import re
 from typing import Dict, Any, List
-from .base import BaseAgent
+from .base import BaseAgent, load_skill
 from onboarding import QUESTION_HEADER, MAX_QUESTION_ROUNDS, count_question_rounds, build_qna_record
 
 MAX_QUESTIONS = 5
@@ -18,14 +18,8 @@ class OnboardingQnAAgent(BaseAgent):
 
     MODEL_ENV = "PLANNING_MODEL"
 
-    SYSTEM = """
-You are the planner/designer of a small team, joining a new project.
-Read the project's AGENTS.md and the Q&A so far. List what is still unclear and that you need to know
-to plan and build the project well (goals, users, scope, stack, constraints, priorities, deployment).
-Do not ask what AGENTS.md or earlier answers already say.
-Ask at most 5 short questions, one per line, numbered "1." "2." ... in Korean.
-If nothing important is unclear, answer with exactly: NONE
-"""
+    # 역할 지침은 skills/onboarding-qna/SKILL.md에서 읽는다
+    SYSTEM = load_skill("onboarding-qna")
 
     async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
         repo = task.get("repo", "")

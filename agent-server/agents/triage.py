@@ -13,7 +13,7 @@ ihatediv Triage Agent (대기 단계 검토)
 
 import re
 from typing import Dict, Any, Tuple
-from .base import BaseAgent
+from .base import BaseAgent, load_skill
 
 
 class TriageAgent(BaseAgent):
@@ -21,27 +21,9 @@ class TriageAgent(BaseAgent):
 
     MODEL_ENV = "PLANNING_MODEL"  # 기획 및 디자인 담당자 모델 (self.model)
 
-    PLANNER_PROMPT = """
-You are the planner/designer of a small team. A new issue arrived.
-Decide whether YOU should take it now, i.e. it needs planning or UI/UX design first
-(unclear requirements, a new feature, a screen/flow that must be designed).
-If it is a small, clear change that can be implemented right away, do NOT take it.
-
-Answer in exactly two lines:
-CLAIM: yes|no
-REASON: <one short sentence in Korean>
-"""
-
-    DEVELOPER_PROMPT = """
-You are the full-stack developer of a small team. The planner/designer passed on this issue.
-Decide whether YOU can implement it right away without further planning or design
-(bug fix, typo, copy change, config, a clearly described small change).
-If requirements are still unclear, do NOT take it.
-
-Answer in exactly two lines:
-CLAIM: yes|no
-REASON: <one short sentence in Korean>
-"""
+    # 두 판단의 역할 지침은 skills/triage/SKILL.md의 절에서 읽는다
+    PLANNER_PROMPT = load_skill("triage", "지침: 기획 및 디자인 담당자")
+    DEVELOPER_PROMPT = load_skill("triage", "지침: 풀스택 개발자")
 
     def __init__(self, llm_client, github_client):
         super().__init__(llm_client, github_client)
