@@ -39,6 +39,16 @@ class ApprovalQueue:
         """데이터베이스 초기화"""
         with self._lock:
             with self._get_connection() as conn:
+                # 예전 표는 UNIQUE(issue_number, stage)라 저장소가 달라도 같은 번호면 덮어썼다.
+                # SQLite는 UNIQUE를 바꿀 수 없으므로 이름을 바꿔 두고 새 표로 옮긴다
+                row = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'approval_queue'").fetchone()
+                migrate = row is not None and "UNIQUE(repo" not in row[0].replace(" ", "")
+                if migrate:
+                    columns = [r[1] for r in conn.execute("PRAGMA table_info(approval_queue)")]
+                    if "repo" not in columns:
+                        conn.execute("ALTER TABLE approval_queue ADD COLUMN repo TEXT")
+                    conn.execute("ALTER TABLE approval_queue RENAME TO approval_queue_old")
+                    conn.execute("DROP INDEX IF EXISTS idx_approval_status")
                 conn.execute("""
                     CREATE TABLE IF NOT EXISTS approval_queue (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -49,13 +59,18 @@ class ApprovalQueue:
                         responded_at TEXT,
                         response_comment TEXT,
                         retry_count INTEGER DEFAULT 0,
-                        UNIQUE(issue_number, stage)
+                        repo TEXT NOT NULL DEFAULT '',
+                        UNIQUE(repo, issue_number, stage)
                     )
                 """)
-                # 기존 DB에는 repo 컬럼이 없으므로 없으면 추가 (저장소별 승인 재개용)
-                columns = [row[1] for row in conn.execute("PRAGMA table_info(approval_queue)")]
-                if "repo" not in columns:
-                    conn.execute("ALTER TABLE approval_queue ADD COLUMN repo TEXT")
+                if migrate:
+                    conn.execute("""
+                        INSERT INTO approval_queue (issue_number, stage, status, requested_at, responded_at,
+                                                    response_comment, retry_count, repo)
+                        SELECT issue_number, stage, status, requested_at, responded_at,
+                               response_comment, retry_count, COALESCE(repo, '') FROM approval_queue_old
+                    """)
+                    conn.execute("DROP TABLE approval_queue_old")
                 conn.execute("""
                     CREATE INDEX IF NOT EXISTS idx_approval_status 
                     ON approval_queue(status)
@@ -72,9 +87,9 @@ class ApprovalQueue:
                 conn.execute("""
                     INSERT INTO approval_queue (issue_number, stage, status, requested_at, repo)
                     VALUES (?, ?, 'pending', ?, ?)
-                    ON CONFLICT(issue_number, stage) 
-                    DO UPDATE SET status = 'pending', requested_at = ?, retry_count = 0, repo = ?
-                """, (issue_number, stage, now, repo, now, repo))
+                    ON CONFLICT(repo, issue_number, stage)
+                    DO UPDATE SET status = 'pending', requested_at = ?, retry_count = 0
+                """, (issue_number, stage, now, repo or "", now))
                 conn.commit()
 
         return {
@@ -98,8 +113,9 @@ class ApprovalQueue:
 
         return [dict(row) for row in rows]
 
-    def respond_to_approval(self, issue_number: int, stage: str, approved: bool, comment: str = "") -> Dict[str, Any]:
-        """승인/거부 응답 처리"""
+    def respond_to_approval(self, issue_number: int, stage: str, approved: bool, comment: str = "", repo: Optional[str] = None) -> Dict[str, Any]:
+        """승인/거부 응답 처리 (repo를 주면 그 저장소의 요청만)"""
+        cond, extra = _repo_filter(repo)
         now = datetime.now(timezone.utc).isoformat()
         status = "approved" if approved else "rejected"
 
@@ -110,16 +126,14 @@ class ApprovalQueue:
                     conn.execute("""
                         UPDATE approval_queue 
                         SET status = ?, responded_at = ?, response_comment = ?
-                        WHERE issue_number = ? AND stage = ?
-                    """, (status, now, comment, issue_number, stage))
+                        WHERE issue_number = ? AND stage = ?""" + cond, (status, now, comment, issue_number, stage, *extra))
                 else:
                     # 거부 시 retry_count 증가 (무한 재시도 방지용 카운터)
                     conn.execute("""
                         UPDATE approval_queue 
                         SET status = ?, responded_at = ?, response_comment = ?,
                             retry_count = COALESCE(retry_count, 0) + 1
-                        WHERE issue_number = ? AND stage = ?
-                    """, (status, now, comment, issue_number, stage))
+                        WHERE issue_number = ? AND stage = ?""" + cond, (status, now, comment, issue_number, stage, *extra))
                 conn.commit()
 
         return {
@@ -130,43 +144,44 @@ class ApprovalQueue:
             "comment": comment
         }
 
-    def cancel_approval(self, issue_number: int, stage: str = "qa") -> None:
+    def cancel_approval(self, issue_number: int, stage: str = "qa", repo: Optional[str] = None) -> None:
         """대기 중인 요청을 취소 (사용자가 이슈를 직접 다른 단계로 옮겼을 때)"""
+        cond, extra = _repo_filter(repo)
         with self._lock:
             with self._get_connection() as conn:
                 conn.execute("""
                     UPDATE approval_queue SET status = 'cancelled'
-                    WHERE issue_number = ? AND stage = ? AND status = 'pending'
-                """, (issue_number, stage))
+                    WHERE issue_number = ? AND stage = ? AND status = 'pending'""" + cond, (issue_number, stage, *extra))
                 conn.commit()
 
-    def get_approval_status(self, issue_number: int, stage: str = "qa") -> Optional[Dict[str, Any]]:
-        """특정 이슈/단계의 승인 상태 조회"""
+    def get_approval_status(self, issue_number: int, stage: str = "qa", repo: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """특정 이슈/단계의 승인 상태 조회 (repo를 주면 그 저장소만, 아니면 가장 최근 요청)"""
+        cond, extra = _repo_filter(repo)
         with self._lock:
             with self._get_connection() as conn:
                 cursor = conn.execute("""
                     SELECT * FROM approval_queue 
-                    WHERE issue_number = ? AND stage = ?
-                """, (issue_number, stage))
+                    WHERE issue_number = ? AND stage = ?""" + cond + " ORDER BY requested_at DESC", (issue_number, stage, *extra))
                 row = cursor.fetchone()
 
         return dict(row) if row else None
 
-    def is_approved(self, issue_number: int, stage: str = "qa") -> bool:
+    def is_approved(self, issue_number: int, stage: str = "qa", repo: Optional[str] = None) -> bool:
         """승인 여부 확인"""
-        approval = self.get_approval_status(issue_number, stage)
+        approval = self.get_approval_status(issue_number, stage, repo)
         return approval is not None and approval["status"] == "approved"
 
-    def get_history(self, issue_number: int, limit: int = 10) -> List[Dict[str, Any]]:
+    def get_history(self, issue_number: int, limit: int = 10, repo: Optional[str] = None) -> List[Dict[str, Any]]:
         """이슈별 승인/거부 히스토리"""
+        cond, extra = _repo_filter(repo)
         with self._lock:
             with self._get_connection() as conn:
                 cursor = conn.execute("""
                     SELECT * FROM approval_queue 
-                    WHERE issue_number = ?
+                    WHERE issue_number = ?""" + cond + """
                     ORDER BY requested_at DESC
                     LIMIT ?
-                """, (issue_number, limit))
+                """, (issue_number, *extra, limit))
                 rows = cursor.fetchall()
 
         return [dict(row) for row in rows]
@@ -183,6 +198,11 @@ class ApprovalQueue:
                 rows = cursor.fetchall()
 
         return [dict(row) for row in rows]
+
+
+def _repo_filter(repo: Optional[str]) -> tuple:
+    """저장소 조건 SQL 조각과 값 (repo가 None이면 조건 없음: 예전 호출 호환)"""
+    return (" AND repo = ?", (repo,)) if repo is not None else ("", ())
 
 
 # 전역 인스턴스 (싱글턴 패턴)

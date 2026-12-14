@@ -170,10 +170,11 @@ export const api = {
   },
 
   /** 확인 단계 응답: 승인(종료로 이동) 또는 반려(재고로 이동) */
-  async respondApproval(issueNumber: number, approve: boolean, comment = ''): Promise<void> {
+  async respondApproval(issueNumber: number, approve: boolean, comment = '', repo?: string): Promise<void> {
     await request(`/approval/${issueNumber}/${approve ? 'approve' : 'reject'}`, anyObject, {
       method: 'POST',
-      body: JSON.stringify({ comment })
+      // 이슈 번호는 저장소마다 겹치므로 저장소를 함께 보낸다
+      body: JSON.stringify({ comment, repo })
     });
   }
 };
