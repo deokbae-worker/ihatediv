@@ -156,3 +156,32 @@ def test_missing_skill_section_fails_fast():
     from agents.base import load_skill
     with pytest.raises(ValueError, match="없습니다"):
         load_skill("planning", "없는 절")
+
+
+@pytest.mark.parametrize("path", ["/etc/passwd", "../x.txt", "src/../../x", "~/.ssh/config", "C:\\\\x", "a\\\\b", ""])
+def test_paths_outside_repo_are_rejected(path):
+    """모델이 저장소 밖을 가리키는 경로를 내면 정책 검사에서 막는다"""
+    from policy import validate_changes
+    ok, reason = validate_changes([{"path": path, "content": "x"}])
+    assert not ok and "저장소 밖" in reason
+
+
+def test_apply_changes_never_writes_outside(tmp_path):
+    """정책 검사를 건너뛰어도 실제 쓰기 단계에서 작업 폴더 밖 경로를 거부한다"""
+    from agents.development import DevelopmentAgent
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    agent = DevelopmentAgent.__new__(DevelopmentAgent)
+    with pytest.raises(ValueError):
+        agent._apply_changes(repo, [{"path": "../escape.txt", "content": "x"}])
+    assert not (tmp_path / "escape.txt").exists()
+    assert agent._apply_changes(repo, [{"path": "src/a.ts", "content": "x"}]) == ["src/a.ts"]
+
+
+def test_pr_body_does_not_auto_close_issue():
+    """PR 본문에 closes/fixes 키워드가 없어 병합 순간 이슈가 닫히지 않는다 (닫는 것은 QA 종료)"""
+    import re
+    from agents.development import DevelopmentAgent
+    body = DevelopmentAgent.__new__(DevelopmentAgent)._pr_body(7, ["a.ts"])
+    assert "#7" in body
+    assert not re.search(r"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+#7", body, re.I)

@@ -11,6 +11,8 @@ os.environ["GITHUB_TOKEN"] = ""
 os.environ["ONBOARDING_AUTO"] = "0"
 # 테스트가 실제 승인 DB(approval_queue.db)에 가짜 요청을 남기지 않도록 임시 파일을 쓴다
 os.environ["APPROVAL_DB_PATH"] = os.path.join(tempfile.mkdtemp(prefix="ihd-approval-"), "approval_queue.db")
+# 오케스트레이터를 만드는 테스트가 실제 에이전트 결과 DB를 열거나 옮기지 않도록 임시 파일을 쓴다
+os.environ["AGENT_RESULTS_DB"] = os.path.join(tempfile.mkdtemp(prefix="ihd-results-"), "agent_results.db")
 
 # 개발자 기기의 .env에 적힌 모델 이름이 테스트 결과에 영향을 주지 않도록 비워 둔다
 # (빈 값이면 "지정 안 됨"으로 취급되고, load_dotenv도 덮어쓰지 않는다. 필요한 테스트는 monkeypatch로 지정한다)

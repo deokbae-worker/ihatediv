@@ -148,3 +148,10 @@ def test_old_table_without_repo_is_migrated(tmp_path):
     assert cache.get_all()[0]['repo'] == ''
     cache.save(AgentResult(issue_number=1, stage='planning', status='success', output={}, repo='o/a'))
     assert len(cache.get_all()) == 2
+
+
+def test_default_path_follows_env_in_tests():
+    """테스트에서는 기본 경로가 임시 DB라 실제 결과 DB를 건드리지 않는다"""
+    import os
+    assert SQLiteCache().db_path == os.environ["AGENT_RESULTS_DB"]
+    assert "agent-server/cache" not in SQLiteCache().db_path

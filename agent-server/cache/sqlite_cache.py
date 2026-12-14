@@ -4,6 +4,7 @@ SQLite 기반 에이전트 결과 캐시
 """
 
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -48,9 +49,9 @@ class SQLiteCache:
 
     def __init__(self, db_path: Optional[str] = None):
         if db_path is None:
-            # 기본 경로: agent-server/cache/agent_results.db
+            # 기본 경로: agent-server/cache/agent_results.db (AGENT_RESULTS_DB로 바꿀 수 있음, 테스트는 임시 파일)
             base_dir = Path(__file__).resolve().parent.parent
-            db_path = str(base_dir / "cache" / "agent_results.db")
+            db_path = os.getenv("AGENT_RESULTS_DB") or str(base_dir / "cache" / "agent_results.db")
 
         self.db_path = db_path
         self._init_db()
