@@ -32,9 +32,11 @@ ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동
 ```
 agent-server/
 ├── main.py              # FastAPI 앱: API, WebSocket, 웹훅, QA 응답(종료·대기)
-├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, QA 확인 요청
+├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, QA 확인 요청, 온보딩 진행, 비서용 현황
 ├── delivery.py          # 개발 및 배포: PR의 CI·CodeRabbit 감시, 수정 요청, 병합 (CI가 없으면 병합 대신 CI 추가 요청)
 ├── repos.py             # 처음 이슈를 등록한 저장소 기억 (known_repos.json)
+├── onboarding.py        # 온보딩 이슈 3단계 (표식에 기다리는 첫 이슈 번호 포함)
+├── project_setup.py     # 새 프로젝트 양식 → AGENTS.md (templates/AGENTS.md를 채움)
 ├── approval.py          # QA 확인 요청 저장소 (SQLite)
 ├── websocket.py         # WebSocket 연결 관리·방송
 ├── auth.py              # X-API-Key 인증
@@ -46,10 +48,11 @@ agent-server/
 │   ├── triage.py        # 대기 검토 (순차 맡기: 기획 및 디자인 → 개발자)
 │   ├── plan_design.py   # 기획 및 디자인 (planning.py → design.py 순서 실행)
 │   ├── planning.py, design.py, development.py
+│   ├── onboarding_qna.py # 온보딩 1/3 문답 (대기 단계에서 분류 대신 실행)
 │
 ├── llm/client.py        # AsyncOpenAI 기반 클라이언트 (재시도 포함)
 ├── git_client/client.py # GitHub 클라이언트 (동기 PyGithub, 에이전트·API에서는 스레드로 호출)
-├── cache/               # 에이전트 결과 SQLite 캐시
+├── cache/               # 에이전트 결과 SQLite 캐시 (저장소·이슈 번호·단계로 구분)
 └── tests/               # pytest
 ```
 
@@ -60,7 +63,9 @@ frontend/src/
 ├── components/
 │   ├── StageBoard.tsx       # 5단계 칸반 보드, 드래그 앤 드롭(@dnd-kit/react), 종료 칸은 저장소별 접기
 │   ├── IssueDetailModal.tsx # 이슈 상세 창 (상세 내용, 중요도 변경)
-│   ├── IssueModal.tsx       # 이슈 등록 창
+│   ├── IssueModal.tsx       # 이슈 등록 창 (처음 보는 저장소면 새 프로젝트 양식 포함)
+│   ├── NewProjectFields.tsx # 새 프로젝트 양식 (기술 스택·디자인 레퍼런스 등)
+│   ├── Secretary.tsx        # 좌측 하단 비서 (이상·긴급·병목 알림)
 │   ├── ApprovalPanel.tsx    # QA 대기 패널 (종료·대기)
 │   ├── AgentSummary.tsx     # 현황판 (대기 / 작업 / 종료)
 │   ├── ConnectionStatus.tsx # 실시간 연결 상태 표시
@@ -69,7 +74,9 @@ frontend/src/
 │   ├── useWebSocket.ts      # 연결, 하트비트, 재연결
 │   └── useModalFocus.ts     # 모달 포커스 이동·가두기·Escape·복귀
 ├── services/
-│   ├── api.ts               # API 클라이언트 (Zod로 응답 검증)
+│   ├── api.ts               # API 클라이언트 (Zod로 응답 검증), 이슈 목록 보관(localStorage)
+│   ├── secretary.ts         # 비서 알림 규칙 (순수 함수)
+│   ├── projectForm.ts       # 새 프로젝트 양식의 스택 목록·기본값
 │   ├── wsMessages.ts        # WebSocket 알림을 화면 상태에 적용 (Zod 검증)
 │   └── format.ts            # 저장소 표기, 이슈 이름(저장소#번호)
 ├── styles/global.css        # 전역 스타일 (CRT 테마)

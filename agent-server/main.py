@@ -22,7 +22,9 @@ from webhook import verify_github_signature
 from logger import get_logger
 from health import get_health_status
 from notification import get_notification_manager
+import time
 import onboarding
+from project_setup import ProjectForm, render_agents_md
 from repos import load_known_repos, remember_repo
 
 load_dotenv()
@@ -95,17 +97,53 @@ def _start_agent(stage: str, issue_number: int, repo: str):
         )
 
 
-async def _create_onboarding_issue(repo: str, step: int):
-    """온보딩 n번 이슈를 만들고 시작한다 (1번은 대기에서 문답, 2·3번은 틀 문서를 받아 바로 개발 및 배포)"""
-    spec = onboarding.issue_spec(step)
-    stage = "pending" if step == 1 else "development"
-    issue = await asyncio.to_thread(
-        orchestrator.github.create_issue, repo, spec["title"], spec["body"], [f"{PRIORITY_PREFIX}보통", f"stage/{stage}"]
+async def _commit_agents_md(repo: str, form: ProjectForm) -> str:
+    """양식으로 만든 AGENTS.md를 PR로 올려 병합한다. 이미 있으면 덮어쓰지 않는다 (결과 안내 문구 반환)"""
+    github = orchestrator.github
+    if (await asyncio.to_thread(github.get_agents_md, repo)).strip():
+        return "저장소에 있던 `AGENTS.md`를 그대로 씁니다(양식 내용으로 덮어쓰지 않음)."
+    content = render_agents_md(repo, form)
+    if not content:
+        raise RuntimeError("templates/AGENTS.md 틀을 읽지 못했습니다")
+
+    base = await asyncio.to_thread(github.default_branch, repo)
+    # 다시 시도해도 이름이 겹치지 않도록 시각을 붙인다
+    branch = f"chore/agents-md-{int(time.time())}"
+    await asyncio.to_thread(github.create_branch, repo, base, branch)
+    await asyncio.to_thread(github.put_file, repo, "AGENTS.md", content, "docs: 새 프로젝트 양식으로 AGENTS.md 추가", branch)
+    pr = await asyncio.to_thread(
+        github.create_pr, repo, "docs: 새 프로젝트 양식으로 AGENTS.md 추가",
+        "대시보드의 새 프로젝트 양식(기술 스택, 서비스 개요, 주요 기능, 디자인 레퍼런스)으로 만든 에이전트 규칙입니다.", branch, base
     )
-    await manager.broadcast({"type": "issue_created", "repo": repo, "number": issue.get("number")})
-    _start_agent(stage, issue.get("number"), repo)
-    logger.info("온보딩 이슈 생성", repo=repo, step=step, number=issue.get("number"))
-    return issue
+    merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
+    if not merged.get("merged"):
+        raise RuntimeError(f"AGENTS.md PR #{pr['number']}을 병합하지 못했습니다: {merged.get('message')}")
+    return f"양식으로 만든 `AGENTS.md`를 PR #{pr['number']}로 올려 병합했습니다."
+
+
+async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None"):
+    """처음 보는 저장소의 첫 이슈: AGENTS.md를 준비하고 온보딩을 시작한다. 첫 이슈는 온보딩이 끝나면 자동으로 시작된다"""
+    github = orchestrator.github
+    try:
+        note = await _commit_agents_md(repo, form) if form else ""
+        issue = await orchestrator.create_onboarding_issue(repo, 1, parent)
+        message = (
+            "## ⏳ 온보딩 뒤에 시작\n\n"
+            f"처음 보는 저장소라 온보딩 3단계(#{issue.get('number')} 문답 → ROADMAP → 기본 문서)를 먼저 진행합니다. "
+            "끝나면 이 이슈의 대기 검토를 자동으로 시작합니다."
+        )
+        if note:
+            message += f"\n\n{note}"
+    except Exception as e:
+        logger.warning("새 프로젝트 준비 실패", repo=repo, error=str(e))
+        message = (
+            f"## ⚠️ 새 프로젝트 준비 실패\n\n{e}\n\n"
+            "원인을 해결한 뒤 이 카드를 기획 및 디자인으로 옮기면 온보딩 없이 바로 시작합니다."
+        )
+    try:
+        await asyncio.to_thread(github.add_comment, repo, parent, message)
+    except Exception as e:
+        logger.warning("새 프로젝트 안내 코멘트 실패", repo=repo, error=str(e))
 
 
 @app.post("/api/onboarding")
@@ -116,7 +154,7 @@ async def start_onboarding(request: Request, api_key: str = Depends(verify_api_k
     if not repo or "/" not in repo:
         raise HTTPException(status_code=400, detail="repo는 owner/repo 형식이어야 합니다")
     try:
-        issue = await _create_onboarding_issue(repo, 1)
+        issue = await orchestrator.create_onboarding_issue(repo, 1)
     except Exception as e:
         logger.error("온보딩 시작 실패", repo=repo, error=str(e))
         raise HTTPException(status_code=500, detail=f"온보딩 시작 실패: {str(e)}")
@@ -226,6 +264,10 @@ async def get_repos(api_key: str = Depends(verify_api_key)):
     try:
         # 동기 PyGithub 호출은 스레드로 보내 이벤트 루프(WebSocket)를 막지 않는다
         repos = await asyncio.to_thread(orchestrator.github.get_repos)
+        # 대시보드가 이미 아는 저장소인지 표시한다 (모르면 이슈 등록 창이 새 프로젝트 양식을 보여 준다)
+        known = set(_all_repos())
+        for r in repos:
+            r["known"] = r.get("full_name") in known
 
         logger.info("저장소 목록 조회 완료", count=len(repos))
         return JSONResponse({"repos": repos})
@@ -274,15 +316,14 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
         # 이 저장소를 기억해 두면 .env를 고치지 않아도 이후 대시보드에 이슈가 보인다
         is_new_repo = remember_repo(repo)
 
-        # 대기 검토: 기획부터 할지 바로 개발할지 모델이 판단해 해당 단계로 보낸다
-        _start_agent("pending", issue.get("number"), repo)
-
-        # 처음 보는 저장소면 온보딩(AGENTS.md 문답 → ROADMAP → 기본 문서)을 함께 시작한다 (ONBOARDING_AUTO=0이면 끔)
+        # 처음 보는 저장소면 첫 이슈를 바로 시작하지 않고 AGENTS.md 준비 → 온보딩을 먼저 한다 (ONBOARDING_AUTO=0이면 끔).
+        # 온보딩 3단계가 끝나면 서버가 이 이슈의 대기 검토를 자동으로 시작한다. GitHub 작업이 길어 응답을 막지 않도록 따로 돌린다
         if is_new_repo and os.getenv("ONBOARDING_AUTO", "1") != "0" and not onboarding.step_of(description):
-            try:
-                await _create_onboarding_issue(repo, 1)
-            except Exception as e:
-                logger.warning("온보딩 자동 시작 실패", repo=repo, error=str(e))
+            form = ProjectForm.parse(body["project"]) if body.get("project") is not None else None
+            asyncio.create_task(_setup_new_project(repo, issue.get("number"), form))
+        else:
+            # 대기 검토: 기획부터 할지 바로 개발할지 모델이 판단해 해당 단계로 보낸다
+            _start_agent("pending", issue.get("number"), repo)
 
         return JSONResponse({
             "status": "success",
@@ -654,15 +695,14 @@ async def _respond_qa(issue_number: int, request: Request, approved: bool):
 
     result = queue.respond_to_approval(issue_number, "qa", approved=approved, comment=comment)
 
-    # 온보딩 이슈를 종료하면 다음 번호 이슈를 이어서 만든다 (1→2→3)
+    # 온보딩 이슈를 직접 종료해도 다음 차례(다음 온보딩 또는 기다리던 첫 이슈)로 넘어간다
     if approved:
         try:
             current = await asyncio.to_thread(orchestrator.github.get_issue, repo, issue_number)
-            following = onboarding.next_step(current.get("body"))
-            if following:
-                await _create_onboarding_issue(repo, following)
+            if onboarding.step_of(current.get("body")):
+                await orchestrator.finish_onboarding_step(repo, current.get("body"))
         except Exception as e:
-            logger.warning("다음 온보딩 이슈 생성 실패", repo=repo, error=str(e))
+            logger.warning("다음 온보딩 진행 실패", repo=repo, error=str(e))
 
     if not approved:
         reason = comment.strip() or "사유 없음"

@@ -3,7 +3,7 @@ FastAPI 엔드포인트 테스트
 """
 import os
 import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 
 # 테스트용 API Key (auth.py의 기본값과 동일하게 설정)
@@ -350,21 +350,26 @@ def test_issue_list_includes_closed_issues(client, auth_headers):
     assert stages == {1: "planning", 2: "closed"}
 
 
-def test_new_repo_starts_onboarding(client, auth_headers, monkeypatch):
-    """처음 보는 저장소에 첫 이슈를 등록하면 온보딩 1번 이슈가 함께 만들어진다 (ONBOARDING_AUTO=0이면 만들지 않음)"""
+def test_new_repo_holds_first_issue_until_onboarding(client, auth_headers, monkeypatch):
+    """처음 보는 저장소의 첫 이슈는 바로 대기 검토하지 않고, 양식과 함께 새 프로젝트 준비(AGENTS.md → 온보딩)를 시작한다"""
     monkeypatch.setenv("ONBOARDING_AUTO", "1")
-    created = []
-
-    def fake_create(repo, title, body, labels=None):
-        created.append((title, labels))
-        return {"number": len(created), "title": title, "body": body}
-
-    with patch("main.orchestrator.github.create_issue", side_effect=fake_create), \
+    project = {"overview": "영화 OTT", "stack": ["React"], "package_manager": "pnpm"}
+    with patch("main.orchestrator.github.create_issue", return_value={"number": 1, "title": "첫 이슈", "body": ""}), \
          patch("main.remember_repo", return_value=True), \
-         patch("main._start_agent"):
-        client.post("/api/issues", json={"repo": "o/brandnew", "title": "첫 이슈"}, headers=auth_headers)
-    assert [t for t, _ in created] == ["첫 이슈", "[온보딩 1/3] AGENTS.md 숙지와 문답"]
-    assert "stage/pending" in created[1][1]
+         patch("main._setup_new_project", new_callable=AsyncMock) as setup, \
+         patch("main._start_agent") as start:
+        client.post("/api/issues", json={"repo": "o/brandnew", "title": "첫 이슈", "project": project}, headers=auth_headers)
+    start.assert_not_called()
+    repo, parent, form = setup.call_args.args
+    assert (repo, parent, form.package_manager, form.stack) == ("o/brandnew", 1, "pnpm", ["React"])
+
+
+def test_repo_list_marks_known_repos(client, auth_headers):
+    """저장소 목록은 대시보드가 이미 아는 저장소인지 표시한다 (모르면 새 프로젝트 양식을 띄운다)"""
+    repos = [{"name": "a", "full_name": "o/a", "private": False}, {"name": "b", "full_name": "o/b", "private": False}]
+    with patch("main.orchestrator.github.get_repos", return_value=repos), patch("main._all_repos", return_value=["o/a"]):
+        res = client.get("/api/repos", headers=auth_headers)
+    assert [r["known"] for r in res.json()["repos"]] == [True, False]
 
 
 def test_approvals_include_last_agent_comment(client, auth_headers):

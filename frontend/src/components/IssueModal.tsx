@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useModalFocus } from '../hooks/useModalFocus';
-import { api, PRIORITIES, type IssuePriority, type RepoInfo } from '../services/api';
+import { api, PRIORITIES, type IssuePriority, type ProjectForm, type RepoInfo } from '../services/api';
+import { NewProjectFields } from './NewProjectFields';
+import { EMPTY_PROJECT } from '../services/projectForm';
 
 interface IssueModalProps {
   isOpen: boolean;
@@ -13,6 +15,8 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<IssuePriority>('보통');
+  const [project, setProject] = useState<ProjectForm>(EMPTY_PROJECT);
+  const [extraStack, setExtraStack] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [repoError, setRepoError] = useState<string | null>(null);
@@ -40,6 +44,9 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
 
   if (!isOpen) return null;
 
+  // 대시보드가 아직 모르는 저장소면 첫 이슈와 함께 새 프로젝트 양식을 받는다
+  const isNewRepo = repos.find(r => r.full_name === repo)?.known === false;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!repo || !title.trim()) return;
@@ -48,13 +55,21 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
     setError(null);
     try {
       // 선택한 저장소에 이슈를 생성한다 (백엔드 프록시 경유)
-      await api.createIssue(repo, title.trim(), description, priority);
+      // 기타 스택은 쉼표로 나눠 체크한 스택 뒤에 붙인다
+      const extra = extraStack.split(',').map(v => v.trim()).filter(Boolean);
+      if (isNewRepo) {
+        await api.createIssue(repo, title.trim(), description, priority, { ...project, stack: [...project.stack, ...extra] });
+      } else {
+        await api.createIssue(repo, title.trim(), description, priority);
+      }
 
       // 성공 시 폼 초기화 및 닫기
       setRepo('');
       setTitle('');
       setDescription('');
       setPriority('보통');
+      setProject(EMPTY_PROJECT);
+      setExtraStack('');
       // 대시보드(칸반 보드, 현황판)가 즉시 갱신되도록 변경 이벤트 발생
       window.dispatchEvent(new Event('issues-changed'));
       onClose();
@@ -83,7 +98,8 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
       />
 
       {/* 모달 내용 */}
-      <div className="relative w-full max-w-lg mx-4 border-2 border-crt-line bg-screen shadow-lg">
+      {/* 새 프로젝트 양식이 붙으면 길어지므로 화면 높이를 넘으면 창 안에서 스크롤한다 */}
+      <div className="relative w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto border-2 border-crt-line bg-screen shadow-lg">
         {/* 헤더 */}
         <div className="flex items-center justify-between px-4 py-2 border-b-2 border-crt-line">
           <h2 id="issue-modal-title" className="text-lg font-semibold text-crt-fg">
@@ -185,6 +201,10 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
               ))}
             </div>
           </div>
+
+          {isNewRepo && (
+            <NewProjectFields value={project} onChange={setProject} extraStack={extraStack} onExtraStackChange={setExtraStack} />
+          )}
 
           {error && (
             <p role="alert" className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm">
