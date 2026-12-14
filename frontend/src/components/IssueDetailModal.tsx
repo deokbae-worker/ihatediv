@@ -1,7 +1,10 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useModalFocus } from '../hooks/useModalFocus';
-import { PRIORITIES, type ApiIssue, type IssuePriority } from '../services/api';
+import { api, PRIORITIES, type ApiIssue, type IssueActivity, type IssuePriority } from '../services/api';
 import { displayRepo, issueRef } from '../services/format';
+
+// PR 상태 표기
+const PR_STATE: Record<string, string> = { open: '진행 중', closed: '닫힘', merged: '병합됨' };
 
 interface IssueDetailModalProps {
   issue: ApiIssue | null;
@@ -14,6 +17,27 @@ interface IssueDetailModalProps {
 export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }: IssueDetailModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(issue !== null, dialogRef, onClose);
+  // 진행 기록: 창을 열 때 읽어 이슈 키와 함께 둔다 (다른 이슈 기록이 잠깐 보이지 않도록 키가 같을 때만 쓴다)
+  const repo = issue?.repo;
+  const number = issue?.id;
+  const key = repo && number ? `${repo}#${number}` : null;
+  const [loaded, setLoaded] = useState<{ key: string; data: IssueActivity | null } | null>(null);
+
+  useEffect(() => {
+    if (!repo || !number) return;
+    let cancelled = false;
+    const k = `${repo}#${number}`;
+    api.getIssueActivity(repo, number).then(
+      data => !cancelled && setLoaded({ key: k, data }),
+      () => !cancelled && setLoaded({ key: k, data: null })
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [repo, number]);
+
+  // undefined=읽는 중, null=실패
+  const activity = loaded && loaded.key === key ? loaded.data : undefined;
 
   if (!issue) return null;
   const current = issue.priority ?? '보통';
@@ -75,6 +99,34 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
               className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm whitespace-pre-wrap break-words max-h-48 overflow-y-auto"
             >
               {issue.body?.trim() ? issue.body : <span className="text-crt-dim">내용이 없습니다</span>}
+            </div>
+          </div>
+
+          {/* 진행 기록: 에이전트 PR 링크와 최근 코멘트(GitHub에 가지 않아도 진행을 볼 수 있게) */}
+          <div>
+            <span id="issue-detail-activity" className="block text-sm text-crt-dim mb-1">진행 기록</span>
+            <div role="region" aria-labelledby="issue-detail-activity" className="space-y-2 text-sm">
+              {activity === undefined && <p role="status" className="text-crt-dim">불러오는 중...</p>}
+              {activity === null && <p className="text-crt-dim">진행 기록을 불러오지 못했습니다.</p>}
+              {activity && activity.pulls.length > 0 && (
+                <ul className="space-y-1">
+                  {activity.pulls.map(pr => (
+                    <li key={pr.number}>
+                      <a href={pr.url} target="_blank" rel="noreferrer" className="underline text-crt-fg">
+                        PR #{pr.number}
+                      </a>{' '}
+                      <span className="text-crt-dim">({PR_STATE[pr.state] ?? pr.state})</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {activity && activity.comments.length === 0 && <p className="text-crt-dim">코멘트가 없습니다.</p>}
+              {activity?.comments.map(c => (
+                <div key={c.created_at + c.user} className="px-3 py-2 border border-crt-line whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
+                  <span className="block text-xs text-crt-dim mb-1">{c.user} · {c.created_at.slice(0, 16).replace('T', ' ')}</span>
+                  {c.body}
+                </div>
+              ))}
             </div>
           </div>
 
