@@ -291,6 +291,17 @@ GET /health/notifications
 ### 이슈 등록 (`POST /api/issues`)
 본문 `{repo, title, description, priority?}`. `priority`는 `높음|보통|낮음`(기본 `보통`)이며 `priority/<값>` 라벨로 저장된다. 그 외 값은 400.
 
+처음 보는 저장소면 첫 이슈를 바로 대기 검토하지 않고, `project`(선택) 양식으로 AGENTS.md를 만든 뒤 온보딩을 시작한다(응답은 이슈 생성 직후 바로 돌아오고 준비는 뒤에서 진행). 온보딩이 끝나면 이 이슈의 대기 검토가 자동으로 시작된다.
+```json
+{"repo": "owner/new", "title": "프로젝트 시작", "description": "", "priority": "보통",
+ "project": {"overview": "영화 OTT", "stack": ["React", "TypeScript", "Vitest"], "package_manager": "pnpm",
+             "features": "작품 탐색\n검색", "design_refs": "https://example.com"}}
+```
+`package_manager`는 `npm|pnpm|yarn`(그 밖이면 `npm`), `features`·`design_refs`는 여러 줄 글이나 목록, 값은 길이·개수를 제한해 한 줄로 정리한다.
+
+### 저장소 목록 (`GET /api/repos`)
+`{repos: [{name, full_name, private, known}]}`. `known`은 대시보드가 이미 아는 저장소(`.env`의 `GITHUB_REPOS` 또는 `known_repos.json`)인지 나타내며, `false`면 이슈 등록 창이 새 프로젝트 양식을 보여 준다.
+
 ### 단계 변경 (`POST /api/update-stage`)
 본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. `planning`(기획 및 디자인), `development`(개발 및 배포)는 에이전트가 실행되고, `qa`는 대표에게 화면 확인 요청이 만들어진다. `pending`(직접 옮긴 대기)과 `closed`(종료)는 라벨만 바뀐다. `qa`가 아닌 곳으로 옮기면 대기 중이던 QA 요청은 취소된다. 이슈 등록(`POST /api/issues`) 직후에는 대기 검토가 자동으로 시작된다.
 

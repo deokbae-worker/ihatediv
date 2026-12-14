@@ -13,7 +13,7 @@
 - **5단계 칸반 보드**: 대기 → 기획 및 디자인 → 개발 및 배포 → QA → 종료. 카드를 끌어 옮기면 그 단계의 에이전트가 실행되고 다음 단계가 이어진다
 - **자동 개발·배포**: 개발 에이전트가 PR을 올리면 서버가 CI·CodeRabbit 지적을 고쳐(최대 3회) 통과하면 squash 병합한다
 - **QA는 대표가 직접**: QA 대기 패널에서 종료(이슈 닫힘) 또는 대기(재작업)로 응답
-- **새 저장소 온보딩**: 처음 보는 저장소는 문답 → ROADMAP → 기본 문서 5종 이슈를 차례로 만든다
+- **새 프로젝트 양식과 온보딩**: 처음 보는 저장소는 기술 스택·디자인 레퍼런스 양식으로 AGENTS.md를 만들고, 문답 → ROADMAP → 기본 문서를 자동으로 진행한 뒤 첫 이슈를 시작한다
 - **비서**: 좌측 하단에서 이상(서버·LM Studio·연결), 긴급(QA 대기, 중요도 높음), 병목(오래 실행, 멈춘 이슈)을 알린다
 - **실시간 갱신**: WebSocket 알림과 브라우저에 보관한 목록으로 화면을 바로 보여 준다
 
@@ -27,9 +27,9 @@
 ## 프로젝트 구조
 ```
 frontend/                  React 대시보드
-├─ src/components/         StageBoard, IssueModal, IssueDetailModal, ApprovalPanel(QA 대기), AgentSummary(현황판), Secretary(비서), ConnectionStatus
+├─ src/components/         StageBoard, IssueModal(+NewProjectFields), IssueDetailModal, ApprovalPanel(QA 대기), AgentSummary(현황판), Secretary(비서), ConnectionStatus
 ├─ src/hooks/              useWebSocket, useModalFocus
-├─ src/services/           api(Zod 검증·목록 보관), secretary(알림 규칙), wsMessages, format
+├─ src/services/           api(Zod 검증·목록 보관), secretary(알림 규칙), projectForm(양식 목록), wsMessages, format
 ├─ src/__tests__/          Vitest + Testing Library (+ axe)
 ├─ e2e/                    Playwright
 └─ public/                 글꼴, 담당자 이미지, 아이콘, 매니페스트
@@ -38,12 +38,13 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ main.py                 API, WebSocket, QA 응답(종료·대기), 비서용 현황(/api/status)
 ├─ orchestrator.py         단계→에이전트 매핑, 작업 큐, 연쇄 실행
 ├─ delivery.py             PR 감시(CI·리뷰 반영·병합)
+├─ onboarding.py, project_setup.py  온보딩 이슈, 새 프로젝트 양식 → AGENTS.md
 ├─ agents/                 triage, plan_design, development 등
 ├─ git_client/, llm/       GitHub·LLM 클라이언트
 └─ tests/                  pytest
 
 scripts/                   setup.sh, start-servers.sh, Caddyfile
-templates/                 온보딩 틀 문서
+templates/                 AGENTS.md·온보딩 틀 문서
 docs/                      설계·운영 문서
 ```
 
