@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from common import logger
+from common import APP_VERSION, logger
 from health import get_health_status
 from orchestrator import orchestrator
 from routers import approvals, github_webhook, issues, system
@@ -16,7 +16,7 @@ from routers import approvals, github_webhook, issues, system
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """서버 시작 시 오케스트레이터를 켜고, 종료 시 멈춘다 (on_event 대신 lifespan 사용)"""
-    logger.info("Agent Server 시작", version="1.0.0")
+    logger.info("Agent Server 시작", version=APP_VERSION)
     await orchestrator.start()
 
     # 헬스 체크 (동기 함수라 스레드에서 실행해 이벤트 루프를 막지 않는다)
@@ -29,7 +29,7 @@ async def lifespan(_app: FastAPI):
     await orchestrator.stop()
 
 
-app = FastAPI(title="ihatediv Agent Server", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="ihatediv Agent Server", version=APP_VERSION, lifespan=lifespan)
 
 # 기능별 라우터 연결 (경로는 그대로: /api/*, /health*, /ws, /webhook/github)
 for module in (system, issues, approvals, github_webhook):
