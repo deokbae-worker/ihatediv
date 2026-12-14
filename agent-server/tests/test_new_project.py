@@ -76,11 +76,12 @@ async def test_finish_onboarding_creates_next_then_starts_first_issue():
 async def test_existing_agents_md_is_not_overwritten():
     """저장소에 AGENTS.md가 있으면 PR을 만들지 않는다"""
     import main
+    from routers import issues as issues_router
 
     github = Mock()
     github.get_agents_md.return_value = "# 기존 규칙"
     with patch.object(main.orchestrator, "github", github):
-        note = await main._commit_agents_md("o/r", ProjectForm())
+        note = await issues_router._commit_agents_md("o/r", ProjectForm())
     assert "그대로" in note
     github.create_pr.assert_not_called()
 
@@ -89,6 +90,7 @@ async def test_existing_agents_md_is_not_overwritten():
 async def test_agents_md_goes_through_pr_and_merge():
     """AGENTS.md가 없으면 브랜치에 올리고 PR을 만들어 squash 병합한다"""
     import main
+    from routers import issues as issues_router
 
     github = Mock()
     github.get_agents_md.return_value = ""
@@ -96,7 +98,7 @@ async def test_agents_md_goes_through_pr_and_merge():
     github.create_pr.return_value = {"number": 3}
     github.squash_merge_pr.return_value = {"merged": True}
     with patch.object(main.orchestrator, "github", github):
-        note = await main._commit_agents_md("o/r", ProjectForm(stack=["React"]))
+        note = await issues_router._commit_agents_md("o/r", ProjectForm(stack=["React"]))
     path, content = github.put_file.call_args.args[1:3]
     assert path == "AGENTS.md" and "React" in content
     assert "PR #3" in note

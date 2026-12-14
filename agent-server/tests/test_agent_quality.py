@@ -112,10 +112,13 @@ def test_issue_list_is_cached_until_a_change_is_broadcast(monkeypatch):
     import main
     from fastapi.testclient import TestClient
     monkeypatch.setenv("IHATEDIV_API_KEY", "k")
-    monkeypatch.setattr(main, "ISSUES_CACHE_SECONDS", 60)
-    main._issues_cache.update(at=0.0, body=None)
+    import common
+    from routers import issues as issues_router
+    from websocket import manager
+    monkeypatch.setattr(issues_router, "ISSUES_CACHE_SECONDS", 60)
+    issues_router._issues_cache.update(at=0.0, body=None)
     calls = []
-    monkeypatch.setattr(main, "_all_repos", lambda: ["o/r"])
+    monkeypatch.setattr(common, "all_repos", lambda: ["o/r"])
 
     def fake(repo, state="open", labels=None, limit=None):
         calls.append(state)
@@ -125,13 +128,13 @@ def test_issue_list_is_cached_until_a_change_is_broadcast(monkeypatch):
         client.get("/api/issues", headers={"X-API-Key": "k"})
         client.get("/api/issues", headers={"X-API-Key": "k"})
         assert len(calls) == 2  # 열린·닫힌 목록 한 번씩
-        asyncio.run(main.manager.broadcast({"type": "delivery_update"}))
+        asyncio.run(manager.broadcast({"type": "delivery_update"}))
         client.get("/api/issues", headers={"X-API-Key": "k"})
         assert len(calls) == 2  # 목록이 바뀌지 않는 알림은 캐시를 유지
-        asyncio.run(main.manager.broadcast({"type": "issue_updated"}))
+        asyncio.run(manager.broadcast({"type": "issue_updated"}))
         client.get("/api/issues", headers={"X-API-Key": "k"})
         assert len(calls) == 4
-    main._issues_cache.update(at=0.0, body=None)
+    issues_router._issues_cache.update(at=0.0, body=None)
 
 
 def test_qa_comment_is_read_once_per_request(monkeypatch):
@@ -140,7 +143,8 @@ def test_qa_comment_is_read_once_per_request(monkeypatch):
     from approval import get_approval_queue
     from fastapi.testclient import TestClient
     monkeypatch.setenv("IHATEDIV_API_KEY", "k")
-    main._qa_comment_cache.clear()
+    from routers import approvals as approvals_router
+    approvals_router._qa_comment_cache.clear()
     get_approval_queue().request_approval(4321, "qa", "o/cache")
     with patch.object(main.orchestrator.github, "get_comments", return_value=[{"body": "질문입니다"}]) as comments:
         client = TestClient(main.app)
