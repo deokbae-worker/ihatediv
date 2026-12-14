@@ -64,7 +64,7 @@ docs/                      설계·운영 문서
 
 # 검사
 cd agent-server && venv/bin/python -m pytest tests/
-cd frontend && npm run lint && npm test -- --run && npm run build
+cd frontend && npm run lint && npm test -- --run && npm run build && npm run test:e2e
 ```
 
 ## 관련 문서

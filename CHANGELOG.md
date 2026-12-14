@@ -3,6 +3,18 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.28.3 - 2026-12-14
+
+### 수정
+- 서버가 알리는 버전(`/` 응답, 시작 로그, API 문서 제목)이 `1.0.0`으로 고정되어 있던 문제. `frontend/package.json`의 프로젝트 버전을 읽는다
+
+### 변경
+- 문서 정합성: 지운 외부 알림을 설명하던 문장(GUIDE·WORKFLOW·ARCHITECTURE), PR 전 검사 목록에 E2E 추가(AGENTS·README·DEVELOPMENT), 비서(이미지만·새 알림)와 상세 창 진행 기록 설명, 문서에 없던 환경변수(`AGENT_GIT_NAME`·`AGENT_GIT_EMAIL`·`LOG_FILE`·`LLM_MAX_TOKENS`·`LLM_TEMPERATURE`·`ONBOARDING_AUTO`·`TEMPLATES_DIR`·`ISSUES_CACHE_SECONDS` 등), 로그 표에 구조화 로그 파일 추가
+- `.env.example`: 자리가 어긋난 주석과 바뀌기 전 온보딩 설명을 바로잡고 새 변수를 넣었다
+
+### 제거
+- 웹훅 시절의 `scripts/create_test_issue.py`(라벨만 붙여서는 지금 에이전트가 시작되지 않고, 문서에서도 쓰지 않음)
+
 ## 0.28.2 - 2026-12-14
 
 ### 변경

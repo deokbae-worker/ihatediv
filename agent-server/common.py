@@ -4,7 +4,9 @@
 """
 
 import asyncio
+import json
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -13,6 +15,18 @@ from orchestrator import Stage, orchestrator
 from repos import load_known_repos
 
 load_dotenv()
+
+
+def _read_version() -> str:
+    """프로젝트 버전: frontend/package.json의 version 하나만 올리면 서버 표기도 따라간다 (읽지 못하면 0.0.0)"""
+    try:
+        package = Path(__file__).resolve().parent.parent / "frontend" / "package.json"
+        return json.loads(package.read_text(encoding="utf-8"))["version"]
+    except (OSError, ValueError, KeyError):
+        return "0.0.0"
+
+
+APP_VERSION = _read_version()
 
 # 멀티 리포지토리 지원: GITHUB_REPOS (쉼표 구분) 또는 GITHUB_REPO (단일, 폴백)
 def _parse_repos() -> list[str]:

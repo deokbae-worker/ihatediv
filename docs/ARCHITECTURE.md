@@ -155,4 +155,4 @@ class PlanningAgent(BaseAgent):
 
 - 로그: `logs/backend.log`(백엔드), `logs/caddy.log`, `logs/build.log`
 - 헬스 체크: `GET /health`, `/health/llm`, `/health/github`
-- 알림(선택): 이메일(SMTP), Slack, 일반 웹훅. QA 확인 요청 때 대표에게 보냅니다.
+- 알림: 외부 알림(메일·Slack)은 쓰지 않습니다(v0.28.1에서 제거). QA 요청은 이슈 코멘트, 대시보드 QA 대기 패널, 비서로 알립니다.

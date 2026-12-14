@@ -427,3 +427,11 @@ def test_rate_limit_floor_fails_fast_without_sleeping():
     with patch("git_client.client.time.sleep") as sleep, pytest.raises(Exception, match="한도"):
         gh._check_rate_limit()
     sleep.assert_not_called()
+
+
+def test_root_reports_project_version(client):
+    """서버가 알리는 버전은 frontend/package.json의 프로젝트 버전과 같다"""
+    import json
+    from pathlib import Path
+    version = json.loads((Path(__file__).resolve().parents[2] / "frontend" / "package.json").read_text())["version"]
+    assert client.get("/").json()["version"] == version

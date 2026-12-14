@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from auth import verify_api_key
-from common import logger
+from common import APP_VERSION, logger
 from health import get_health_status
 from orchestrator import orchestrator
 from websocket import manager
@@ -23,7 +23,7 @@ async def root():
     return {
         "status": "ok",
         "service": "ihatediv Agent Server",
-        "version": "1.0.0"
+        "version": APP_VERSION
     }
 
 
