@@ -185,3 +185,10 @@ def test_pr_body_does_not_auto_close_issue():
     body = DevelopmentAgent.__new__(DevelopmentAgent)._pr_body(7, ["a.ts"])
     assert "#7" in body
     assert not re.search(r"\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+#7", body, re.I)
+
+
+def test_too_many_files_are_rejected():
+    """한 번에 상한보다 많은 파일을 바꾸면 막는다"""
+    from policy import MAX_CHANGED_FILES, validate_changes
+    ok, reason = validate_changes([{"path": f"f{i}.ts", "content": "x"} for i in range(MAX_CHANGED_FILES + 1)])
+    assert not ok and "상한" in reason

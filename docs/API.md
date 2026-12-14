@@ -202,30 +202,6 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 }
 ```
 
-### 알림 시스템 헬스 체크
-```
-GET /health/notifications
-```
-알림 제공자(Slack, 웹훅) 상태 확인
-
-**Response**
-```json
-{
-  "status": "active",
-  "providers": {
-    "slack": {
-      "status": "connected",
-      "enabled": true
-    },
-    "webhook": {
-      "status": "connected",
-      "enabled": true
-    }
-  },
-  "config_file": ".env (SLACK_WEBHOOK_URL, WEBHOOK_URL)"
-}
-```
-
 ## 환경 변수
 
 ### 필수
@@ -238,6 +214,8 @@ GET /health/notifications
 - `LLM_BASE_URL`: LLM API 서버 URL (default: http://localhost:1234/v1, LM Studio)
 - `LLM_API_KEY`: API 키 (로컬이므로 더미 값 가능)
 - `DEFAULT_MODEL`: 기본 모델명 (default: qwen2.5-coder-32b)
+- `AGENT_RESULTS_DB`, `APPROVAL_DB_PATH`, `AGENT_WORKSPACE_ROOT`: 에이전트 결과 DB·QA 승인 DB·작업 폴더 경로 (테스트는 임시 경로)
+- `ISSUES_CACHE_SECONDS`: `/api/issues` 캐시 시간 (default: 5, 0이면 끔)
 - `KNOWN_REPOS_FILE`: 처음 이슈를 등록한 저장소를 기억하는 파일 (default: `agent-server/known_repos.json`)
 - `AGENTS_MD_MAX_CHARS`: 대상 저장소의 `AGENTS.md`를 에이전트 프롬프트에 넣을 최대 글자 수 (default: 12000, 넘으면 앞부분만)
 - `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 600, JIT 모델 로드와 긴 답변을 기다릴 수 있게)
@@ -245,9 +223,6 @@ GET /health/notifications
 - `PLANNING_MODEL`: 대기 검토와 기획 및 디자인 모델명 (예: gemma-4-26b-a4b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
 - `DEVELOPMENT_MODEL`: 개발 및 배포 모델명 (예: qwen4-35b-a3b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
 - `DELIVERY_*`: PR 감시 시간·횟수 (`DELIVERY_POLL_SECONDS`=20, `DELIVERY_CI_TIMEOUT_SECONDS`=1200, `DELIVERY_CI_GRACE_SECONDS`=90, `DELIVERY_REVIEW_GRACE_SECONDS`=120, `DELIVERY_REVIEW_TIMEOUT_SECONDS`=600, `DELIVERY_MAX_FIX_ROUNDS`=3)
-- `SLACK_WEBHOOK_URL`: Slack 알림 웹훅 URL (선택)
-- `WEBHOOK_URL`: 일반 웹훅 URL (선택)
-- `EMAIL_SMTP_SERVER`, `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, `EMAIL_FROM`, `EMAIL_RECIPIENTS`: 이메일 알림 (선택)
 
 ## 로깅
 

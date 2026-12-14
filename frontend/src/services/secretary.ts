@@ -1,5 +1,6 @@
 import type { ApiIssue, ServerStatus } from './api';
 import { issueRef } from './format';
+import { AGENT_STAGES, STAGE_NAMES } from './stages';
 
 export type AlertKind = '이상' | '긴급' | '병목';
 
@@ -16,10 +17,6 @@ export const SLOW_DELIVERY_MINUTES = 30;
 // 남은 GitHub API 요청이 이보다 적으면 곧 모든 작업이 막힌다
 export const GITHUB_LOW_REMAINING = 200;
 
-// 에이전트가 처리해야 하는 단계 (실행·대기·PR 감시 어디에도 없으면 멈춘 것)
-const AGENT_STAGES = new Set(['planning', 'development']);
-
-const STAGE_NAMES: Record<string, string> = { planning: '기획 및 디자인', development: '개발 및 배포' };
 
 interface SecretaryInput {
   issues: ApiIssue[];

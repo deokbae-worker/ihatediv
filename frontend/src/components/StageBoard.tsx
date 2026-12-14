@@ -3,15 +3,8 @@ import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-
 import { api, type ApiIssue, type IssuePriority } from '../services/api';
 import { IssueDetailModal } from './IssueDetailModal';
 import { displayRepo, issueRef } from '../services/format';
+import { STAGE_NAMES } from '../services/stages';
 
-// 단계 ID → 한국어 이름 매핑 (5단계, 토스트·상세 창용)
-const STAGE_NAMES: Record<string, string> = {
-  pending: '대기',
-  planning: '기획 및 디자인',
-  development: '개발 및 배포',
-  qa: 'QA',
-  closed: '종료'
-};
 
 // 중요도 정렬 가중치 (높음이 칸 위쪽)
 const PRIORITY_ORDER: Record<string, number> = { 높음: 0, 보통: 1, 낮음: 2 };

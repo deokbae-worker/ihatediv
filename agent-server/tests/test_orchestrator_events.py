@@ -48,8 +48,7 @@ async def test_qa_stage_only_requests_check_without_agent():
     with patch.object(orch, "get_agent") as get_agent, \
          patch.object(orch.github, "add_comment"), \
          patch("websocket.manager.broadcast", new=AsyncMock()), \
-         patch("approval.ApprovalQueue.request_approval") as request, \
-         patch("notification.NotificationManager.send_approval_request", new=AsyncMock()):
+         patch("approval.ApprovalQueue.request_approval") as request:
         await orch._execute_task(task)
 
     get_agent.assert_not_called()

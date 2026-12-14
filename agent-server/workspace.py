@@ -183,8 +183,6 @@ class WorkspaceManager:
 
         return repos
 
-
-
     def acquire_lock(self, owner: str, name: str) -> bool:
         """워크스페이스 잠금 파일 생성 (동시 실행 방지)"""
         path = self.root / owner / name
@@ -294,39 +292,5 @@ class WorkspaceManager:
         except Exception:
             return []
     
-    def cleanup_merged_branches(self, owner: str, name: str, default_branch: str = "main") -> List[str]:
-        """이미 병합된 로컬 브랜치 정리"""
-        path = self.root / owner / name
-        if not path.exists() or not (path / ".git").exists():
-            return []
-        
-        try:
-            # main 브랜치로 이동
-            _run(["git", "checkout", default_branch], path)
-            _run(["git", "pull", "--ff-only", f"origin {default_branch}"], path)
-            
-            # 병합된 브랜치만 추출
-            result = _run(["git", "branch", "--merged", default_branch], path)
-            merged = [b.strip().lstrip('*').split()[0] for b in result.split('\n') if b.strip()]
-            
-            # main/master와 현재 브랜치는 제외
-            current = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"], path).strip()
-            candidates = [b for b in merged if b not in [default_branch, 'main', 'master', current]]
-            
-            # 삭제 (실패해도 계속)
-            deleted = []
-            for branch in candidates:
-                try:
-                    _run(["git", "branch", "-d", branch], path)
-                    deleted.append(branch)
-                except Exception:
-                    pass
-            
-            return deleted
-        
-        except Exception:
-            return []
-
-
 # 전역 인스턴스 (재정의)
 manager = WorkspaceManager()

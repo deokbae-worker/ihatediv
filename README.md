@@ -29,7 +29,7 @@
 frontend/                  React 대시보드
 ├─ src/components/         StageBoard, IssueModal(+NewProjectFields), IssueDetailModal, ApprovalPanel(QA 대기), AgentSummary(현황판), Secretary(비서), ConnectionStatus
 ├─ src/hooks/              useWebSocket, useModalFocus
-├─ src/services/           api(Zod 검증·목록 보관), secretary(알림 규칙), projectForm(양식 목록), wsMessages, format
+├─ src/services/           api(Zod 검증·목록 보관), secretary(알림 규칙), stages(단계 이름), projectForm(양식 목록), wsMessages, format
 ├─ src/__tests__/          Vitest + Testing Library (+ axe)
 ├─ e2e/                    Playwright
 └─ public/                 글꼴, 담당자 이미지, 아이콘, 매니페스트
