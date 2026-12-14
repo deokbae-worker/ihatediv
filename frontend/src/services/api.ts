@@ -13,7 +13,9 @@ export type IssuePriority = (typeof PRIORITIES)[number];
 const repoInfoSchema = z.object({
   name: z.string(),
   full_name: z.string(),
-  private: z.boolean()
+  private: z.boolean(),
+  // 대시보드가 이미 아는 저장소인지 (모르면 이슈 등록 창이 새 프로젝트 양식을 보여 준다)
+  known: z.boolean().optional()
 });
 
 const issueSchema = z.object({
@@ -54,6 +56,15 @@ const serverStatusSchema = z.object({
 });
 
 export type RepoInfo = z.infer<typeof repoInfoSchema>;
+
+/** 새 프로젝트 양식: 서버가 이 값으로 그 저장소의 AGENTS.md를 만든다 */
+export interface ProjectForm {
+  overview: string;
+  stack: string[];
+  package_manager: 'npm' | 'pnpm' | 'yarn';
+  features: string;
+  design_refs: string;
+}
 export type ApiIssue = z.infer<typeof issueSchema>;
 export type CreatedIssue = z.infer<typeof createdIssueSchema>;
 export type PendingApproval = z.infer<typeof pendingApprovalSchema>;
@@ -128,10 +139,10 @@ export const api = {
   },
 
   /** 이슈 생성 */
-  async createIssue(repo: string, title: string, description: string, priority?: IssuePriority): Promise<CreatedIssue> {
+  async createIssue(repo: string, title: string, description: string, priority?: IssuePriority, project?: ProjectForm): Promise<CreatedIssue> {
     const data = await request('/issues', z.object({ issue: createdIssueSchema }), {
       method: 'POST',
-      body: JSON.stringify({ repo, title, description, priority })
+      body: JSON.stringify({ repo, title, description, priority, project })
     });
     return data.issue;
   },

@@ -92,6 +92,38 @@ describe('IssueModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('아는 저장소면 새 프로젝트 양식이 보이지 않는다', async () => {
+    mockGetRepos.mockResolvedValue(MOCK_REPOS.map(r => ({ ...r, known: true })));
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+    await screen.findByRole('option', { name: 'ihatediv' });
+    expect(screen.queryByRole('group', { name: '새 프로젝트 설정' })).not.toBeInTheDocument();
+  });
+
+  it('처음 보는 저장소면 새 프로젝트 양식을 받아 함께 보낸다', async () => {
+    const user = userEvent.setup();
+    mockGetRepos.mockResolvedValue([{ name: 'movie', full_name: 'deokbae-worker/movie', private: false, known: false }]);
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+
+    const form = await screen.findByRole('group', { name: '새 프로젝트 설정' });
+    expect(form).toBeInTheDocument();
+    await user.type(screen.getByLabelText('제목'), '프로젝트 시작');
+    await user.type(screen.getByLabelText('서비스 개요'), '영화 OTT');
+    await user.click(screen.getByRole('checkbox', { name: 'React' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Playwright' })); // 기본 선택을 해제
+    await user.click(screen.getByRole('radio', { name: 'pnpm' }));
+    await user.type(screen.getByLabelText('기타 스택 (쉼표로 구분)'), 'Three.js, GSAP');
+    await user.type(screen.getByLabelText('디자인 레퍼런스 (한 줄에 하나, 주소나 설명)'), 'https://example.com');
+    await user.click(screen.getByRole('button', { name: '등록' }));
+
+    expect(mockCreateIssue).toHaveBeenCalledWith('deokbae-worker/movie', '프로젝트 시작', '', '보통', {
+      overview: '영화 OTT',
+      stack: ['TypeScript', 'Vitest', 'React', 'Three.js', 'GSAP'],
+      package_manager: 'pnpm',
+      features: '',
+      design_refs: 'https://example.com'
+    });
+  });
+
   it('닫기(✕) 버튼으로 모달을 닫을 수 있다', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

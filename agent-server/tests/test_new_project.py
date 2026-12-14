@@ -1,0 +1,137 @@
+"""새 프로젝트 양식 → AGENTS.md 생성, 온보딩 이어가기 테스트"""
+
+import pytest
+from unittest.mock import AsyncMock, Mock, patch
+
+import onboarding
+from project_setup import ProjectForm, render_agents_md
+
+
+def test_render_frontend_project_with_pnpm():
+    """고른 스택·패키지 매니저에 맞춰 역할·검사 명령·저장소 주소를 채운다"""
+    form = ProjectForm.parse({
+        "overview": "옛 비디오 대여점 스타일의 영화 OTT",
+        "stack": ["React", "TypeScript", "Tailwind CSS", "Vitest", "Playwright", "Vercel"],
+        "package_manager": "pnpm",
+        "features": "작품 탐색\n\n검색",
+        "design_refs": ["https://example.com"],
+    })
+    text = render_agents_md("o/movie", form)
+    assert "10년 차 시니어 프론트엔드 개발자(React, TypeScript, Tailwind CSS 전문가)" in text
+    assert "https://github.com/o/movie" in text
+    for cmd in ("`pnpm lint`", "`pnpm typecheck`", "`pnpm test`", "`pnpm test:e2e`", "`pnpm build`"):
+        assert cmd in text
+    assert "  - 작품 탐색\n  - 검색" in text
+    assert "**배포**: Vercel" in text
+    assert "커스텀 훅(`hooks/`)" in text
+    assert "{{" not in text
+
+
+def test_render_fullstack_vue_and_empty_fields():
+    """서버 스택이 있으면 풀스택, Vue는 컴포저블. 빈 칸은 온보딩 문답에서 정한다고 적는다"""
+    text = render_agents_md("o/r", ProjectForm.parse({"stack": ["Vue", "FastAPI"], "package_manager": "yarn"}))
+    assert "풀스택 개발자" in text and "컴포저블(`composables/`)" in text
+    assert "**서비스 개요**: 온보딩 문답에서 정합니다" in text
+    assert "`yarn typecheck`" not in text  # TypeScript를 고르지 않았으면 타입 체크 명령도 없다
+
+
+def test_parse_cleans_untrusted_input():
+    """줄바꿈·모르는 패키지 매니저·과한 개수는 정리한다"""
+    form = ProjectForm.parse({"overview": "a\n# 주입", "package_manager": "bun", "stack": [f"s{i}" for i in range(50)]})
+    assert form.overview == "a # 주입"
+    assert form.package_manager == "npm"
+    assert len(form.stack) == 30
+    assert ProjectForm.parse(None).stack == []
+
+
+def test_marker_carries_parent_issue():
+    body = onboarding.issue_spec(2, parent=7)["body"]
+    assert (onboarding.step_of(body), onboarding.parent_of(body)) == (2, 7)
+    assert onboarding.parent_of(onboarding.issue_spec(1)["body"]) == 0
+
+
+@pytest.mark.asyncio
+async def test_finish_onboarding_creates_next_then_starts_first_issue():
+    """1·2단계가 끝나면 다음 온보딩을(첫 이슈 번호를 이어 받아), 3단계가 끝나면 기다리던 첫 이슈를 시작한다"""
+    from orchestrator import Orchestrator
+
+    orch = Orchestrator()
+    orch.github = Mock()
+    orch.create_onboarding_issue = AsyncMock()
+    orch.process_stage = AsyncMock()
+
+    await orch.finish_onboarding_step("o/r", onboarding.issue_spec(1, parent=5)["body"])
+    orch.create_onboarding_issue.assert_awaited_once_with("o/r", 2, 5)
+
+    await orch.finish_onboarding_step("o/r", onboarding.issue_spec(3, parent=5)["body"])
+    orch.process_stage.assert_awaited_once_with("pending", 5, "o/r")
+
+    # 첫 이슈가 없는 온보딩(직접 시작)은 마지막에 아무것도 시작하지 않는다
+    orch.process_stage.reset_mock()
+    await orch.finish_onboarding_step("o/r", onboarding.issue_spec(3)["body"])
+    orch.process_stage.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_existing_agents_md_is_not_overwritten():
+    """저장소에 AGENTS.md가 있으면 PR을 만들지 않는다"""
+    import main
+
+    github = Mock()
+    github.get_agents_md.return_value = "# 기존 규칙"
+    with patch.object(main.orchestrator, "github", github):
+        note = await main._commit_agents_md("o/r", ProjectForm())
+    assert "그대로" in note
+    github.create_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_agents_md_goes_through_pr_and_merge():
+    """AGENTS.md가 없으면 브랜치에 올리고 PR을 만들어 squash 병합한다"""
+    import main
+
+    github = Mock()
+    github.get_agents_md.return_value = ""
+    github.default_branch.return_value = "main"
+    github.create_pr.return_value = {"number": 3}
+    github.squash_merge_pr.return_value = {"merged": True}
+    with patch.object(main.orchestrator, "github", github):
+        note = await main._commit_agents_md("o/r", ProjectForm(stack=["React"]))
+    path, content = github.put_file.call_args.args[1:3]
+    assert path == "AGENTS.md" and "React" in content
+    assert "PR #3" in note
+
+
+@pytest.mark.asyncio
+async def test_merged_onboarding_closes_without_qa():
+    """온보딩 PR이 병합되면 QA로 보내지 않고 닫은 뒤 다음 차례로 넘어간다"""
+    from orchestrator import Orchestrator, Task, Stage
+    from delivery import DeliveryResult
+
+    orch = Orchestrator()
+    orch.github = Mock()
+    orch.github.get_issue.return_value = {"body": onboarding.issue_spec(2, parent=5)["body"], "labels": []}
+    orch.get_agent = Mock(return_value=Mock())
+    orch.finish_onboarding_step = AsyncMock()
+    orch.process_stage = AsyncMock()
+    orch._notify = AsyncMock()
+    orch._broadcast_stage = AsyncMock()
+    pipeline = Mock(run=AsyncMock(return_value=DeliveryResult(True, "병합됨")))
+
+    with patch("delivery.DeliveryPipeline", return_value=pipeline):
+        await orch._deliver(Task(Stage.DEVELOPMENT, 9, "o", "r"), "o/r", {"pr_number": 1, "branch": "b"})
+
+    orch.github.set_issue_state.assert_called_once_with("o/r", 9, "closed")
+    orch.finish_onboarding_step.assert_awaited_once()
+    orch.process_stage.assert_not_awaited()
+
+
+def test_env_example_is_allowed_but_real_env_is_protected():
+    """비밀값이 없는 .env.example은 만들 수 있고, 실제 .env와 .env.local은 계속 막는다"""
+    from policy import is_protected_path
+
+    assert not is_protected_path(".env.example")
+    assert not is_protected_path("apps/web/.env.example")
+    assert is_protected_path(".env")
+    assert is_protected_path(".env.local")
+    assert is_protected_path("apps/web/.env")

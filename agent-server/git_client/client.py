@@ -272,6 +272,26 @@ class GitHubClient:
             self._handle_github_error(e, "브랜치 생성")
             raise
     
+    def default_branch(self, repo: str) -> str:
+        """저장소의 기본 브랜치 이름 (보통 main)"""
+        try:
+            self._check_rate_limit()
+            return self.client.get_repo(repo).default_branch
+        except GithubException as e:
+            self._handle_github_error(e, "기본 브랜치 조회")
+            raise
+
+    def put_file(self, repo: str, path: str, content: str, message: str, branch: str) -> None:
+        """브랜치에 새 파일을 커밋한다 (작업 공간 없이 API로 올린다)"""
+        try:
+            self._check_rate_limit()
+            self.client.get_repo(repo).create_file(path, message, content, branch=branch)
+            # 방금 올린 AGENTS.md를 바로 읽을 수 있도록 캐시를 비운다
+            self._agents_md_cache.pop(repo, None)
+        except GithubException as e:
+            self._handle_github_error(e, "파일 올리기")
+            raise
+
     def create_pr(self, repo: str, title: str, body: str, head: str, base: str) -> Dict[str, Any]:
         """PR 생성"""
         try:

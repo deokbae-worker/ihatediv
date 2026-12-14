@@ -329,11 +329,50 @@ class Orchestrator:
 
         try:
             await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"## ✅ 배포 완료\n\n{result.message}")
+            # 온보딩 이슈는 문서만 만드는 단계라 QA 확인 없이 닫고 다음 온보딩(또는 첫 이슈)으로 넘어간다
+            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+            if onboarding.step_of(issue.get("body")):
+                await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/closed")
+                await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "closed")
+                await self._broadcast_stage(issue_number, repo, "closed")
+                await self.finish_onboarding_step(repo, issue.get("body"))
+                return
             await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/qa")
             await self._broadcast_stage(issue_number, repo, "qa")
             await self.process_stage("qa", issue_number, repo, chained=True)
         except Exception as e:
             logger.info(f"QA 단계로 넘기지 못했습니다 (이슈 #{issue_number}): {e}")
+
+    async def create_onboarding_issue(self, repo: str, step: int, parent: int = 0) -> Dict[str, Any]:
+        """온보딩 n번 이슈를 만들고 시작한다 (1번은 대기에서 문답, 2·3번은 틀 문서를 받아 바로 개발 및 배포)"""
+        from websocket import manager
+
+        spec = onboarding.issue_spec(step, parent)
+        stage = "pending" if step == 1 else "development"
+        issue = await asyncio.to_thread(
+            self.github.create_issue, repo, spec["title"], spec["body"], ["priority/보통", f"stage/{stage}"]
+        )
+        await manager.broadcast({"type": "issue_created", "repo": repo, "number": issue.get("number")})
+        asyncio.create_task(self.process_stage(stage, issue.get("number"), repo))
+        logger.info("온보딩 이슈 생성", repo=repo, step=step, number=issue.get("number"), parent=parent)
+        return issue
+
+    async def finish_onboarding_step(self, repo: str, body: Optional[str]):
+        """끝난 온보딩 이슈의 다음 차례: 다음 온보딩 이슈를 만들고, 마지막이면 기다리던 첫 이슈를 시작한다"""
+        parent = onboarding.parent_of(body)
+        following = onboarding.next_step(body)
+        if following:
+            await self.create_onboarding_issue(repo, following, parent)
+            return
+        if onboarding.step_of(body) == onboarding.LAST_STEP and parent:
+            try:
+                await asyncio.to_thread(
+                    self.github.add_comment, repo, parent,
+                    "## ▶️ 온보딩 완료\n\n규칙 문답, 전체 WBS, 기본 문서가 준비되어 이 이슈의 대기 검토를 시작합니다."
+                )
+            except Exception as e:
+                logger.warning(f"온보딩 완료 코멘트 실패 (무시): {e}")
+            await self.process_stage("pending", parent, repo)
 
     async def _broadcast_stage(self, issue_number: int, repo: str, new_stage: str):
         """단계가 바뀐 것을 화면에 알린다"""
