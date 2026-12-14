@@ -97,9 +97,10 @@ export function Secretary({ issues, wsDown }: SecretaryProps) {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-label={`비서: ${summary}`}
-        className="relative w-14 h-14 bg-crt-fg/20 border-2 border-crt-line shadow-lg hover:bg-crt-fg/30 transition-colors flex items-center justify-center"
+        // 박스 없이 이미지만 보인다. 누르는 영역은 56px로 두고, 키보드 초점은 전역 :focus-visible 외곽선으로 보인다
+        className="relative w-14 h-14 flex items-center justify-center hover:brightness-110 transition-[filter]"
       >
-        <img src={secretaryImage} alt="" aria-hidden="true" className="w-10 h-10" />
+        <img src={secretaryImage} alt="" aria-hidden="true" className="w-14 h-14" />
         {/* 알림 개수 배지: 이상이 하나라도 있으면 빨강, 아니면 노랑 */}
         {alerts.length > 0 && (
           <span

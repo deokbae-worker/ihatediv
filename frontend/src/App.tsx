@@ -93,7 +93,7 @@ function App() {
           <div className="flex items-center gap-2">
             <span className="font-teko text-3xl font-bold tracking-wide glow">ihatediv</span>
           </div>
-          <ConnectionStatus variant="inline" {...ws} />
+          <ConnectionStatus {...ws} />
         </header>
 
         {/* 현황판: 에이전트별 이슈 요약 */}
