@@ -3,6 +3,23 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.28.1 - 2026-12-14
+
+### 변경
+- 로고 글꼴 Teko를 Google Fonts 대신 저장소에 넣어(`public/fonts/teko-700-latin.woff2`, 7KB, OFL) 대시보드를 열 때 외부 요청이 없고 오프라인에서도 같은 글꼴로 보인다
+- 단계 이름을 `services/stages.ts` 한 곳으로 모았다(보드·비서가 함께 씀)
+- 좌측 하단 비서의 박스(테두리·배경·그림자)를 없애고 이미지만 보이게 했다(누르는 영역 56px와 키보드 초점 외곽선은 유지)
+- 에이전트 변경 정책에 파일 수 상한(50개) 검사를 다시 넣었다(주석에만 있고 동작하지 않았음)
+- E2E 테스트를 지금 화면 기준으로 다시 썼다(보드·상세 창 진행 기록·새 프로젝트 양식·비서, API는 가짜 응답). CI frontend 잡에서 실행한다
+
+### 제거
+- `global.css`에서 다른 프로젝트에서 옮겨 와 쓰이지 않던 부품 스타일(`@layer components`), 호환 유틸리티, `@utility` 5개, 없는 SVG 필터 변수와 옛 주석(1251줄 → 약 390줄, CSS 36KB → 24KB)
+- 쓰지 않는 파일: `public/images/designer.png`·`qa.png`·`check.png`, `public/icons.svg`·`favicon.svg`·`icon-dark.png`, Vite 템플릿 `src/assets/hero.png`·`react.svg`·`vite.svg`, 빈 `src/types/api.d.ts`
+- `ConnectionStatus`의 쓰지 않는 `floating` 변형
+- 설정이 없어 동작하지 않던 외부 알림(`notification.py`, 이메일·Slack·웹훅)과 `/health/notifications`, `.env.example`의 알림 변수
+- 어디서도 부르지 않던 `metrics.py`, GitHub 클라이언트 메서드 10개, 정책 검사 함수 8개와 상수, `workspace.cleanup_merged_branches`
+- 실제 응답 검증에 쓰이지 않던 `response_model`과 `models.py`(응답 검증은 화면의 Zod가 맡는다)
+
 ## 0.28.0 - 2026-12-14
 
 ### 추가

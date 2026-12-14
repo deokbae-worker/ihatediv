@@ -41,8 +41,7 @@ agent-server/
 ├── websocket.py         # WebSocket 연결 관리·방송
 ├── auth.py              # X-API-Key 인증
 ├── webhook.py           # GitHub 웹훅 서명 검증
-├── notification.py      # 외부 알림 (이메일, Slack, 웹훅)
-├── health.py, logger.py, metrics.py, policy.py, workspace.py
+├── health.py, logger.py, policy.py, workspace.py
 │
 ├── agents/              # 단계별 에이전트 (BaseAgent 상속, async execute)
 │   ├── triage.py        # 대기 검토 (순차 맡기: 기획 및 디자인 → 개발자)
@@ -77,6 +76,7 @@ frontend/src/
 ├── services/
 │   ├── api.ts               # API 클라이언트 (Zod로 응답 검증), 이슈 목록 보관(localStorage)
 │   ├── secretary.ts         # 비서 알림 규칙 (순수 함수)
+│   ├── stages.ts            # 단계 이름·에이전트 단계 (보드·비서 공용)
 │   ├── projectForm.ts       # 새 프로젝트 양식의 스택 목록·기본값
 │   ├── wsMessages.ts        # WebSocket 알림을 화면 상태에 적용 (Zod 검증)
 │   └── format.ts            # 저장소 표기, 이슈 이름(저장소#번호)
@@ -152,5 +152,5 @@ class PlanningAgent(BaseAgent):
 ## 모니터링
 
 - 로그: `logs/backend.log`(백엔드), `logs/caddy.log`, `logs/build.log`
-- 헬스 체크: `GET /health`, `/health/llm`, `/health/github`, `/health/notifications`
+- 헬스 체크: `GET /health`, `/health/llm`, `/health/github`
 - 알림(선택): 이메일(SMTP), Slack, 일반 웹훅. QA 확인 요청 때 대표에게 보냅니다.
