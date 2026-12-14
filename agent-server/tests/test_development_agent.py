@@ -24,8 +24,10 @@ def mock_github_client():
 
 @pytest.fixture
 def development_agent(mock_llm_client, mock_github_client):
-    """Development Agent 인스턴스"""
-    return DevelopmentAgent(mock_llm_client, mock_github_client)
+    """Development Agent 인스턴스 (저장소 클론 대신 고정된 구조 요약을 돌려준다)"""
+    agent = DevelopmentAgent(mock_llm_client, mock_github_client)
+    agent._overview_for = lambda owner, name, token: "### 파일 목록\nindex.html\nsrc/api/http.ts"
+    return agent
 
 
 class TestDevelopmentAgent:
@@ -205,3 +207,17 @@ class TestCiBootstrapPrompt:
         assert ok is True
         prompt = development_agent.llm.chat.call_args.args[0][1]["content"]
         assert ".github/workflows/ci.yml" in prompt and "vite build" in prompt and "저장소 구조와 설정 파일" in prompt
+
+
+@pytest.mark.asyncio
+async def test_first_development_prompt_includes_repo_structure(development_agent, mock_github_client):
+    """첫 개발 때도 저장소 구조를 보여 줘 진입점 같은 필수 파일을 빠뜨리지 않게 한다"""
+    from unittest.mock import AsyncMock, patch
+    mock_github_client.get_issue.return_value = {"number": 1, "title": "시작", "body": "본문", "labels": []}
+    mock_github_client.get_agents_md.return_value = ""
+    development_agent.llm.chat = AsyncMock(return_value="")
+    with patch.object(development_agent, "_publish", return_value=[]):
+        await development_agent.execute({"repo": "o/r", "issue_number": 1})
+    user = development_agent.llm.chat.call_args[0][0][1]["content"]
+    assert "현재 저장소 구조와 설정 파일" in user and "src/api/http.ts" in user
+

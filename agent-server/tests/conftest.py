@@ -21,3 +21,9 @@ for _name in ("AGENT_MODEL", "PLANNING_MODEL", "DEVELOPMENT_MODEL", "DEFAULT_MOD
 
 # 이슈 등록 테스트가 진짜 known_repos.json에 저장소를 남기지 않도록 임시 파일을 쓴다
 os.environ["KNOWN_REPOS_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-test-"), "known_repos.json")
+
+# 개발 에이전트가 만드는 작업 폴더(저장소 클론)도 실제 workspaces/ 대신 임시 폴더에 둔다
+os.environ["AGENT_WORKSPACE_ROOT"] = tempfile.mkdtemp(prefix="ihd-workspaces-")
+
+# 이슈 목록 캐시는 테스트마다 다른 가짜 응답을 쓰므로 끈다 (캐시 동작은 해당 테스트에서 켠다)
+os.environ["ISSUES_CACHE_SECONDS"] = "0"

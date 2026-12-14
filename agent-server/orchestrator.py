@@ -79,6 +79,8 @@ class Orchestrator:
 
         # 진행 중인 PR 감시(개발 및 배포의 CI·리뷰 반영·병합) 작업. 이슈당 하나만 둔다
         self._deliveries: Dict[str, asyncio.Task] = {}
+        # PR 감시를 시작한 시각 (비서가 오래 걸리는 감시를 알린다)
+        self._delivery_since: Dict[str, float] = {}
 
         # 연쇄 실행 횟수 (저장소#이슈:단계 → 횟수). 사용자가 직접 단계를 옮기면 그 이슈의 횟수를 지운다
         self._chain_counts: Dict[str, int] = {}
@@ -94,12 +96,32 @@ class Orchestrator:
             "current": self._current,
             "queued": sorted(queued),
             "deliveries": [k for k, job in self._deliveries.items() if not job.done()],
+            "delivery_since": dict(self._delivery_since),
+            "github_remaining": self.github.remaining_requests(),
         }
 
     @staticmethod
     def issue_key(repo: str, issue_number: int) -> str:
         """저장소까지 포함한 이슈 식별자 (예: owner/repo#3)"""
         return f"{repo}#{issue_number}"
+
+    def forget_issue(self, repo: str, issue_number: int) -> None:
+        """종료된 이슈의 기록을 지운다 (결과 DB·메모리 결과·잠금·연쇄 횟수가 계속 쌓이지 않도록)
+
+        종료 뒤 다시 열어 재작업하면 이전 단계 결과 없이 새로 시작한다.
+        """
+        key = self.issue_key(repo, issue_number)
+        self.issue_results.pop(key, None)
+        lock = self._issue_locks.get(key)
+        # 실행 중인 작업이 잡고 있는 잠금은 지우지 않는다
+        if lock is not None and not lock.locked():
+            self._issue_locks.pop(key, None)
+        for k in [k for k in self._chain_counts if k.startswith(f"{key}:")]:
+            del self._chain_counts[k]
+        try:
+            self.cache.delete(issue_number, repo=repo)
+        except Exception as e:
+            logger.warning(f"결과 기록 정리 실패 (무시): {e}")
 
     def _get_issue_lock(self, repo: str, issue_number: int) -> asyncio.Lock:
         """이슈 잠금 반환 (없으면 생성). 다른 저장소의 같은 번호 이슈와 서로 막지 않도록 저장소별로 둔다"""
@@ -290,7 +312,13 @@ class Orchestrator:
             return
         job = asyncio.create_task(self._deliver(task, repo, data))
         self._deliveries[key] = job
-        job.add_done_callback(lambda _j, k=key: self._deliveries.pop(k, None))
+        self._delivery_since[key] = time.time()
+
+        def _done(_j, k=key):
+            self._deliveries.pop(k, None)
+            self._delivery_since.pop(k, None)
+
+        job.add_done_callback(_done)
 
     async def _deliver(self, task: Task, repo: str, data: Dict[str, Any]):
         """CI 통과·CodeRabbit 반영·병합까지 감시하고, 병합되면 QA로 넘긴다. 실패하면 이유를 이슈에 남기고 멈춘다"""
@@ -327,8 +355,17 @@ class Orchestrator:
             await self._notify("agent_failed", task, repo, error=result.message)
             return
 
+        # 병합으로 CHANGELOG 버전이 올라갔으면 그 버전의 태그·릴리스를 만든다 (저장소 규칙: 병합마다 릴리스)
+        release_note = ""
         try:
-            await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"## ✅ 배포 완료\n\n{result.message}")
+            tag = await asyncio.to_thread(self.github.release_from_changelog, repo)
+            if tag:
+                release_note = f"\n\n릴리스 `{tag}`를 발행했습니다."
+        except Exception as e:
+            logger.warning(f"릴리스를 만들지 못했습니다 (배포는 완료): {e}")
+
+        try:
+            await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"## ✅ 배포 완료\n\n{result.message}{release_note}")
             # 온보딩 이슈는 문서만 만드는 단계라 QA 확인 없이 닫고 다음 온보딩(또는 첫 이슈)으로 넘어간다
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
             if onboarding.step_of(issue.get("body")):

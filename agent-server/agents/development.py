@@ -74,6 +74,13 @@ class DevelopmentAgent(BaseAgent):
         system = self.system_with_rules(self.system_prompt, rules)
         # 온보딩 2·3번: 틀 문서를 함께 보여 준다 (에이전트는 맥의 로컬 경로를 읽을 수 없다)
         templates = onboarding.templates_text(step) if step in (2, 3) else ""
+        # 지금 저장소에 어떤 파일·설정이 있는지 먼저 보여 준다. 모르면 진입점 같은 필수 파일을 빠뜨리거나 있는 파일과 어긋나게 쓴다
+        if step != 1:
+            try:
+                overview = await asyncio.to_thread(self._overview_for, owner, name, os.getenv("GITHUB_TOKEN", ""))
+                templates = f"{templates}\n\n## 현재 저장소 구조와 설정 파일\n{overview}".strip()
+            except Exception as e:
+                logger.warning(f"저장소 구조를 읽지 못했습니다 (없이 진행): {e}")
         prompt = self._build_prompt(
             system=system,
             user=(
@@ -246,6 +253,10 @@ class DevelopmentAgent(BaseAgent):
             if f.is_file():
                 parts.append(f"### {name}\n```\n{f.read_text(encoding='utf-8', errors='replace')[:per_file]}\n```")
         return "\n\n".join(parts)
+
+    def _overview_for(self, owner: str, name: str, token: str) -> str:
+        """작업 폴더를 기본 브랜치 최신으로 맞추고 파일 목록·설정 파일을 모아 돌려준다"""
+        return self._project_overview(self.workspace.ensure_repo(owner, name, token))
 
     def _checkout_for_fix(self, owner: str, name: str, token: str, branch: str):
         """작업공간을 최신으로 만들고 PR 브랜치로 이동한 뒤 경로를 돌려준다"""
