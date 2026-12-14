@@ -53,16 +53,16 @@ uvicorn main:app --reload
 - **린트**: `npm run lint` (oxlint, 경고 0건 유지)
 - **단위·컴포넌트 테스트**: `npm test -- --run` (Vitest + Testing Library, axe 접근성 포함)
 - **타입·빌드 검증**: `npm run build` (`tsc -b && vite build`)
-- **E2E**: `npm run test:e2e` (Playwright, 서버가 떠 있어야 함)
+- **E2E**: `npm run test:e2e` (Playwright. 개발 서버를 스스로 띄우고 API는 테스트 안에서 가짜로 응답하므로 백엔드가 없어도 된다. 처음 한 번 `npx playwright install chromium`)
 
 ### 에이전트 서버 (`agent-server/`)
 - **테스트**: `venv/bin/python -m pytest tests/` (pytest + pytest-asyncio). GitHub·LLM은 모킹하며, `Mock(spec=...)` 없이 만든 모킹은 존재하지 않는 메서드 호출을 잡지 못하므로 새 메서드를 부를 때는 실제 클래스에 있는지 확인한다.
 
 ### CI (`.github/workflows/ci.yml`)
-PR마다 frontend(lint, 테스트, 빌드)와 backend(pytest) 잡이 돈다. 문서만 바뀐 PR은 `docs-only` 잡이 대신 통과한다.
+PR마다 frontend(lint, 테스트, 빌드, E2E)와 backend(pytest) 잡이 돈다. 문서만 바뀐 PR은 `docs-only` 잡이 대신 통과한다.
 
 ## 4. PR(Pull Request) 체크리스트
-- [ ] `npm run lint`, `npm test -- --run`, `npm run build` 통과 확인
+- [ ] `npm run lint`, `npm test -- --run`, `npm run build`, `npm run test:e2e` 통과 확인
 - [ ] `venv/bin/python -m pytest tests/` 통과 확인
 - [ ] `CHANGELOG.md`와 `frontend/package.json`의 버전 갱신, 관련 문서 갱신
 - [ ] UI 변경 시 전/후 스크린샷 첨부

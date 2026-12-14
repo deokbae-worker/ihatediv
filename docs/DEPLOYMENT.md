@@ -34,6 +34,7 @@
 | `build.log` | 프런트엔드 빌드 |
 | `caddy.log` | Caddy |
 | `tailscale.log` | Tailscale Serve 설정 |
+| `agent-server/logs/agent_server.log` | 같은 백엔드 로그의 구조화(JSON 줄) 사본. 검색·집계용 (`LOG_FILE`) |
 
 ```bash
 tail -f logs/backend.log
