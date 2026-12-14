@@ -351,9 +351,37 @@ def _to_dashboard_issue(issue: dict, repo: str) -> dict:
     }
 
 
+# 이슈 목록 캐시: 탭 여러 개·연속 알림이 몇 초 안에 같은 목록을 GitHub에서 여러 번 읽지 않게 한다 (0이면 끔)
+ISSUES_CACHE_SECONDS = float(os.getenv("ISSUES_CACHE_SECONDS", "5"))
+_issues_cache: dict = {"at": 0.0, "body": None}
+_issues_lock = asyncio.Lock()
+# 이슈 목록이 바뀌었을 수 있는 방송 (이때 캐시를 비운다)
+_ISSUE_CHANGE_TYPES = {"issue_created", "issue_updated", "stage_changed", "priority_updated", "agent_finished", "approval_updated"}
+
+
+def _on_broadcast(message: dict):
+    """목록이 바뀌는 알림이 나가면 캐시를 비워, 화면이 다시 읽을 때 새 목록을 받게 한다"""
+    if message.get("type") in _ISSUE_CHANGE_TYPES:
+        _issues_cache["at"] = 0.0
+
+
+manager.listeners.append(_on_broadcast)
+
+
 @app.get("/api/issues", response_model=IssueListResponse)
 async def get_issues(api_key: str = Depends(verify_api_key)):
-    """이슈 목록 조회 (대시보드용, 멀티 리포지토리 지원)"""
+    """이슈 목록 조회 (대시보드용, 멀티 리포지토리 지원). 몇 초 동안은 같은 결과를 함께 쓴다"""
+    # 동시에 들어온 요청은 잠금에서 기다렸다가 먼저 읽은 결과를 받는다 (GitHub 호출 1번)
+    async with _issues_lock:
+        if _issues_cache["body"] is not None and time.time() - _issues_cache["at"] < ISSUES_CACHE_SECONDS:
+            return JSONResponse(_issues_cache["body"])
+        body = await _load_issue_list()
+        _issues_cache.update(at=time.time(), body=body)
+        return JSONResponse(body)
+
+
+async def _load_issue_list() -> dict:
+    """모든 저장소의 이슈를 GitHub에서 읽는다"""
     repos = _all_repos()
     logger.info("이슈 목록 조회 요청", repos=repos)
 
@@ -379,11 +407,22 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
         all_issues = [issue for issues in per_repo for issue in issues]
 
         logger.info("이슈 목록 조회 완료", count=len(all_issues), repos=len(repos))
-        return JSONResponse({"issues": all_issues, "repos": repos})
+        return {"issues": all_issues, "repos": repos}
 
     except Exception as e:
         logger.error("이슈 목록 조회 실패", error=str(e))
         raise HTTPException(status_code=500, detail=f"이슈 조회 실패: {str(e)}")
+
+@app.get("/api/issue-activity")
+async def get_issue_activity(repo: str, number: int, api_key: str = Depends(verify_api_key)):
+    """상세 창용 이슈 진행 기록: 최근 코멘트와 에이전트 PR"""
+    if "/" not in repo:
+        raise HTTPException(status_code=400, detail="repo는 owner/repo 형식이어야 합니다")
+    try:
+        return await asyncio.to_thread(orchestrator.github.issue_activity, repo, number)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"진행 기록 조회 실패: {e}")
+
 
 @app.get("/api/status")
 async def get_status(api_key: str = Depends(verify_api_key)):
@@ -423,6 +462,10 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
         await asyncio.to_thread(
             orchestrator.github.set_issue_state, repo, issue_id, "closed" if new_stage == "closed" else "open"
         )
+
+        # 종료한 이슈는 에이전트 기록을 정리한다 (결과 DB·메모리가 계속 쌓이지 않도록)
+        if new_stage == "closed":
+            orchestrator.forget_issue(repo, issue_id)
 
         # QA가 아닌 곳으로 옮기면 대기 중이던 QA 확인 요청은 취소한다 (패널에 남지 않도록)
         if new_stage != "qa":
@@ -620,6 +663,10 @@ async def websocket_endpoint(websocket: WebSocket):
 # 승인 메커니즘 API (Approval Mechanism)
 # ============================================================================
 
+# QA 대기 요청별 마지막 에이전트 코멘트 ((저장소, 번호, 요청 시각) → 본문)
+_qa_comment_cache: dict = {}
+
+
 @app.get("/api/approvals")
 async def get_approvals(api_key: str = Depends(verify_api_key)):
     """QA 확인 대기 목록 (FIFO). 종료하면 이슈가 닫히고, 대기로 돌리면 재작업한다"""
@@ -633,17 +680,26 @@ async def get_approvals(api_key: str = Depends(verify_api_key)):
         repo = item.get("repo")
         if not repo:
             return item
+        # 같은 요청(요청 시각이 같음)의 코멘트는 다시 읽지 않는다. 새 질문으로 다시 요청되면 시각이 바뀌어 새로 읽는다
+        key = (repo, item["issue_number"], item.get("requested_at"))
+        if key in _qa_comment_cache:
+            return {**item, "last_comment": _qa_comment_cache[key]} if _qa_comment_cache[key] else item
         try:
             comments = await asyncio.to_thread(orchestrator.github.get_comments, repo, item["issue_number"])
         except Exception as e:
             logger.warning("QA 대기 코멘트 조회 실패", repo=repo, error=str(e))
             return item
         # 서버가 자동으로 남기는 QA 확인 요청 안내는 건너뛰고 그 앞의 에이전트 코멘트를 보여 준다
-        for c in reversed(comments):
-            body = (c.get("body") or "").strip()
-            if body and not body.startswith("## ✅ ihatediv QA 확인 요청"):
-                return {**item, "last_comment": body[:3000]}
-        return item
+        last = next(
+            (b[:3000] for b in ((c.get("body") or "").strip() for c in reversed(comments))
+             if b and not b.startswith("## ✅ ihatediv QA 확인 요청")),
+            "",
+        )
+        # 오래된 요청이 계속 쌓이지 않도록 일정 크기를 넘으면 비운다
+        if len(_qa_comment_cache) > 200:
+            _qa_comment_cache.clear()
+        _qa_comment_cache[key] = last
+        return {**item, "last_comment": last} if last else item
 
     pending = list(await asyncio.gather(*(with_comment(a) for a in pending)))
 
@@ -695,6 +751,9 @@ async def _respond_qa(issue_number: int, request: Request, approved: bool):
         raise HTTPException(status_code=500, detail=f"단계 이동 실패: {str(e)}")
 
     result = queue.respond_to_approval(issue_number, "qa", approved=approved, comment=comment, repo=pending.get("repo"))
+    if approved:
+        # 종료한 이슈는 에이전트 기록을 정리한다
+        orchestrator.forget_issue(repo, issue_number)
 
     # 온보딩 이슈를 직접 종료해도 다음 차례(다음 온보딩 또는 기다리던 첫 이슈)로 넘어간다
     if approved:

@@ -326,6 +326,13 @@ GET /health/notifications
 - `llm`: LM Studio 상태(`healthy`가 아니면 비서가 이상으로 알림)
 - `current`: 지금 실행 중인 작업(없으면 `null`), `started_at`은 유닉스 초
 - `queued`: 줄 서 있는 이슈, `deliveries`: PR 감시(CI·리뷰 반영·병합) 중인 이슈. 둘 다 `owner/repo#번호`
+- `delivery_since`: PR 감시 시작 시각(`owner/repo#번호` → 유닉스 초), `github_remaining`: 직전 응답 기준 남은 GitHub 요청 수(모르면 `null`)
+
+### 이슈 진행 기록 (`GET /api/issue-activity?repo=owner/repo&number=N`, 2026-12-14)
+상세 창용. `{comments: [{user, body(800자), created_at}], pulls: [{number, url, state: open|closed|merged}]}`. 코멘트는 최근 5개, PR은 브랜치가 `agent/issue-<번호>-`인 최근 PR.
+
+### 캐시
+`GET /api/issues`는 `ISSUES_CACHE_SECONDS`(기본 5초) 동안 같은 결과를 쓰고, 목록이 바뀌는 알림(`issue_created`, `issue_updated`, `stage_changed`, `priority_updated`, `agent_finished`, `approval_updated`)이 나가면 바로 비운다.
 
 ### WebSocket 메시지 (`/ws`)
 클라이언트: `{"type":"ping"}` → 서버 `{"type":"pong"}`.

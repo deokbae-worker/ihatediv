@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { StageBoard } from '../components/StageBoard';
@@ -15,7 +15,11 @@ vi.mock('../services/api', async (importOriginal) => {
       getRepos: vi.fn().mockResolvedValue([]),
       createIssue: vi.fn(),
       updateStage: vi.fn().mockResolvedValue(undefined),
-      updatePriority: vi.fn().mockResolvedValue(undefined)
+      updatePriority: vi.fn().mockResolvedValue(undefined),
+      getIssueActivity: vi.fn().mockResolvedValue({
+        comments: [{ user: 'bot', body: '🚚 PR #9을 올렸습니다.', created_at: '2026-12-14T06:00:00' }],
+        pulls: [{ number: 9, url: 'https://github.com/o/r/pull/9', state: 'merged' }]
+      })
     }
   };
 });
@@ -163,5 +167,15 @@ describe('StageBoard', () => {
     render(<Harness initial={[{ id: 9, title: '옛 이슈', stage: 'design', repo: 'deokbae-worker/a', priority: '보통', labels: [] }]} />);
     const pending = document.querySelector('[data-stage="pending"]') as HTMLElement;
     expect(pending).toHaveTextContent('옛 이슈');
+  });
+
+  it('상세 창에 에이전트 PR 링크와 최근 진행 기록을 보여 준다', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={baseIssues} />);
+    await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
+    const region = await screen.findByRole('region', { name: '진행 기록' });
+    expect(await within(region).findByRole('link', { name: 'PR #9' })).toHaveAttribute('href', 'https://github.com/o/r/pull/9');
+    expect(within(region).getByText(/병합됨/)).toBeInTheDocument();
+    expect(within(region).getByText(/PR #9을 올렸습니다/)).toBeInTheDocument();
   });
 });

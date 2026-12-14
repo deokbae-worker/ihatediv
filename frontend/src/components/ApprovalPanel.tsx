@@ -40,11 +40,15 @@ export function ApprovalPanel() {
       if (!cancelled && list) setApprovals(list);
     };
     void refresh();
-    // 에이전트가 승인을 요청하거나 다른 화면에서 처리돼도 갱신되도록 WebSocket 메시지마다 다시 읽는다
-    window.addEventListener('ws-message', refresh);
+    // 에이전트가 승인을 요청하거나 다른 화면에서 처리됐을 때(승인·단계 알림)만 다시 읽는다
+    const onMessage = (event: Event) => {
+      const type = event instanceof CustomEvent && typeof event.detail?.type === 'string' ? event.detail.type : '';
+      if (type === 'approval_updated' || type === 'issue_updated') void refresh();
+    };
+    window.addEventListener('ws-message', onMessage);
     return () => {
       cancelled = true;
-      window.removeEventListener('ws-message', refresh);
+      window.removeEventListener('ws-message', onMessage);
     };
   }, [load]);
 

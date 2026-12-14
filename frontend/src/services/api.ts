@@ -52,10 +52,20 @@ const serverStatusSchema = z.object({
     .object({ repo: z.string(), issue: z.number(), stage: z.string(), started_at: z.number() })
     .nullable(),
   queued: z.array(z.string()),
-  deliveries: z.array(z.string())
+  deliveries: z.array(z.string()),
+  // PR 감시 시작 시각(유닉스 초)과 남은 GitHub 요청 수 (예전 서버 응답에는 없을 수 있다)
+  delivery_since: z.record(z.string(), z.number()).optional(),
+  github_remaining: z.number().nullable().optional()
+});
+
+// 상세 창용 진행 기록: 최근 코멘트와 이 이슈의 에이전트 PR
+const issueActivitySchema = z.object({
+  comments: z.array(z.object({ user: z.string(), body: z.string(), created_at: z.string() })),
+  pulls: z.array(z.object({ number: z.number(), url: z.string(), state: z.string() }))
 });
 
 export type RepoInfo = z.infer<typeof repoInfoSchema>;
+export type IssueActivity = z.infer<typeof issueActivitySchema>;
 
 /** 새 프로젝트 양식: 서버가 이 값으로 그 저장소의 AGENTS.md를 만든다 */
 export interface ProjectForm {
@@ -131,6 +141,12 @@ export const api = {
   async getIssues(): Promise<ApiIssue[]> {
     const data = await request('/issues', z.object({ issues: z.array(issueSchema) }));
     return data.issues;
+  },
+
+  /** 이슈 진행 기록 (상세 창) */
+  async getIssueActivity(repo: string, number: number): Promise<IssueActivity> {
+    const query = new URLSearchParams({ repo, number: String(number) });
+    return request(`/issue-activity?${query}`, issueActivitySchema);
   },
 
   /** 비서용 서버 현황 조회 */

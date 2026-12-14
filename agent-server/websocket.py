@@ -4,7 +4,7 @@ ihatediv WebSocket 서버
 """
 
 import asyncio
-from typing import List
+from typing import Callable, List
 
 from fastapi import WebSocket
 
@@ -33,8 +33,13 @@ class ConnectionManager:
         except Exception:
             return False
 
+    # 방송 전에 불리는 함수들 (예: 이슈 목록 캐시를 비우기). 클라이언트가 없어도 불린다
+    listeners: List[Callable[[dict], None]] = []
+
     async def broadcast(self, message: dict):
         """모든 클라이언트에 동시에 전송하고, 실패한 연결은 목록에서 제거"""
+        for listener in self.listeners:
+            listener(message)
         # 순회 중 목록이 바뀌어도 안전하도록 복사본 사용
         connections = list(self.active_connections)
         results = await asyncio.gather(*(self._send(c, message) for c in connections))

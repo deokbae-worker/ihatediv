@@ -11,6 +11,11 @@ export interface SecretaryAlert {
 // 에이전트 한 단계가 이 시간(분)을 넘겨 실행 중이면 지연으로 본다
 export const SLOW_RUN_MINUTES = 30;
 
+// PR 감시(CI·리뷰 반영·병합)가 이 시간(분)을 넘기면 지연으로 본다
+export const SLOW_DELIVERY_MINUTES = 30;
+// 남은 GitHub API 요청이 이보다 적으면 곧 모든 작업이 막힌다
+export const GITHUB_LOW_REMAINING = 200;
+
 // 에이전트가 처리해야 하는 단계 (실행·대기·PR 감시 어디에도 없으면 멈춘 것)
 const AGENT_STAGES = new Set(['planning', 'development']);
 
@@ -37,6 +42,10 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now }: S
   if (statusFailed) alerts.push({ kind: '이상', text: '에이전트 서버에서 현황을 받지 못했습니다. 서버가 켜져 있는지 확인해 주세요.' });
   if (status && status.llm !== 'healthy') alerts.push({ kind: '이상', text: 'LM Studio(로컬 모델)가 응답하지 않습니다. 에이전트가 일을 하지 못합니다.' });
   if (wsDown) alerts.push({ kind: '이상', text: '실시간 연결이 끊겼습니다. 새로고침해 주세요.' });
+  const remaining = status?.github_remaining;
+  if (remaining != null && remaining < GITHUB_LOW_REMAINING) {
+    alerts.push({ kind: '이상', text: `GitHub 요청 한도가 ${remaining}회 남았습니다. 소진되면 재설정(최대 1시간)까지 모든 작업이 멈춥니다.` });
+  }
 
   // 긴급: 대표가 직접 해야 할 일과 중요도 높은 이슈
   const qa = issues.filter(i => i.stage === 'qa');
@@ -51,6 +60,14 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now }: S
       const minutes = Math.floor((now / 1000 - cur.started_at) / 60);
       if (minutes >= SLOW_RUN_MINUTES) {
         alerts.push({ kind: '병목', text: `${issueRef(cur.repo, cur.issue)}의 ${STAGE_NAMES[cur.stage] ?? cur.stage} 단계가 ${minutes}분째 실행 중입니다.` });
+      }
+    }
+    // 병목: 오래 걸리는 PR 감시 (CI 대기가 길거나 수정 라운드를 반복 중)
+    for (const [key, since] of Object.entries(status.delivery_since ?? {})) {
+      const minutes = Math.floor((now / 1000 - since) / 60);
+      if (minutes >= SLOW_DELIVERY_MINUTES) {
+        const [r, n] = key.split('#');
+        alerts.push({ kind: '병목', text: `${issueRef(r, Number(n))}의 PR 감시(CI·리뷰 반영)가 ${minutes}분째 진행 중입니다.` });
       }
     }
     // 병목: 에이전트 단계에 있는데 실행·대기·PR 감시 어디에도 없는 이슈 (서버 재시작 등으로 흐름이 끊김)

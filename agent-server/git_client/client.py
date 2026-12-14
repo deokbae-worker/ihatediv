@@ -5,7 +5,10 @@ Rate limit 및 토큰 만료 감지 로직 포함
 """
 
 import os
+import re
 import time
+
+import requests
 from github import Github, GithubException, RateLimitExceededException
 from typing import List, Dict, Any, Optional
 
@@ -35,6 +38,16 @@ class GitHubClient:
             wait = max(0, int(self.client.rate_limiting_resettime - time.time()))
             raise Exception(f"GitHub API 요청 한도가 거의 소진되었습니다(남은 {remaining}회, 약 {wait}초 후 재설정)")
     
+    def remaining_requests(self) -> Optional[int]:
+        """직전 응답 기준 남은 GitHub API 요청 수 (모르면 None, 추가 호출 없음)"""
+        if not isinstance(self.client, Github):
+            return None
+        try:
+            remaining, limit = self.client._Github__requester.rate_limiting
+            return remaining if limit > 0 else None
+        except Exception:
+            return None
+
     def _handle_github_error(self, e: GithubException, operation: str) -> None:
         """GitHub API 오류 핸들링"""
         if isinstance(e, RateLimitExceededException):
@@ -201,6 +214,29 @@ class GitHubClient:
             return [{"user": c.user.login if c.user else "", "body": c.body or ""} for c in issue.get_comments()]
         except GithubException as e:
             self._handle_github_error(e, "코멘트 조회")
+            raise
+
+    def issue_activity(self, repo: str, issue_number: int, limit: int = 5) -> Dict[str, Any]:
+        """상세 창용: 최근 코멘트(새 것이 아래)와 이 이슈의 에이전트 PR(브랜치 agent/issue-<번호>-)"""
+        try:
+            self._check_rate_limit()
+            repo_obj = self.client.get_repo(repo, lazy=True)
+            comments = list(repo_obj.get_issue(issue_number).get_comments())[-limit:]
+            prefix = f"agent/issue-{issue_number}-"
+            pulls = []
+            # 최근 PR 30개만 본다 (오래된 PR까지 훑으면 호출이 늘어난다)
+            for pr in repo_obj.get_pulls(state="all", sort="created", direction="desc")[:30]:
+                if pr.head.ref.startswith(prefix):
+                    pulls.append({"number": pr.number, "url": pr.html_url, "state": "merged" if pr.merged_at else pr.state})
+            return {
+                "comments": [
+                    {"user": c.user.login if c.user else "", "body": (c.body or "")[:800], "created_at": c.created_at.isoformat()}
+                    for c in comments
+                ],
+                "pulls": pulls,
+            }
+        except GithubException as e:
+            self._handle_github_error(e, "이슈 진행 기록 조회")
             raise
 
     def add_comment(self, repo: str, issue_number: int, body: str) -> bool:
@@ -445,6 +481,32 @@ class GitHubClient:
             self._handle_github_error(e, "PR 정보 조회")
             raise
 
+    # CI 로그에서 모델에게 보여 줄 끝부분 줄 수·글자 수 (프롬프트가 너무 커지지 않게)
+    LOG_TAIL_LINES = 80
+    LOG_TAIL_CHARS = 6000
+    # 로그 줄 앞의 시각(2026-12-14T06:26:36.7984447Z)과 색 제어 문자
+    _LOG_TIME = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ")
+    _ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+    def actions_log_tail(self, repo: str, job_id: int) -> str:
+        """GitHub Actions 잡 로그의 끝부분 (실패 원인은 대개 마지막 줄들에 있다). 받지 못하면 빈 문자열"""
+        if not self.token:
+            return ""
+        try:
+            res = requests.get(
+                f"https://api.github.com/repos/{repo}/actions/jobs/{job_id}/logs",
+                headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json"},
+                timeout=30,
+            )
+            if res.status_code != 200:
+                return ""
+            lines = [self._ANSI.sub("", self._LOG_TIME.sub("", l)) for l in res.text.splitlines()]
+            # 그룹 표시 줄(##[group] 등 빈 껍데기)은 빼고 끝부분만 남긴다
+            lines = [l for l in lines if l.strip() and not l.startswith("##[endgroup]")]
+            return "\n".join(lines[-self.LOG_TAIL_LINES:])[-self.LOG_TAIL_CHARS:]
+        except Exception:
+            return ""
+
     def get_ci_status(self, repo: str, sha: str) -> Dict[str, Any]:
         """커밋의 CI 결과 요약.
 
@@ -471,7 +533,13 @@ class GitHubClient:
                     state = "failure"
                     if not is_review:
                         summary = ((run.output.title or "") + " " + (run.output.summary or "")).strip() if run.output else ""
-                        failures.append(f"{name}: {summary[:300]}" if summary else name)
+                        failure = f"{name}: {summary[:300]}" if summary else name
+                        # GitHub Actions 검사는 요약이 거의 비어 있어 원인을 알 수 없으므로 잡 로그 끝부분을 붙인다
+                        if getattr(getattr(run, "app", None), "slug", "") == "github-actions":
+                            tail = self.actions_log_tail(repo, run.id)
+                            if tail:
+                                failure += f"\n  로그 끝부분:\n```\n{tail}\n```"
+                        failures.append(failure)
                 (review_states if is_review else ci_states).append(state)
 
             combined = commit.get_combined_status()
@@ -534,6 +602,42 @@ class GitHubClient:
             return {"merged": bool(result.merged), "message": result.message}
         except GithubException as e:
             self._handle_github_error(e, "PR 병합")
+            raise
+
+    # CHANGELOG 버전 제목: "## [1.2.3] - 날짜" 또는 "## 1.2.3 - 날짜"
+    _CHANGELOG_HEAD = re.compile(r"^## \[?(\d+\.\d+\.\d+)\]?.*$", re.M)
+
+    def release_from_changelog(self, repo: str) -> str:
+        """기본 브랜치 CHANGELOG.md 맨 위 버전에 릴리스가 없으면 만든다 (만든 태그, 없으면 빈 문자열)
+
+        본문은 그 버전 절이다. 이미 있는 태그·CHANGELOG가 없는 저장소는 건너뛴다.
+        """
+        try:
+            self._check_rate_limit()
+            repo_obj = self.client.get_repo(repo)
+            try:
+                text = repo_obj.get_contents("CHANGELOG.md").decoded_content.decode("utf-8", errors="replace")
+            except GithubException as e:
+                if e.status == 404:
+                    return ""
+                raise
+            heads = list(self._CHANGELOG_HEAD.finditer(text))
+            if not heads:
+                return ""
+            tag = f"v{heads[0].group(1)}"
+            try:
+                repo_obj.get_release(tag)
+                return ""
+            except GithubException as e:
+                if e.status != 404:
+                    raise
+            end = heads[1].start() if len(heads) > 1 else len(text)
+            notes = text[heads[0].end():end].strip()
+            branch = repo_obj.default_branch
+            repo_obj.create_git_release(tag, tag, notes, target_commitish=repo_obj.get_branch(branch).commit.sha)
+            return tag
+        except GithubException as e:
+            self._handle_github_error(e, "릴리스 만들기")
             raise
 
     def get_pr(self, repo: str, pr_number: int) -> Dict[str, Any]:

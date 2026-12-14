@@ -8,7 +8,7 @@ import { ApprovalPanel } from './components/ApprovalPanel';
 import { Secretary } from './components/Secretary';
 import { api, issueCache, type ApiIssue } from './services/api';
 import { useWebSocket } from './hooks/useWebSocket';
-import { applyWsMessage } from './services/wsMessages';
+import { applyWsMessage, needsIssueReload } from './services/wsMessages';
 
 function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -66,10 +66,12 @@ function App() {
       timer = setTimeout(refresh, 300);
     };
 
-    // 알림에 담긴 변경은 먼저 화면에 바로 적용하고, 뒤에서 전체 목록을 다시 읽어 맞춘다
+    // 알림에 담긴 변경은 먼저 화면에 바로 적용하고, 필요할 때만 뒤에서 전체 목록을 다시 읽어 맞춘다
     const onWsMessage = (event: Event) => {
-      if (event instanceof CustomEvent) setIssues(prev => applyWsMessage(prev, event.detail));
-      scheduleReload();
+      if (!(event instanceof CustomEvent)) return;
+      setIssues(prev => applyWsMessage(prev, event.detail));
+      // 배포 진행 같은 알림마다 GitHub를 4번씩 부르지 않도록, 목록이 바뀔 수 있는 알림에서만 다시 읽는다
+      if (needsIssueReload(event.detail)) scheduleReload();
     };
 
     window.addEventListener('ws-message', onWsMessage);

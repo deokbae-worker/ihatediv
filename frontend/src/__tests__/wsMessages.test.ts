@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyWsMessage } from '../services/wsMessages';
+import { applyWsMessage, needsIssueReload } from '../services/wsMessages';
 import type { ApiIssue } from '../services/api';
 
 const issues: ApiIssue[] = [
@@ -24,3 +24,17 @@ describe('applyWsMessage', () => {
     expect(applyWsMessage(issues, null)).toBe(issues);
   });
 });
+
+describe('needsIssueReload', () => {
+  it('이슈가 생기거나 단계가 바뀔 수 있는 알림에서만 목록을 다시 읽는다', () => {
+    for (const type of ['issue_created', 'issue_updated', 'stage_changed', 'agent_finished']) {
+      expect(needsIssueReload({ type })).toBe(true);
+    }
+    for (const type of ['delivery_update', 'agent_started', 'priority_updated', 'pong']) {
+      expect(needsIssueReload({ type })).toBe(false);
+    }
+    expect(needsIssueReload(null)).toBe(false);
+    expect(needsIssueReload('issue_created')).toBe(false);
+  });
+});
+

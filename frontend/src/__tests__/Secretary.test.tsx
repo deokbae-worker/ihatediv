@@ -40,6 +40,14 @@ describe('secretaryAlerts', () => {
     expect(alerts).toEqual([expect.objectContaining({ kind: '병목', text: expect.stringContaining('45분째') })]);
   });
 
+  it('오래 걸리는 PR 감시와 GitHub 요청 한도 임박을 알린다', () => {
+    const status = { ...idle, deliveries: ['deokbae-worker/CineHouse#1'], delivery_since: { 'deokbae-worker/CineHouse#1': 0 }, github_remaining: 50 };
+    const alerts = secretaryAlerts({ ...base, now: 40 * 60 * 1000, issues: [issue(1, 'development')], status });
+    expect(alerts.map(a => a.kind)).toEqual(['이상', '병목']);
+    expect(alerts[0].text).toContain('50회');
+    expect(alerts[1].text).toContain('CineHouse#1의 PR 감시');
+  });
+
   it('이상을 긴급보다 먼저 알린다 (LLM 꺼짐, QA 대기, 중요도 높음)', () => {
     const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'qa'), issue(4, 'pending', '높음')], status: { ...idle, llm: 'unhealthy' } });
     expect(alerts.map(a => a.kind)).toEqual(['이상', '긴급', '긴급']);
