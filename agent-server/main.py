@@ -7,10 +7,6 @@ GitHub 웹훅을 받아서 에이전트를 트리거하는 오케스트레이터
 from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect, Header, Depends
 from fastapi.responses import JSONResponse
 from auth import verify_api_key
-from models import (
-    RepoListResponse, IssueListResponse, IssueCreateResponse,
-    StageUpdateRequest, StageUpdateResponse
-)
 import os
 import json
 import asyncio
@@ -21,7 +17,6 @@ from orchestrator import orchestrator, Stage
 from webhook import verify_github_signature
 from logger import get_logger
 from health import get_health_status
-from notification import get_notification_manager
 import time
 import onboarding
 from project_setup import ProjectForm, render_agents_md
@@ -67,9 +62,8 @@ GITHUB_REPO = GITHUB_REPOS[0] if GITHUB_REPOS else "deokbae-worker/ihatediv"
 LM_STUDIO_URL = os.getenv("LM_STUDIO_URL", "http://localhost:1234/v1")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/v1")
 
-# 로거 및 알림 관리자
+# 로거
 logger = get_logger("agent_server")
-notification_manager = get_notification_manager()
 
 # 오케스트레이터는 orchestrator 모듈의 전역 인스턴스 하나만 사용한다 (큐·잠금 공유)
 
@@ -247,8 +241,6 @@ async def github_webhook(request: Request):
         "repo": repo_full_name
     })
     
-    # 알림 전송 (단계 변경)
-    await notification_manager.send_stage_update(stage, issue_number, True)
     
     return JSONResponse({
         "status": "accepted",
@@ -256,7 +248,7 @@ async def github_webhook(request: Request):
         "issue": issue_number
     })
 
-@app.get("/api/repos", response_model=RepoListResponse)
+@app.get("/api/repos")
 async def get_repos(api_key: str = Depends(verify_api_key)):
     """계정의 저장소 목록 조회 (이슈 등록 모달용)"""
     logger.info("저장소 목록 조회 요청")
@@ -277,7 +269,7 @@ async def get_repos(api_key: str = Depends(verify_api_key)):
         raise HTTPException(status_code=500, detail=f"저장소 목록 조회 실패: {str(e)}")
 
 
-@app.post("/api/issues", response_model=IssueCreateResponse)
+@app.post("/api/issues")
 async def create_issue(request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 생성 (저장소별 동적 호출)"""
     body = await request.json()
@@ -368,7 +360,7 @@ def _on_broadcast(message: dict):
 manager.listeners.append(_on_broadcast)
 
 
-@app.get("/api/issues", response_model=IssueListResponse)
+@app.get("/api/issues")
 async def get_issues(api_key: str = Depends(verify_api_key)):
     """이슈 목록 조회 (대시보드용, 멀티 리포지토리 지원). 몇 초 동안은 같은 결과를 함께 쓴다"""
     # 동시에 들어온 요청은 잠금에서 기다렸다가 먼저 읽은 결과를 받는다 (GitHub 호출 1번)
@@ -433,7 +425,7 @@ async def get_status(api_key: str = Depends(verify_api_key)):
     return {"llm": llm.get("status", "unknown"), **orchestrator.status()}
 
 
-@app.post("/api/update-stage", response_model=StageUpdateResponse)
+@app.post("/api/update-stage")
 async def update_stage(request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 단계 변경 (드래그 앤 드롭). repo를 보내면 해당 저장소, 없으면 기본 저장소를 사용"""
     body = await request.json()
@@ -595,43 +587,6 @@ async def health_github():
     }
     
     return response
-
-@app.get("/health/notifications")
-async def health_notifications():
-    """알림 시스템 헬스 체크"""
-    from notification import get_notification_manager
-    
-    manager = get_notification_manager()
-    
-    if not manager.providers:
-        return JSONResponse({
-            "status": "disabled",
-            "message": "알림 제공자가 설정되지 않았습니다",
-            "providers": []
-        })
-    
-    # 각 제공자 상태 확인
-    provider_status = {}
-    for name, provider in manager.providers.items():
-        try:
-            # 테스트 메시지 전송 (실제 전송은 X)
-            is_connected = await provider.test_connection()
-            provider_status[name] = {
-                "status": "connected" if is_connected else "disconnected",
-                "enabled": True
-            }
-        except Exception as e:
-            provider_status[name] = {
-                "status": "error",
-                "message": str(e),
-                "enabled": True
-            }
-    
-    return JSONResponse({
-        "status": "active" if any(p["status"] == "connected" for p in provider_status.values()) else "inactive",
-        "providers": provider_status,
-        "config_file": ".env (SLACK_WEBHOOK_URL, WEBHOOK_URL)"
-    })
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):

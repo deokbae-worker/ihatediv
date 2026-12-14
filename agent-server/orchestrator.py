@@ -427,7 +427,6 @@ class Orchestrator:
         """QA 단계: 대표에게 화면 확인을 요청한다 (종료 → 이슈 닫힘, 대기 → 재작업)"""
         from approval import get_approval_queue
         from websocket import manager
-        from notification import get_notification_manager
 
         get_approval_queue().request_approval(task.issue_number, Stage.QA.value, repo)
         await manager.broadcast({"type": "approval_updated", "issue": task.issue_number, "repo": repo, "status": "pending"})
@@ -443,13 +442,6 @@ class Orchestrator:
             await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, body)
         except Exception as e:
             logger.warning(f"QA 확인 요청 코멘트 실패 (무시): {e}")
-
-        try:
-            await get_notification_manager().send_approval_request(
-                task.issue_number, repo, "ihatediv", "개발 및 배포가 끝났습니다. 화면을 확인하고 종료 또는 대기로 응답해 주세요."
-            )
-        except Exception as e:
-            logger.warning(f"QA 확인 요청 알림 실패 (무시): {e}")
 
     async def _agent_for(self, task: Task, repo: str):
         """단계별 에이전트. 온보딩 1번 이슈(AGENTS.md 문답)는 대기 단계에서 분류 대신 문답 에이전트가 맡는다"""
