@@ -31,7 +31,9 @@ ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동
 ### 1. Agent Server (FastAPI)
 ```
 agent-server/
-├── main.py              # FastAPI 앱: API, WebSocket, 웹훅, QA 응답(종료·대기)
+├── main.py              # FastAPI 앱 생성, 시작·종료(오케스트레이터), 라우터 연결
+├── common.py            # 공용 설정: 저장소 목록, 에이전트 시작, 단계·중요도 상수 (라우터는 common.이름으로 씀)
+├── routers/             # issues(이슈·목록 캐시·진행 기록·새 프로젝트·온보딩), approvals(QA 대기·응답), system(헬스·/api/status·/ws), github_webhook
 ├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, QA 확인 요청, 온보딩 진행, 비서용 현황
 ├── delivery.py          # 개발 및 배포: PR의 CI·CodeRabbit 감시, 수정 요청, 병합 (CI가 없으면 병합 대신 CI 추가 요청)
 ├── repos.py             # 처음 이슈를 등록한 저장소 기억 (known_repos.json)

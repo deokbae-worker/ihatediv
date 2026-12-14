@@ -5,9 +5,8 @@ JSON 형식 로그, 에이전트 실행 결과 추적
 
 import os
 import json
-import time
 from datetime import datetime, timezone
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 from enum import Enum
 
 

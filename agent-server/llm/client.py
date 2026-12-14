@@ -5,10 +5,9 @@ OpenAI 호환 API 클라이언트 (LM Studio / Ollama)
 """
 
 import os
-import time
 import asyncio
 from openai import AsyncOpenAI, APIError, APITimeoutError, RateLimitError
-from typing import List, Dict, Any
+from typing import List, Dict
 from logger import get_logger
 
 # print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다

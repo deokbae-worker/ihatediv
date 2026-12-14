@@ -3,6 +3,16 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.28.2 - 2026-12-14
+
+### 변경
+- `main.py`(793줄)를 기능별 라우터로 나눴다: `routers/issues.py`(이슈·목록 캐시·진행 기록·새 프로젝트·온보딩), `routers/approvals.py`(QA 대기·응답), `routers/system.py`(헬스·비서 현황·WebSocket), `routers/github_webhook.py`, 공용 설정 `common.py`. `main.py`는 앱 생성·시작/종료·라우터 연결만 한다(43줄). API 경로는 그대로다
+- PR 병합 뒤 처리를 `_after_merge` → 릴리스(`_release_after_merge`) / 온보딩 닫기(`_close_onboarding_issue`) / QA 이동(`_move_to_qa`)으로 나눴다
+- `python main.py`로 직접 실행할 때도 `127.0.0.1`로만 연다(운영 규칙과 같게)
+
+### 제거
+- 쓰지 않던 `LM_STUDIO_URL`·`OLLAMA_URL` 변수, 미사용 import·변수(pyflakes 경고 0건)
+
 ## 0.28.1 - 2026-12-14
 
 ### 변경

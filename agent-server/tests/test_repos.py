@@ -43,10 +43,10 @@ def test_creating_an_issue_registers_repo_and_board_shows_it(tmp_path, monkeypat
         return []
 
     with patch("main.orchestrator.github.create_issue", return_value={"number": 3, "title": "t", "body": ""}), \
-         patch("main._start_agent"), patch("main.GITHUB_REPOS", ["o/env"]):
+         patch("common.start_agent"), patch("common.GITHUB_REPOS", ["o/env"]):
         assert client.post("/api/issues", json={"repo": "o/brand-new", "title": "t"}, headers=KEY).status_code == 200
 
-    with patch("main.orchestrator.github.get_issues", side_effect=fake_get_issues), patch("main.GITHUB_REPOS", ["o/env"]):
+    with patch("main.orchestrator.github.get_issues", side_effect=fake_get_issues), patch("common.GITHUB_REPOS", ["o/env"]):
         data = client.get("/api/issues", headers=KEY).json()
 
     assert data["repos"] == ["o/env", "o/brand-new"]  # .env의 저장소 + 기억된 저장소

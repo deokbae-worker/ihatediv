@@ -46,7 +46,7 @@ def test_root_endpoint(client):
 
 def test_health_endpoint(client):
     """헬스 체크 엔드포인트 테스트 (외부 의존성은 목킹)"""
-    with patch("main.get_health_status", return_value=MOCK_HEALTHY_STATUS):
+    with patch("routers.system.get_health_status", return_value=MOCK_HEALTHY_STATUS):
         response = client.get("/health")
     assert response.status_code == 200
     data = response.json()
@@ -63,7 +63,7 @@ def test_health_endpoint_degraded(client):
             "github": {"status": "unhealthy"},
         },
     }
-    with patch("main.get_health_status", return_value=degraded):
+    with patch("routers.system.get_health_status", return_value=degraded):
         response = client.get("/health")
     assert response.status_code == 503
 
@@ -133,7 +133,7 @@ def test_update_stage_success(client, auth_headers):
     """단계 변경 성공 — GitHubClient 메서드 목킹"""
     with patch("main.orchestrator.github.replace_label_group", return_value=["stage/development"]), \
          patch("main.orchestrator.github.set_issue_state"), \
-         patch("main._start_agent"):
+         patch("common.start_agent"):
         response = client.post("/api/update-stage", json={
             "issue_id": 1,
             "stage": "development"
@@ -210,14 +210,14 @@ def test_github_client_has_add_comment():
 
 def test_webhook_rejected_when_secret_not_configured(client):
     """비밀값이 없으면 웹훅을 받지 않는다 (서명 검증 생략 금지)"""
-    with patch("main.GITHUB_WEBHOOK_SECRET", ""):
+    with patch("routers.github_webhook.GITHUB_WEBHOOK_SECRET", ""):
         response = client.post("/webhook/github", json={"action": "labeled"})
     assert response.status_code == 503
 
 
 def test_webhook_rejects_bad_signature(client):
     """비밀값이 있어도 서명이 틀리면 401"""
-    with patch("main.GITHUB_WEBHOOK_SECRET", "s3cret"):
+    with patch("routers.github_webhook.GITHUB_WEBHOOK_SECRET", "s3cret"):
         response = client.post(
             "/webhook/github", json={"action": "labeled"},
             headers={"X-Hub-Signature-256": "sha256=bad"}
@@ -230,7 +230,7 @@ def test_issue_list_includes_body(client, auth_headers):
     """이슈 목록에 상세 내용(body)이 포함된다"""
     issues = [{"number": 5, "title": "t", "body": "상세 내용", "state": "open", "repo": "o/r", "labels": ["stage/qa"]}]
     with patch("main.orchestrator.github.get_issues", return_value=issues), \
-         patch("main.GITHUB_REPOS", ["o/r"]):
+         patch("common.GITHUB_REPOS", ["o/r"]):
         response = client.get("/api/issues", headers=auth_headers)
     assert response.json()["issues"][0]["body"] == "상세 내용"
 
@@ -265,7 +265,7 @@ def test_close_moves_issue_to_closed_and_closes_it(client, auth_headers):
          patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "approved"}), \
          patch("main.orchestrator.github.replace_label_group", return_value=[]) as mock_replace, \
          patch("main.orchestrator.github.set_issue_state") as mock_state, \
-         patch("main._start_agent") as mock_start:
+         patch("common.start_agent") as mock_start:
         response = client.post("/api/approval/9/approve", json={}, headers=auth_headers)
     assert response.status_code == 200
     assert response.json()["new_stage"] == "closed"
@@ -281,7 +281,7 @@ def test_send_back_to_pending_comments_and_restarts_triage(client, auth_headers)
          patch("main.orchestrator.github.replace_label_group", return_value=[]) as mock_replace, \
          patch("main.orchestrator.github.set_issue_state") as mock_state, \
          patch("main.orchestrator.github.add_comment", return_value=True) as mock_comment, \
-         patch("main._start_agent") as mock_start:
+         patch("common.start_agent") as mock_start:
         response = client.post("/api/approval/9/reject", json={"comment": "색이 틀림"}, headers=auth_headers)
     assert response.status_code == 200
     assert response.json()["new_stage"] == "pending"
@@ -304,7 +304,7 @@ def test_moving_issue_manually_cancels_pending_qa_request(client, auth_headers):
     """QA가 아닌 곳으로 직접 옮기면 대기 중이던 QA 확인 요청을 취소한다"""
     with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
          patch("main.orchestrator.github.set_issue_state"), \
-         patch("main._start_agent"), \
+         patch("common.start_agent"), \
          patch("approval.ApprovalQueue.cancel_approval") as mock_cancel:
         client.post("/api/update-stage", json={"issue_id": 4, "stage": "development", "repo": "o/r"}, headers=auth_headers)
     mock_cancel.assert_called_once_with(4, "qa", "o/r")
@@ -314,7 +314,7 @@ def test_moving_to_closed_closes_issue_and_others_reopen(client, auth_headers):
     """종료로 옮기면 GitHub 이슈를 닫고, 다른 단계로 옮기면 다시 연다"""
     with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
          patch("main.orchestrator.github.set_issue_state") as mock_state, \
-         patch("main._start_agent"):
+         patch("common.start_agent"):
         client.post("/api/update-stage", json={"issue_id": 4, "stage": "closed", "repo": "o/r"}, headers=auth_headers)
         client.post("/api/update-stage", json={"issue_id": 4, "stage": "planning", "repo": "o/r"}, headers=auth_headers)
     assert [c.args for c in mock_state.call_args_list] == [("o/r", 4, "closed"), ("o/r", 4, "open")]
@@ -324,7 +324,7 @@ def test_moving_to_pending_does_not_start_triage(client, auth_headers):
     """대기로 직접 옮긴 카드는 자동 검토하지 않는다 (보류하려는 의도일 수 있음)"""
     with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
          patch("main.orchestrator.github.set_issue_state"), \
-         patch("main._start_agent") as mock_start:
+         patch("common.start_agent") as mock_start:
         client.post("/api/update-stage", json={"issue_id": 4, "stage": "pending", "repo": "o/r"}, headers=auth_headers)
     mock_start.assert_not_called()
 
@@ -332,7 +332,7 @@ def test_moving_to_pending_does_not_start_triage(client, auth_headers):
 def test_create_issue_starts_triage(client, auth_headers):
     """이슈를 등록하면 대기 검토(기획부터 할지 바로 개발할지 판단)가 시작된다"""
     with patch("main.orchestrator.github.create_issue", return_value={"number": 12, "title": "t", "body": ""}), \
-         patch("main._start_agent") as mock_start:
+         patch("common.start_agent") as mock_start:
         client.post("/api/issues", json={"repo": "o/r", "title": "t"}, headers=auth_headers)
     mock_start.assert_called_once_with("pending", 12, "o/r")
 
@@ -344,7 +344,7 @@ def test_issue_list_includes_closed_issues(client, auth_headers):
             return [{"number": 1, "title": "open", "body": "", "state": "open", "repo": repo, "labels": ["stage/planning"]}]
         return [{"number": 2, "title": "done", "body": "", "state": "closed", "repo": repo, "labels": ["stage/closed"]}]
     with patch("main.orchestrator.github.get_issues", side_effect=fake_get_issues), \
-         patch("main.GITHUB_REPOS", ["o/r"]):
+         patch("common.GITHUB_REPOS", ["o/r"]):
         response = client.get("/api/issues", headers=auth_headers)
     stages = {i["id"]: i["stage"] for i in response.json()["issues"]}
     assert stages == {1: "planning", 2: "closed"}
@@ -355,9 +355,9 @@ def test_new_repo_holds_first_issue_until_onboarding(client, auth_headers, monke
     monkeypatch.setenv("ONBOARDING_AUTO", "1")
     project = {"overview": "영화 OTT", "stack": ["React"], "package_manager": "pnpm"}
     with patch("main.orchestrator.github.create_issue", return_value={"number": 1, "title": "첫 이슈", "body": ""}), \
-         patch("main.remember_repo", return_value=True), \
-         patch("main._setup_new_project", new_callable=AsyncMock) as setup, \
-         patch("main._start_agent") as start:
+         patch("routers.issues.remember_repo", return_value=True), \
+         patch("routers.issues._setup_new_project", new_callable=AsyncMock) as setup, \
+         patch("common.start_agent") as start:
         client.post("/api/issues", json={"repo": "o/brandnew", "title": "첫 이슈", "project": project}, headers=auth_headers)
     start.assert_not_called()
     repo, parent, form = setup.call_args.args
@@ -367,7 +367,7 @@ def test_new_repo_holds_first_issue_until_onboarding(client, auth_headers, monke
 def test_repo_list_marks_known_repos(client, auth_headers):
     """저장소 목록은 대시보드가 이미 아는 저장소인지 표시한다 (모르면 새 프로젝트 양식을 띄운다)"""
     repos = [{"name": "a", "full_name": "o/a", "private": False}, {"name": "b", "full_name": "o/b", "private": False}]
-    with patch("main.orchestrator.github.get_repos", return_value=repos), patch("main._all_repos", return_value=["o/a"]):
+    with patch("main.orchestrator.github.get_repos", return_value=repos), patch("common.all_repos", return_value=["o/a"]):
         res = client.get("/api/repos", headers=auth_headers)
     assert [r["known"] for r in res.json()["repos"]] == [True, False]
 

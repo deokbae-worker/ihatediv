@@ -4,7 +4,7 @@ ihatediv Agent Base Interface
 """
 
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 import os
 import asyncio
 from functools import lru_cache
