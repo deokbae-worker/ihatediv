@@ -41,7 +41,7 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ common.py               공용 설정(저장소 목록·에이전트 시작·상수)
 ├─ routers/                issues(이슈·새 프로젝트), approvals(QA 응답), inspection(저장소 점검), system(헬스·비서 현황·WebSocket), github_webhook
 ├─ repo_health.py          저장소 점검 판정 규칙(심각·경고·주의·정상)
-├─ orchestrator.py         단계→에이전트 매핑, 작업 큐, 연쇄 실행, 복구 순찰
+├─ orchestrator.py         단계→에이전트 매핑, 작업 큐, 연쇄 실행 (+ recovery.py 복구 순찰, after_merge.py 병합 뒤 처리, task_types.py)
 ├─ delivery.py             PR 감시(CI·리뷰 반영·병합)
 ├─ auto_qa.py              자동 QA(병합 뒤 기본 브랜치 CI 확인)
 ├─ inspection_fix.py       점검 이슈 자동 처리(재점검·API 조치·봇 PR 정리)

@@ -1,0 +1,164 @@
+"""
+병합 뒤 처리와 사람 없이 끝내는 일: 자동 종료·자동 QA, 점검 이슈 사전 처리, CI가 실패한 봇 PR 수정 (Orchestrator가 물려받는다)
+"""
+
+import asyncio
+import time
+from typing import Optional
+
+import auto_qa
+import inspection_fix
+import onboarding
+from logger import get_logger
+from task_types import (
+    AUTO_CLOSED_HEADER, AUTO_QA_STARTED, BOT_FIX_PREFIX, BOT_FIX_STOPPED_HEADER, QA_PRIORITY_LABEL, Stage, Task,
+)
+
+logger = get_logger("orchestrator")
+
+
+class AfterMergeMixin:
+    """병합 뒤 처리 (self.github, self._move_to_qa 등 Orchestrator의 속성을 쓴다)"""
+
+    async def fix_bot_pull(self, repo: str, pr_number: int, branch: str) -> bool:
+        """CI가 실패한 봇 PR(Dependabot 등)을 개발 에이전트가 고치고 CI 통과 뒤 병합하게 한다 (시작했으면 True)
+
+        이슈가 없으므로 PR 번호를 이슈 번호로 쓴다 (GitHub에서 PR도 이슈라 코멘트·본문을 그대로 읽고 쓴다).
+        봇 PR 수정은 한 번에 하나만 돌리고, 한 번 중단된 PR은 다시 고치지 않는다.
+        """
+        if any(k.startswith(BOT_FIX_PREFIX) and not job.done() for k, job in self._deliveries.items()):
+            return False
+        key = f"{BOT_FIX_PREFIX}{repo}#{pr_number}"
+        comments = await asyncio.to_thread(self.github.get_comments, repo, pr_number)
+        if any((c.get("body") or "").startswith(BOT_FIX_STOPPED_HEADER) for c in comments):
+            return False
+        job = asyncio.create_task(self._fix_bot_pull(repo, pr_number, branch))
+        self._deliveries[key] = job
+        job.add_done_callback(lambda _j: self._deliveries.pop(key, None))
+        return True
+
+    async def _fix_bot_pull(self, repo: str, pr_number: int, branch: str):
+        from delivery import DeliveryPipeline, DeliveryResult
+
+        async def progress(message: str):
+            await asyncio.to_thread(self.github.add_comment, repo, pr_number, f"🤖 **봇 PR 자동 수정**: {message}")
+
+        await progress("CI가 실패해 개발 에이전트가 고칩니다. CI가 통과하면 병합합니다.")
+        agent = self.get_agent(Stage.DEVELOPMENT)
+        try:
+            result = await DeliveryPipeline(self.github, agent.fix_pull_request, progress, None).run(repo, pr_number, pr_number, branch)
+        except Exception as e:
+            result = DeliveryResult(False, f"수정 중 오류가 났습니다: {e}")
+        if result.merged:
+            logger.info(f"봇 PR 자동 수정 뒤 병합: {repo}#{pr_number}")
+            return
+        await asyncio.to_thread(
+            self.github.add_comment, repo, pr_number,
+            f"{BOT_FIX_STOPPED_HEADER}\n\n{result.message}\n\n자동으로 다시 고치지 않습니다. 업그레이드를 계획해서 직접 진행하거나 PR을 닫아 주세요.",
+        )
+
+    def _start_after_merge(self, repo: str, issue_number: int, body: Optional[str]):
+        """병합 뒤 처리를 백그라운드로 시작한다 (PR 감시와 같은 목록에 올려 순찰·비서가 작업 중으로 본다)"""
+        key = self.issue_key(repo, issue_number)
+        job = asyncio.create_task(self._finish_after_merge(repo, issue_number, body))
+        self._deliveries[key] = job
+        self._delivery_since[key] = time.time()
+
+        def _done(_j, k=key):
+            self._deliveries.pop(k, None)
+            self._delivery_since.pop(k, None)
+
+        job.add_done_callback(_done)
+
+    async def _finish_after_merge(self, repo: str, issue_number: int, body: Optional[str]):
+        """배포가 끝난 이슈를 다음 칸으로: 온보딩이면 닫고 다음 차례, 점검 이슈는 해결이 확인되면 닫고, 아니면 QA"""
+        if onboarding.step_of(body):
+            await self._close_onboarding_issue(repo, issue_number, body)
+            return
+        key = inspection_fix.marker_key(body)
+        if key:
+            try:
+                resolved = not await inspection_fix.still_present(self.github, repo, key)
+            except Exception as e:
+                logger.warning(f"병합 뒤 재점검 실패 (QA로 넘김): {e}")
+                resolved = False
+            if resolved:
+                await self._close_resolved(repo, issue_number, "병합 뒤 다시 점검해 이 항목이 해결된 것을 확인했습니다.")
+                return
+            # 고쳤는데도 항목이 남았으면 중요도와 관계없이 대표가 본다
+            await self._move_to_qa(repo, issue_number)
+            return
+        # 보통·낮음은 CI 통과·병합으로 끝낸다. 높음은 자동 QA(병합 뒤 기본 브랜치 CI)로 확인한다 (2026-12-15 대표 결정)
+        issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+        if QA_PRIORITY_LABEL not in issue.get("labels", []):
+            await self._close_without_qa(
+                repo, issue_number, AUTO_CLOSED_HEADER,
+                "중요도가 높음이 아니라 추가 확인 없이 종료합니다. 문제가 있으면 이슈를 다시 열거나 카드를 대기로 옮겨 주세요.",
+            )
+            return
+        await self._run_auto_qa(repo, issue_number)
+
+    async def _run_auto_qa(self, repo: str, issue_number: int):
+        """중요도 높음 이슈의 자동 QA: 통과면 종료, 실패면 사유를 남기고 대기로(재작업), 판단할 수 없으면 대표에게"""
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{AUTO_QA_STARTED}: 병합된 기본 브랜치의 CI를 확인합니다.")
+        try:
+            passed, detail = await auto_qa.verify(self.github, repo)
+        except Exception as e:
+            passed, detail = None, f"자동 QA를 하지 못했습니다: {e}"
+        if passed:
+            await self._close_without_qa(repo, issue_number, auto_qa.PASSED_HEADER, f"{detail}\n\n대표 확인 없이 종료합니다.")
+            return
+        if passed is False:
+            comments = await asyncio.to_thread(self.github.get_comments, repo, issue_number)
+            if auto_qa.rework_count(comments) < auto_qa.MAX_REWORKS:
+                # 개발 에이전트가 읽는 재작업 사유 형식(↩️ 대기로 이동 / **사유:**)으로 남겨 다음 개발에 반영되게 한다
+                await asyncio.to_thread(
+                    self.github.add_comment, repo, issue_number,
+                    f"## ↩️ 대기로 이동\n\n{auto_qa.FAILED_NOTE}. 자동으로 대기로 돌려보내 다시 작업합니다.\n\n**사유:** 병합 뒤 기본 브랜치 CI 실패를 고쳐 주세요.\n{detail}",
+                )
+                await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/pending")
+                await self._broadcast_stage(issue_number, repo, "pending")
+                await self.process_stage("pending", issue_number, repo, chained=True)
+                return
+            detail = f"자동 QA 실패로 {auto_qa.MAX_REWORKS}번 재작업했지만 기본 브랜치 CI가 여전히 실패합니다.\n{detail}"
+        # 시간 초과·반복 실패: 대표가 본다
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{inspection_fix.MANUAL_HEADER}\n\n{detail}")
+        self._manual_qa.add(self.issue_key(repo, issue_number))
+        await self._move_to_qa(repo, issue_number)
+
+    async def _handle_inspection_start(self, task: Task, repo: str) -> bool:
+        """점검 이슈의 대기 검토 전 처리 (처리를 끝냈으면 True, 평소처럼 대기 검토로 보낼 것이면 False)"""
+        try:
+            issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
+        except Exception as e:
+            # 이슈를 못 읽으면 판단하지 않고 평소 대기 검토로 보낸다
+            logger.warning(f"점검 이슈 확인 실패 (대기 검토로 진행): {e}")
+            return False
+        key = inspection_fix.marker_key(issue.get("body"))
+        if not key:
+            return False
+        outcome, note = await inspection_fix.handle_start(self.github, repo, key)
+        if outcome == inspection_fix.RESOLVED:
+            await self._close_resolved(repo, task.issue_number, note)
+            return True
+        if outcome == inspection_fix.HANDED_OFF:
+            await self._close_without_qa(repo, task.issue_number, inspection_fix.HANDED_OFF_HEADER, note)
+            return True
+        if outcome == inspection_fix.MANUAL:
+            await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, f"{inspection_fix.MANUAL_HEADER}\n\n{note}")
+            # QA 요청 안내를 "화면 확인" 대신 "조치 후 종료"로 남기도록 표시해 둔다
+            self._manual_qa.add(self.issue_key(repo, task.issue_number))
+            await self._move_to_qa(repo, task.issue_number)
+            return True
+        return False
+
+    async def _close_resolved(self, repo: str, issue_number: int, note: str):
+        """해결이 확인된 점검 이슈를 QA 없이 닫는다"""
+        await self._close_without_qa(repo, issue_number, inspection_fix.RESOLVED_HEADER, f"{note}\n\n대표 확인 없이 종료합니다.")
+
+    async def _close_without_qa(self, repo: str, issue_number: int, header: str, note: str):
+        """사유 코멘트를 남기고 QA 없이 종료한다"""
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{header}\n\n{note}")
+        await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/closed")
+        await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "closed")
+        await self._broadcast_stage(issue_number, repo, "closed")

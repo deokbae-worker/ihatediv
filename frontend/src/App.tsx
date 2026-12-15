@@ -1,16 +1,18 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { StageBoard } from './components/StageBoard';
 import { IssueModal } from './components/IssueModal';
 import { ErrorBoundary } from './components/error/ErrorBoundary';
 import { ConnectionStatus } from './components/ConnectionStatus';
 import { AgentSummary } from './components/AgentSummary';
 import { ApprovalPanel } from './components/ApprovalPanel';
-import { RepoHealthPanel } from './components/RepoHealthPanel';
 import { Secretary } from './components/Secretary';
 import type { AlertTarget } from './services/secretary';
 import { issueAnchor } from './services/format';
 import { api, issueCache, type ApiIssue } from './services/api';
 import { useWebSocket } from './hooks/useWebSocket';
+
+// 점검 탭은 처음 열 때 불러온다 (첫 화면인 현황 탭의 번들을 가볍게)
+const RepoHealthPanel = lazy(() => import('./components/RepoHealthPanel').then(m => ({ default: m.RepoHealthPanel })));
 import { applyWsMessage, needsIssueReload } from './services/wsMessages';
 
 // 화면 탭: 현황(이슈 보드)과 점검(저장소 상태). 주소의 #inspect로 새로고침해도 같은 탭을 연다
@@ -201,10 +203,12 @@ function App() {
           ) : (
             <div role="tabpanel" id="panel-inspect" aria-labelledby="tab-inspect" className="px-4 py-6 sm:px-6 lg:px-8">
               <ErrorBoundary>
-                <RepoHealthPanel
-                  issues={issues}
-                  onOpenIssue={(repo, id) => navigate({ tab: 'status', anchor: issueAnchor(repo, id) })}
-                />
+                <Suspense fallback={<p role="status" className="text-center text-crt-dim py-12">점검 화면을 불러오는 중...</p>}>
+                  <RepoHealthPanel
+                    issues={issues}
+                    onOpenIssue={(repo, id) => navigate({ tab: 'status', anchor: issueAnchor(repo, id) })}
+                  />
+                </Suspense>
               </ErrorBoundary>
             </div>
           )}
