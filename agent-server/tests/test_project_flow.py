@@ -72,7 +72,7 @@ def test_form_round_trips_through_plan_body():
     body = pf.plan_body({"stack": ["Vue"], "package_manager": "pnpm", "design_refs": ["https://a.example"]}, "영화 앱")
     assert pf.is_plan(body)
     form = pf.form_of(body)
-    assert form.stack == ["Vue"] and form.package_manager == "pnpm" and form.design_refs == ["https://a.example"]
+    assert form.stack == ["Vue", "TypeScript"] and form.package_manager == "pnpm" and form.design_refs == ["https://a.example"]
 
 
 def _github(comments, opened=(), package_json="", roadmap=""):

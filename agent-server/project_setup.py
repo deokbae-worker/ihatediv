@@ -48,9 +48,14 @@ class ProjectForm:
         if not isinstance(data, dict):
             data = {}
         pm = data.get("package_manager")
+        stack = _lines(data.get("stack"))
+        # 언어는 TypeScript로 고정한다 (양식에서 고르지 않는다). 프레임워크 바로 뒤에 넣어 역할 설명이 "React, TypeScript …" 순이 되게 한다
+        if "TypeScript" not in stack:
+            stack.insert(1 if stack else 0, "TypeScript")
+            stack = stack[:MAX_ITEMS]
         return cls(
             overview=_clean(data.get("overview"), MAX_TEXT),
-            stack=_lines(data.get("stack")),
+            stack=stack,
             package_manager=pm if pm in PACKAGE_MANAGERS else "npm",
             features=_lines(data.get("features")),
             design_refs=_lines(data.get("design_refs")),
@@ -58,7 +63,7 @@ class ProjectForm:
 
 
 def _bullets(items: List[str], empty: str) -> str:
-    """5절 하위 목록 (비어 있으면 온보딩 문답에서 정한다는 안내)"""
+    """5절 하위 목록 (비어 있으면 작업하면서 정한다는 안내)"""
     return "\n".join(f"  - {i}" for i in items) if items else f"  - {empty}"
 
 
@@ -88,12 +93,12 @@ def render_agents_md(repo: str, form: ProjectForm) -> str:
     main_stack = [s for s in stack if s not in DEPLOY_TARGETS and s not in {"Vitest", "Playwright"}]
 
     values: Dict[str, str] = {
-        # 양식은 프론트엔드 스택만 받는다 (백엔드가 필요하면 온보딩 문답에서 정한다)
+        # 양식은 프론트엔드 스택만 받는다 (백엔드가 필요하면 작업하면서 정한다)
         "ROLE": "프론트엔드 개발자",
         "ROLE_STACK": ", ".join(main_stack[:4]) or "웹 프론트엔드",
         "GIT_EMAIL": AGENT_NOREPLY_EMAIL,
         "REPO": repo,
-        "STACK": ", ".join(main_stack) or "온보딩 문답에서 정합니다",
+        "STACK": ", ".join(main_stack) or "작업하면서 정합니다",
         "PACKAGE_MANAGER": form.package_manager,
         # 린트·포맷은 어느 스택이든 두고, 고른 테스트 도구를 덧붙인다
         "QUALITY_TOOLS": ", ".join([*tools, "ESLint", "Prettier"]),
@@ -102,8 +107,8 @@ def render_agents_md(repo: str, form: ProjectForm) -> str:
             if "TypeScript" in stack else "함수 입력·출력의 형태를 JSDoc 등으로 분명히 적습니다."
         ),
         "REUSE_UNIT": "커스텀 컴포저블(`composables/`)" if any(s in VUE_STACK for s in stack) else "커스텀 훅(`hooks/`)",
-        "OVERVIEW": form.overview or "온보딩 문답에서 정합니다",
-        "FEATURES": _bullets(form.features, "온보딩 문답에서 정합니다"),
+        "OVERVIEW": form.overview or "작업하면서 정합니다",
+        "FEATURES": _bullets(form.features, "작업하면서 정합니다"),
         "DESIGN_REFS": _bullets(form.design_refs, "없음"),
         "DEPLOY": ", ".join(deploy) or "미정",
         "TEST_COMMANDS": _test_commands(form),

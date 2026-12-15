@@ -367,7 +367,7 @@ def test_new_repo_holds_first_issue_until_onboarding(client, auth_headers, monke
         client.post("/api/issues", json={"repo": "o/brandnew", "title": "첫 이슈", "project": project}, headers=auth_headers)
     start.assert_not_called()
     repo, parent, form = setup.call_args.args
-    assert (repo, parent, form.package_manager, form.stack) == ("o/brandnew", 1, "pnpm", ["React"])
+    assert (repo, parent, form.package_manager, form.stack) == ("o/brandnew", 1, "pnpm", ["React", "TypeScript"])
 
 
 def test_repo_list_marks_known_repos(client, auth_headers):

@@ -28,11 +28,11 @@ def test_render_frontend_project_with_pnpm():
 
 
 def test_render_vue_and_empty_fields():
-    """Vue는 컴포저블. 빈 칸은 온보딩 문답에서 정한다고 적는다"""
+    """Vue는 컴포저블. 빈 칸은 작업하면서 정한다고 적는다. 언어는 고르지 않아도 TypeScript로 고정된다"""
     text = render_agents_md("o/r", ProjectForm.parse({"stack": ["Vue", "vanilla-extract"], "package_manager": "yarn"}))
-    assert "프론트엔드 개발자(Vue, vanilla-extract 전문가)" in text and "컴포저블(`composables/`)" in text
-    assert "**서비스 개요**: 온보딩 문답에서 정합니다" in text
-    assert "`yarn typecheck`" not in text  # TypeScript를 고르지 않았으면 타입 체크 명령도 없다
+    assert "프론트엔드 개발자(Vue, TypeScript, vanilla-extract 전문가)" in text and "컴포저블(`composables/`)" in text
+    assert "**서비스 개요**: 작업하면서 정합니다" in text
+    assert "`yarn typecheck`" in text  # TypeScript 고정이라 타입 검사 명령도 항상 들어간다
 
 
 def test_parse_cleans_untrusted_input():
@@ -41,7 +41,8 @@ def test_parse_cleans_untrusted_input():
     assert form.overview == "a # 주입"
     assert form.package_manager == "npm"
     assert len(form.stack) == 30
-    assert ProjectForm.parse(None).stack == []
+    # 언어는 TypeScript로 고정이라 빈 양식에도 들어간다
+    assert ProjectForm.parse(None).stack == ["TypeScript"]
 
 
 def test_marker_carries_parent_issue():

@@ -1,11 +1,10 @@
 import type { ProjectForm } from './api';
 
-// 기술 스택 체크박스 묶음 (서버는 고른 이름으로 역할·검사 명령·배포처를 정한다)
+// 기술 스택 체크박스 묶음 (서버는 고른 이름으로 역할·검사 명령·배포처를 정한다).
+// 언어는 TypeScript로 고정이라 고르지 않는다(서버가 항상 넣는다). 상태·데이터 라이브러리는 개발하면서 정한다 (2026-12-15 대표 결정)
 export const STACK_GROUPS: { label: string; options: string[] }[] = [
   { label: '프레임워크', options: ['React', 'Next.js', 'Vue'] },
-  { label: '언어', options: ['TypeScript'] },
   { label: '스타일', options: ['Tailwind CSS', 'Sass', 'vanilla-extract'] },
-  { label: '상태·데이터', options: ['Zustand', 'Pinia', 'TanStack Query'] },
   { label: '테스트', options: ['Vitest', 'Playwright'] },
   { label: '배포', options: ['Vercel', 'Netlify', 'Cloudflare Pages', 'GitHub Pages'] }
 ];
