@@ -42,6 +42,12 @@ MAX_PLAN_ITEMS = int(os.getenv("MAX_PLAN_ITEMS", "30"))
 # 이 말이 들어간 절은 이번 범위가 아니다 (백로그·미정)
 _SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 요약", re.I)
 _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*system|design\s*token", re.I)
+# 화면이 없는 작업(구조·품질·테스트·CI·데이터 등)은 개발자가 정할 일이라 기획·디자인 없이 바로 개발로 보낸다
+_DEV_TASK = re.compile(
+    r"아키텍처|구조|코드\s*품질|린트|포맷|테스트|빌드|문서|데이터\s*모델|타입|성능|관측|모니터링|로깅|"
+    r"인프라|설정|환경|의존성|보안|백엔드|데이터베이스|\b(?:lint|tests?|ci|cd|build|docs|seo|api|db)\b",
+    re.I,
+)
 DESIGN_ITEM = (
     "디자인 기준(디자인 시스템) 정하기",
     "`AGENTS.md`의 디자인 레퍼런스와 서비스 성격을 바탕으로 색·글꼴·간격 토큰과 공통 컴포넌트(버튼·입력·카드 등)를 만들고, "
@@ -85,6 +91,15 @@ def item_of(body: Optional[str]) -> Optional[Tuple[int, int]]:
     """작업 이슈면 (계획 이슈 번호, 차례)"""
     m = ITEM_RE.search(body or "")
     return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def plan_item_stage(title: str) -> str:
+    """ROADMAP 작업이 처음 갈 단계. 디자인 기준과 화면 작업은 기획·디자인, 나머지는 바로 개발.
+    분류(대분류: 작업) 앞부분으로 판단하고, 분류가 없으면 제목 전체로 본다"""
+    if _DESIGN_TASK.search(title):
+        return "planning"
+    category = title.split(":", 1)[0] if ":" in title else title
+    return "development" if _DEV_TASK.search(category) else "planning"
 
 
 def waiting_items(issues: List[Dict[str, Any]]) -> set:

@@ -332,3 +332,33 @@ def test_plan_items_drop_foreign_letters_and_deploy_tasks():
     assert all("п" not in t for t in titles)
     assert not any("배포" in t for t in titles)
     assert "목록 화면" in titles
+
+
+@pytest.mark.parametrize("title, stage", [
+    ("아키텍처: src/ 하위 폴더 구조 및 라우트 그룹 정의", "development"),
+    ("코드 품질: ESLint 10 + Prettier 포맷터 규칙 통일", "development"),
+    ("테스트: Playwright E2E 환경 구성", "development"),
+    ("CI/CD: GitHub Actions CI 잡 정리", "development"),
+    ("데이터 모델: 테이프 타입 정의 및 목 데이터", "development"),
+    ("디자인 시스템: Tailwind CSS 4 @theme 토큰", "planning"),
+    ("진열: 홈 랜딩 페이지", "planning"),
+    ("검색: 검색·필터 및 URL 상태 동기화", "planning"),
+])
+def test_plan_item_stage_sends_only_screen_work_to_design(title, stage):
+    assert pf.plan_item_stage(title) == stage
+
+
+@pytest.mark.asyncio
+async def test_plan_item_skips_model_triage():
+    orch = Orchestrator()
+    task = Task(stage=Stage.PENDING, issue_number=8, repo_owner="o", repo_name="r")
+    issue = {"number": 8, "title": "아키텍처: 폴더 구조", "body": "<!-- plan-item: parent=1 order=1 -->"}
+    with patch.object(orch.github, "get_issue", return_value=issue), \
+         patch.object(orch.github, "add_comment") as comment, \
+         patch.object(orch.github, "replace_label_group") as relabel, \
+         patch.object(orch, "get_agent") as get_agent, \
+         patch.object(orch, "_advance", new=AsyncMock()):
+        await orch._execute_task(task)
+    get_agent.assert_not_called()
+    relabel.assert_called_once_with("o/r", 8, "stage/", "stage/development")
+    assert "개발" in comment.call_args.args[2]
