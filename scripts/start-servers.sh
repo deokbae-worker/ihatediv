@@ -1,12 +1,46 @@
 #!/bin/bash
 # ihatediv 서버 시작 스크립트
-# 사용법: ./scripts/start-servers.sh [start|stop|status]
+# 사용법: ./scripts/start-servers.sh [start|stop|restart|status] [--force]
+# stop·restart는 에이전트가 작업 중이면 멈춘다 (--force로 넘김). PR 감시만 있으면 멈추지 않는다: 다시 켜면 복구 순찰이 이어 붙인다
 
 set -e
 
 PROJECT_DIR="/Users/ryushin0/Documents/Archive/Workspace/ihatediv"
 LOG_DIR="$PROJECT_DIR/logs"
 mkdir -p "$LOG_DIR"
+
+FORCE=0
+[ "$2" = "--force" ] && FORCE=1
+
+# 에이전트가 지금 실행 중이거나 대기열에 작업이 있으면 그 내용을 출력하고 0을 돌려준다 (서버가 꺼져 있으면 1)
+busy_work() {
+  local key
+  key=$(grep '^IHATEDIV_API_KEY=' "$PROJECT_DIR/agent-server/.env" 2>/dev/null | head -1 | cut -d'=' -f2- | tr -d "\"'")
+  curl -s -m 3 -H "X-API-Key: $key" http://127.0.0.1:8000/api/status 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+cur, queued = d.get("current"), d.get("queued") or []
+if not cur and not queued:
+    sys.exit(1)
+if cur:
+    print("  실행 중:", cur.get("repo"), "#" + str(cur.get("issue")), "(" + str(cur.get("stage")) + ")")
+for q in queued:
+    print("  대기열:", q)
+'
+}
+
+# 작업 중이면 멈춘다 (--force면 넘긴다)
+guard_busy() {
+  [ "$FORCE" = 1 ] && return 0
+  if busy_work; then
+    echo "⏸️  에이전트가 작업 중이라 서버를 멈추지 않았습니다. 끝난 뒤 다시 하거나, 그래도 멈추려면 --force를 붙이세요."
+    echo "   (--force로 멈춰도 다시 켜면 복구 순찰이 끊긴 작업을 처음부터 다시 시작합니다)"
+    exit 2
+  fi
+}
 
 case "${1:-start}" in
   start)
@@ -48,7 +82,14 @@ case "${1:-start}" in
     echo "  → https://ryushin0-macbookpro.tail82a564.ts.net/"
     ;;
 
+  restart)
+    guard_busy
+    "$0" stop --force
+    exec "$0" start
+    ;;
+
   stop)
+    guard_busy
     echo "🛑 서버 중지 중..."
 
     # PID 파일에서 프로세스 종료

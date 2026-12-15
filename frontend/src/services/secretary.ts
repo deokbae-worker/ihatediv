@@ -87,7 +87,8 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, hea
     const active = new Set([...status.queued, ...status.deliveries, ...(cur ? [`${cur.repo}#${cur.issue}`] : [])]);
     const stalled = issues.filter(i => AGENT_STAGES.has(i.stage) && !active.has(`${i.repo}#${i.id}`));
     for (const i of stalled) {
-      alerts.push({ kind: '병목', text: `${ref(i)}이(가) ${STAGE_NAMES[i.stage]} 칸에 있지만 처리 중인 작업이 없습니다. 칸을 다시 옮겨 시작해 주세요.`, target: toIssue(i.repo, i.id) });
+      // 서버의 복구 순찰이 10분마다 끊긴 작업을 다시 시작하므로(같은 단계 3번까지) 칸을 옮기라고 하지 않는다
+      alerts.push({ kind: '병목', text: `${ref(i)}이(가) ${STAGE_NAMES[i.stage]} 칸에 있지만 처리 중인 작업이 없습니다. 서버가 10분 안에 자동으로 다시 시작합니다. 계속 멈춰 있으면 이슈의 실패 코멘트를 확인하세요.`, target: toIssue(i.repo, i.id) });
     }
   }
 

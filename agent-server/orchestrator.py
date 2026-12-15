@@ -11,9 +11,10 @@ ihatediv Agent Orchestrator
 """
 
 import asyncio
+import os
 import time
 from dotenv import load_dotenv
-from typing import Dict, Any, Optional, Set
+from typing import Dict, Any, List, Optional, Set
 from dataclasses import dataclass
 from enum import Enum
 import onboarding
@@ -36,6 +37,15 @@ class Stage(str, Enum):
     DEVELOPMENT = "development"  # 개발 및 배포
     QA = "qa"                    # 에이전트 없음: 대표가 화면을 확인하고 종료/대기를 응답
 
+
+# 복구 순찰: 끊긴 작업을 찾아 다시 시작하는 주기(초)와, 한 이슈·단계를 자동으로 다시 시작하는 최대 횟수
+RECOVERY_INTERVAL_SECONDS = float(os.getenv("RECOVERY_INTERVAL_SECONDS", "600"))
+RECOVERY_START_DELAY_SECONDS = float(os.getenv("RECOVERY_START_DELAY_SECONDS", "20"))
+MAX_RECOVERY_ATTEMPTS = 3
+# 복구 순찰이 남기는 코멘트 머리말
+RECOVERY_GIVE_UP_HEADER = "## ⚠️ 자동 재시도 중단"
+# PR 병합·릴리스가 끝났다는 코멘트 머리말 (복구 순찰이 "개발은 끝났고 다음 칸으로만 못 넘긴 이슈"를 알아보는 표식)
+DEPLOYED_HEADER = "## ✅ 배포 완료"
 
 # 같은 이슈가 같은 단계를 연쇄로 다시 도는 최대 횟수 (QA FAIL → 개발 → QA 무한 반복 방지)
 MAX_CHAIN_PER_STAGE = 3
@@ -84,6 +94,9 @@ class Orchestrator:
 
         # 연쇄 실행 횟수 (저장소#이슈:단계 → 횟수). 사용자가 직접 단계를 옮기면 그 이슈의 횟수를 지운다
         self._chain_counts: Dict[str, int] = {}
+
+        # 복구 순찰이 다시 시작한 횟수 ("저장소#번호:단계" → 횟수). 단계가 바뀌면 그 이슈 기록을 지운다
+        self._recovery_attempts: Dict[str, int] = {}
 
         # 지금 실행 중인 작업과 시작 시각 (대시보드 비서가 멈춤·지연을 판단하는 데 쓴다)
         self._current: Optional[Dict[str, Any]] = None
@@ -139,6 +152,8 @@ class Orchestrator:
 
         # 작업 큐에서 작업을 가져와서 에이전트 실행
         asyncio.create_task(self._worker())
+        # 재시작·장애로 끊긴 작업을 스스로 찾아 이어서 한다 (사람이 칸을 다시 옮기지 않아도 되게)
+        asyncio.create_task(self._recovery_loop())
 
     def _load_cache_to_memory(self):
         """SQLite 캐시에서 메모리로 결과 로드 (서버 재시작 시 복원)"""
@@ -266,6 +281,124 @@ class Orchestrator:
 
         await self._advance(task, repo, result)
 
+    async def _recovery_loop(self):
+        """서버가 켜진 뒤 잠시 기다렸다가, 이후 주기마다 복구 순찰을 돈다"""
+        await asyncio.sleep(RECOVERY_START_DELAY_SECONDS)
+        while self.running:
+            try:
+                from common import all_repos
+                await self.recover(all_repos())
+            except Exception as e:
+                logger.warning(f"복구 순찰 실패 (다음 주기에 다시): {e}")
+            await asyncio.sleep(RECOVERY_INTERVAL_SECONDS)
+
+    def _is_active(self, repo: str, issue_number: int) -> bool:
+        """이 이슈에 실행 중·대기 중·PR 감시 중인 일이 있는지"""
+        key = self.issue_key(repo, issue_number)
+        cur = self._current
+        if cur and cur["repo"] == repo and cur["issue"] == issue_number:
+            return True
+        if key in self._deliveries and not self._deliveries[key].done():
+            return True
+        return any(k.startswith(f"{repo}:") and k.endswith(f":{issue_number}") for k in self._queued_tasks)
+
+    async def recover(self, repos: List[str]) -> List[str]:
+        """끊긴 작업을 찾아 다시 시작한다 (다시 시작한 "저장소#번호:단계" 목록을 돌려준다)
+
+        - 개발 및 배포: 열린 에이전트 PR이 있으면 PR 감시를 다시 붙이고, 없으면 개발을 다시 시작
+        - 기획 및 디자인, 대기(대기 검토): 그 단계를 다시 시작. 온보딩이 끝나길 기다리는 첫 이슈는 건드리지 않는다
+        - QA: 확인 요청이 빠져 있으면 다시 만든다
+        LLM이 필요한 단계는 LM Studio가 응답할 때만 다시 시작하고, 같은 단계는 MAX_RECOVERY_ATTEMPTS번까지만 자동으로 다시 한다.
+        """
+        from approval import get_approval_queue
+        from health import check_llm_connection
+
+        llm_ok = (await asyncio.to_thread(check_llm_connection)).get("status") == "healthy"
+        restarted: List[str] = []
+        for repo in repos:
+            try:
+                issues = await asyncio.to_thread(self.github.get_issues, repo, "open")
+            except Exception as e:
+                logger.warning(f"복구 순찰: 이슈 목록을 읽지 못했습니다 ({repo}): {e}")
+                continue
+            # 온보딩이 끝나면 자동으로 시작될 첫 이슈 번호들 (그 전에는 대기에 두는 것이 정상)
+            waiting = {onboarding.parent_of(i.get("body")) for i in issues if onboarding.step_of(i.get("body"))}
+            for issue in issues:
+                number = issue["number"]
+                stage = next((l.split("/", 1)[1] for l in issue.get("labels", []) if l.startswith("stage/")), "pending")
+                if stage == "closed" or self._is_active(repo, number):
+                    continue
+                if stage == "qa":
+                    pending = get_approval_queue().get_approval_status(number, "qa", repo)
+                    if not pending or pending.get("status") != "pending":
+                        await self.process_stage("qa", number, repo)
+                        restarted.append(f"{repo}#{number}:qa")
+                    continue
+                if stage == "pending" and number in waiting:
+                    continue
+                if stage == "development":
+                    pr = await asyncio.to_thread(self.github.open_agent_pull, repo, number)
+                    if pr:
+                        # PR 감시는 LLM 없이도 CI를 기다릴 수 있으므로 바로 다시 붙인다
+                        if self._take_attempt(repo, number, "delivery"):
+                            self._resume_delivery(repo, number, pr)
+                            restarted.append(f"{repo}#{number}:delivery")
+                        continue
+                    comments = await asyncio.to_thread(self.github.get_comments, repo, issue["number"])
+                    if comments and comments[-1].get("body", "").startswith(DEPLOYED_HEADER):
+                        # 병합·배포는 끝났는데 다음 칸으로 넘기기 전에 끊겼다: 개발을 다시 하지 않고 다음 단계로
+                        await self._finish_after_merge(repo, number, issue.get("body"))
+                        restarted.append(f"{repo}#{number}:after-merge")
+                        continue
+                if stage not in ("pending", "planning", "development") or not llm_ok:
+                    continue
+                if self._take_attempt(repo, number, stage):
+                    await self.process_stage(stage, number, repo)
+                    restarted.append(f"{repo}#{number}:{stage}")
+        if restarted:
+            logger.info(f"복구 순찰: {len(restarted)}건 다시 시작 {restarted}")
+        return restarted
+
+    def _take_attempt(self, repo: str, issue_number: int, stage: str) -> bool:
+        """복구 순찰이 이 이슈·단계를 한 번 더 다시 시작해도 되는지 (한도 안이면 횟수를 세고 True)
+
+        한도에 닿는 마지막 시도에는, 그 시도도 끝나지 않으면 한 번만 알리도록 걸어 둔다.
+        """
+        key = f"{repo}#{issue_number}:{stage}"
+        # 단계가 바뀌었으면 이전 단계 기록은 지운다 (새 단계는 새로 센다)
+        for k in [k for k in self._recovery_attempts if k.startswith(f"{repo}#{issue_number}:") and k != key]:
+            del self._recovery_attempts[k]
+        attempts = self._recovery_attempts.get(key, 0)
+        if attempts >= MAX_RECOVERY_ATTEMPTS:
+            return False
+        self._recovery_attempts[key] = attempts + 1
+        if attempts + 1 == MAX_RECOVERY_ATTEMPTS:
+            asyncio.create_task(self._warn_give_up(repo, issue_number, "development" if stage == "delivery" else stage))
+        return True
+
+    async def _warn_give_up(self, repo: str, issue_number: int, stage: str):
+        """마지막 자동 재시도가 끝난 뒤에도 그 단계에 머물러 있으면 한 번만 알린다"""
+        await asyncio.sleep(5)
+        while self._is_active(repo, issue_number):
+            await asyncio.sleep(30)
+        try:
+            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+            if f"stage/{stage}" not in issue.get("labels", []):
+                return
+            await asyncio.to_thread(
+                self.github.add_comment, repo, issue_number,
+                f"{RECOVERY_GIVE_UP_HEADER}\n\n{stage} 단계를 자동으로 {MAX_RECOVERY_ATTEMPTS}번 다시 시도했지만 끝나지 않았습니다. "
+                "위 실패 코멘트를 확인해 주세요. 원인을 해결한 뒤 카드를 옮기면 다시 시작합니다."
+            )
+        except Exception as e:
+            logger.warning(f"자동 재시도 중단 코멘트 실패 (무시): {e}")
+
+    def _resume_delivery(self, repo: str, issue_number: int, pr: Dict[str, Any]):
+        """열린 에이전트 PR의 감시를 다시 붙인다 (서버 재시작·감시 중단 뒤)"""
+        owner, name = repo.split("/", 1)
+        task = Task(stage=Stage.DEVELOPMENT, issue_number=issue_number, repo_owner=owner, repo_name=name)
+        self._start_delivery(task, repo, {"pr_number": pr["number"], "branch": pr["branch"], "resumed": True})
+
     async def _report_failure(self, task: Task, repo: str, message: str):
         """단계 실행이 실패한 이유를 이슈 코멘트로 남긴다 (서버 로그를 열어 보지 않아도 알 수 있도록)"""
         try:
@@ -335,7 +468,10 @@ class Orchestrator:
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
             return "stage/development" in issue.get("labels", [])
 
-        await progress(f"PR #{data['pr_number']}을 올렸습니다. CI와 CodeRabbit 리뷰를 기다립니다.")
+        if data.get("resumed"):
+            await progress(f"PR #{data['pr_number']} 감시를 이어서 합니다 (서버가 다시 켜졌거나 감시가 멈췄던 PR).")
+        else:
+            await progress(f"PR #{data['pr_number']}을 올렸습니다. CI와 CodeRabbit 리뷰를 기다립니다.")
         pipeline = DeliveryPipeline(self.github, agent.fix_pull_request, progress, is_active)
         try:
             result = await pipeline.run(repo, issue_number, data["pr_number"], data["branch"])
@@ -361,14 +497,18 @@ class Orchestrator:
         """PR이 병합된 뒤의 처리: 릴리스 → 배포 완료 코멘트 → (온보딩이면) 닫고 다음 차례 / (아니면) QA로"""
         release_note = await self._release_after_merge(repo)
         try:
-            await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"## ✅ 배포 완료\n\n{merge_message}{release_note}")
+            await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{DEPLOYED_HEADER}\n\n{merge_message}{release_note}")
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
-            if onboarding.step_of(issue.get("body")):
-                await self._close_onboarding_issue(repo, issue_number, issue.get("body"))
-            else:
-                await self._move_to_qa(repo, issue_number)
+            await self._finish_after_merge(repo, issue_number, issue.get("body"))
         except Exception as e:
-            logger.info(f"병합 뒤 다음 단계로 넘기지 못했습니다 (이슈 #{issue_number}): {e}")
+            logger.info(f"병합 뒤 다음 단계로 넘기지 못했습니다 (이슈 #{issue_number}, 복구 순찰이 이어서 넘긴다): {e}")
+
+    async def _finish_after_merge(self, repo: str, issue_number: int, body: Optional[str]):
+        """배포가 끝난 이슈를 다음 칸으로: 온보딩이면 닫고 다음 차례, 아니면 QA"""
+        if onboarding.step_of(body):
+            await self._close_onboarding_issue(repo, issue_number, body)
+        else:
+            await self._move_to_qa(repo, issue_number)
 
     async def _release_after_merge(self, repo: str) -> str:
         """병합으로 CHANGELOG 버전이 올라갔으면 그 버전의 태그·릴리스를 만든다 (코멘트에 붙일 안내, 없으면 빈 문자열)"""

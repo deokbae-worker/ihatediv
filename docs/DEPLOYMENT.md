@@ -59,7 +59,7 @@ tail -f logs/backend.log
 ## 6. 긴급 롤백(Rollback) 절차
 1. 배포 직후 치명적 오류(서버 시작 실패, 핵심 기능 불가) 감지 시 즉시 롤백을 결정합니다.
 2. **Git 기반 롤백:** 문제가 된 커밋을 `git revert <commit-hash>`로 되돌린 뒤 `main`에 병합하여 재배포합니다.
-3. **서비스 재시작:** `./scripts/start-servers.sh stop && ./scripts/start-servers.sh start`로 재기동합니다(프론트엔드도 다시 빌드됨).
+3. **서비스 재시작:** `./scripts/start-servers.sh restart`로 재기동합니다(프론트엔드도 다시 빌드됨). 에이전트가 실행 중이거나 대기열에 작업이 있으면 멈추지 않고 그 작업을 알려 줍니다(`setup.sh`도 같음). 그래도 멈추려면 `--force`를 붙입니다. 끊긴 작업과 PR 감시는 다시 켠 뒤 복구 순찰이 이어 갑니다.
 4. 롤백 완료 후 장애 원인을 기록합니다.
 
 ---

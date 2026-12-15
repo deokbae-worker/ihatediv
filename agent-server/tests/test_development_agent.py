@@ -20,6 +20,8 @@ def mock_github_client():
     client.get_issue = Mock(return_value={"title": "Test Issue", "body": "Test Body"})
     client.add_labels = Mock()
     client.get_comments = Mock(return_value=[])
+    client.open_agent_pull = Mock(return_value=None)
+    client.open_agent_pull = Mock(return_value=None)
     client.default_branch = Mock(return_value="main")
     return client
 

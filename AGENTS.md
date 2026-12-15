@@ -66,6 +66,7 @@
 - **사람(담당자) 셋**: 대표 겸 QA 담당자, 기획 및 디자인 담당자, 풀스택 개발자. 옛 기획자·디자이너는 "기획 및 디자인 담당자"로 합쳤고 QA 담당자는 없앴다(QA는 대표가 한다)
 - **에이전트**: 대기 검토(`triage`: 기획 및 디자인 담당자가 먼저, 맡지 않으면 풀스택 개발자가 보고 맡는 순차 맡기, 둘 다 안 맡으면 기획부터) · 기획 및 디자인(`plan_design`) · 개발 및 배포(`development`). QA는 에이전트가 없고 대표가 화면을 확인해 **종료**(이슈 닫힘) 또는 **대기**(재작업)로 응답한다
 - **개발 및 배포**: 개발 에이전트가 PR을 올리면 서버(`delivery.py`)가 PR을 감시한다. CI 실패·CodeRabbit 인라인 지적은 개발 모델이 고쳐 재푸시(최대 3회), CI 통과 + 새 지적 없음이면 squash 병합(=배포) 후 QA로 넘긴다. 병합은 모델이 만든 코드가 main에 바로 들어가는 일이므로 이 저장소(및 대상 저장소)의 CI는 필수 안전장치다
+- **복구 순찰**: 서버가 켜진 20초 뒤와 10분마다 끊긴 작업(멈춘 칸, 끊긴 PR 감시, 빠진 QA 요청)을 다시 시작한다. 같은 단계 3번까지(`docs/WORKFLOW.md`)
 - **자동 진행**: 이슈를 등록하면 대기 검토(순차 맡기)가 기획부터 할지 바로 개발할지 정해 보내고, 에이전트가 끝나면 서버가 바뀐 단계 라벨을 읽어 다음 단계를 이어서 실행한다(같은 단계 연쇄 3회 제한)
 - **모델**: 기획 및 디자인(대기 검토 포함)은 `PLANNING_MODEL`(gemma-4-26b-a4b 4-bit), 개발 및 배포는 `DEVELOPMENT_MODEL`(qwen4-35b-a3b 4-bit). 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`
 - **데이터 소스**: GitHub Issues 연동(단계는 `stage/*`, 중요도는 `priority/*` 라벨). 종료 단계 이슈는 GitHub에서 닫힌다
@@ -108,7 +109,7 @@
 
 ## 9. 운영 규칙 (2026-12-13)
 - **노출**: 대시보드는 Tailscale **Serve(tailnet 전용)**로만 연다. Funnel(인터넷 공개)은 쓰지 않는다. 그래서 GitHub 웹훅은 서버에 닿지 않으며(Caddy에 웹훅 경로도 없음), 에이전트는 대시보드에서 단계를 옮길 때 실행되고 이후 단계는 서버가 이어서 실행한다. 백엔드(8000)와 Caddy(8080)는 `127.0.0.1`로만 열어 같은 네트워크의 다른 기기가 Caddy의 API 키 자동 주입을 거쳐 들어오지 못하게 한다.
-- **서버 실행**: `./scripts/start-servers.sh {start|stop|status}`. 백엔드는 `uvicorn main:app`으로 뜬다.
+- **서버 실행**: `./scripts/start-servers.sh {start|stop|restart|status}`. stop·restart는 에이전트 작업 중이면 멈춘다(`--force`). 백엔드는 `uvicorn main:app`으로 뜬다.
 - **모델 설정**: 단계 전용(`PLANNING_MODEL`, `DEVELOPMENT_MODEL`) → `AGENT_MODEL` → `DEFAULT_MODEL` 순으로 쓴다.
 - **QA 응답**: QA 단계에서 대표가 응답한다. **종료**는 `stage/closed`로 옮기고 GitHub 이슈를 닫으며, **대기**는 `stage/pending`으로 되돌리고 사유를 이슈 코멘트로 남긴 뒤 대기 검토를 다시 시작한다. 요청은 저장소(`repo`)와 함께 저장된다(`agent-server/approval.py`).
 - **자동 시작**: 쓰지 않는다(launchd는 macOS 폴더 접근 제한으로 실패). 부팅 후 `start-servers.sh start`를 직접 실행한다(`docs/DEVELOPMENT.md`).

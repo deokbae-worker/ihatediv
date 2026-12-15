@@ -60,8 +60,10 @@ fi
 
 step "6/7 서버 시작 (백엔드·화면 빌드·Caddy·Tailscale Serve)"
 cd "$PROJECT_DIR" || exit 1
-./scripts/start-servers.sh stop >/dev/null 2>&1
-./scripts/start-servers.sh start 2>&1 | tail -3
+# 에이전트가 작업 중이면 다시 켜지 않는다 (작업이 끊기지 않게, 끝난 뒤 setup을 다시 실행)
+if ./scripts/start-servers.sh restart 2>&1 | tail -3 | tee /dev/stderr | grep -q "멈추지 않았습니다"; then
+  warn "에이전트가 작업 중이라 서버를 다시 켜지 않았습니다. 작업이 끝난 뒤 setup을 다시 실행하세요."
+fi
 
 step "7/7 상태 확인"
 sleep 4
