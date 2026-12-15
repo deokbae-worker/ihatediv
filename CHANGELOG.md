@@ -7,9 +7,11 @@
 
 ### 추가
 - **점검 탭**: deokbae-worker의 저장소마다 현재 버전, CI, 열린 PR 수, 최신 PR과 점검 결과를 심각·경고·주의·정상으로 보여 준다. 점검 항목은 기본 브랜치 CI 실패·CI 없음, Dependabot 보안 경고(심각도별)·경고 꺼짐, 의존성 자동 업데이트 설정 없음, CHANGELOG 버전의 릴리스 누락, 7일 넘게 열린 PR. 등급별 저장소 수 요약과 "다시 점검" 버튼
-- `GET /api/repo-health`(5분 캐시, `refresh=true`), 판정 규칙 `repo_health.py`, 원자료 `GitHubClient.repo_snapshot`
+- `GET /api/repo-health`(5분 캐시, `refresh=true`), 판정 규칙 `repo_health.py`, 원자료 `GitHubClient.repo_snapshot`. 프로필 저장소와 `INSPECTION_EXCLUDE`(기본 `ihatediv`)는 점검에서 뺀다
+- 비서 알림을 누르면 해당 탭의 그 위치(이슈 카드·QA 대기·점검 저장소 카드)로 스크롤하고 초점과 강조를 준다. 점검에서 심각·경고인 저장소를 `[점검]` 알림으로 알린다
 
 ### 변경
+- 비서 그림을 원본 모양 그대로 형광 초록 명암으로 다시 칠했다(128px로 줄여 7KB)
 - 기존 화면을 **현황** 탭으로 묶고 헤더 안에 현황·점검 탭을 화면 가로 전체를 반씩 나눠 둔다. 탭은 헤더와 함께 스크롤해도 위에 고정되며 키보드(좌우 화살표·Home·End)로 옮길 수 있다. 점검 탭은 주소 `#inspect`로 바로 열린다
 
 ## 0.28.3 - 2026-12-14
