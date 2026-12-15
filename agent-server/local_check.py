@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 from typing import List, Tuple
 
@@ -43,9 +44,11 @@ def package_manager(repo_path: Path) -> str:
 
 
 def check_script(repo_path: Path) -> str:
-    """컨테이너 안에서 돌릴 셸 명령. 단계마다 머리말을 찍고, 실패하면 거기서 멈춘다"""
+    """컨테이너 안에서 돌릴 셸 명령. 단계마다 머리말을 찍고, 실패하면 거기서 멈춘다 (package.json이 깨졌으면 ValueError)"""
     pm = package_manager(repo_path)
     scripts = json.loads((repo_path / "package.json").read_text(encoding="utf-8")).get("scripts", {})
+    if not isinstance(scripts, dict):
+        raise ValueError("package.json의 scripts가 객체가 아닙니다")
     steps = [f"echo '### 의존성 설치'", INSTALL[pm]]
     for name in SCRIPTS:
         if name in scripts:
@@ -54,25 +57,58 @@ def check_script(repo_path: Path) -> str:
     return "set -e; cp -a /src/. /app; cd /app; rm -rf node_modules; corepack enable >/dev/null 2>&1 || true; " + "; ".join(steps)
 
 
-def docker_command(repo_path: Path) -> List[str]:
-    cmd = ["docker", "run", "--rm", "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1",
-           "--mount", f"type=bind,src={repo_path.resolve()},dst=/src,readonly", "-w", "/app"]
+def _is_secret(rel: str) -> bool:
+    """컨테이너에 넘기지 않을 비밀값 파일 (.env, .env.* — 변수 이름만 적는 .env.example은 넘긴다)"""
+    name = Path(rel).name
+    return (name == ".env" or name.startswith(".env.")) and name != ".env.example"
+
+
+def stage_source(repo_path: Path) -> Path:
+    """컨테이너에 넘길 깨끗한 사본을 만든다: git이 아는 파일(커밋 전 새 파일 포함, 무시 파일 제외)만 복사하고
+    .git(토큰이 든 origin 주소가 있다)과 비밀값 파일은 뺀다. colima가 홈 폴더만 연결하므로 작업 폴더 옆에 만든다"""
+    out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                         cwd=repo_path, capture_output=True, text=True, check=True).stdout
+    staged = repo_path.parent / f".check-{repo_path.name}-{uuid.uuid4().hex[:8]}"
+    for rel in filter(None, out.split("\0")):
+        src = repo_path / rel
+        if rel.startswith(".git/") or _is_secret(rel) or not src.is_file():
+            continue
+        dst = staged / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+    return staged
+
+
+def docker_command(source: Path, container: str) -> List[str]:
+    cmd = ["docker", "run", "--rm", "--name", container, "-e", "CI=true", "-e", "YARN_IGNORE_PATH=1",
+           "--mount", f"type=bind,src={source.resolve()},dst=/src,readonly", "-w", "/app"]
     for volume in CACHE_VOLUMES:
         cmd += ["-v", volume]
-    return cmd + [IMAGE, "sh", "-c", check_script(repo_path)]
+    return cmd + [IMAGE, "sh", "-c", check_script(source)]
 
 
 def run(repo_path: Path) -> Tuple[bool, str]:
     """검사를 돌린다. (통과 여부, 실패 출력의 끝부분). 검사할 수 없으면 통과로 본다(CI가 확인한다)"""
     if not enabled() or not (repo_path / "package.json").exists():
         return True, ""
+    source = stage_source(repo_path)
+    container = f"ihatediv-check-{uuid.uuid4().hex[:12]}"
     try:
-        result = subprocess.run(docker_command(repo_path), capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
+        try:
+            cmd = docker_command(source, container)
+        except ValueError as e:
+            # 깨진 package.json은 코드 문제다: 수정 루프로 넘겨 모델이 고치게 한다
+            return False, f"package.json을 읽지 못했습니다: {e}"
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
+        # docker 클라이언트만 끝나고 컨테이너는 계속 돌 수 있어 이름으로 지운다
+        subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=60)
         return False, f"푸시 전 검사가 {TIMEOUT_SECONDS}초 안에 끝나지 않았습니다(무한 대기하는 테스트나 감시 모드가 있는지 확인)."
     except OSError as e:
         logger.warning(f"푸시 전 검사를 실행하지 못했습니다(건너뜀): {e}")
         return True, ""
+    finally:
+        shutil.rmtree(source, ignore_errors=True)
     if result.returncode == 0:
         return True, ""
     output = (result.stdout or "") + (result.stderr or "")

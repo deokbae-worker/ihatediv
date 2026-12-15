@@ -379,7 +379,9 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             try:
                 await asyncio.to_thread(orchestrator.github.add_comment, repo, issue_id, MANUAL_RESTART_NOTE)
             except Exception as e:
-                logger.warning("다시 진행 표시 코멘트 실패 (무시)", error=str(e))
+                # 표시가 없으면 한도를 다 쓴 PR은 다시 고쳐지지 않으므로 성공으로 알리지 않는다
+                logger.warning("다시 진행 표시 코멘트 실패", error=str(e))
+                raise HTTPException(status_code=502, detail=f"단계는 옮겼지만 다시 진행 표시를 남기지 못해 이어 가지 않았어요. 다시 옮겨 주세요: {e}")
 
         # 대기로 옮기면 "다시 판단해 달라"는 뜻이므로 대기 검토도 시작한다 (종료는 할 일이 없어 무시된다)
         common.start_agent(new_stage, issue_id, repo)
@@ -393,6 +395,9 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             "message": f"이슈 #{issue_id}의 단계가 {new_stage}(으)로 변경됐어요"
         })
 
+    except HTTPException:
+        # 위에서 사유를 정해 알린 오류는 그대로 돌려준다
+        raise
     except Exception as e:
         logger.error("단계 변경 실패", issue_id=issue_id, error=str(e))
         raise HTTPException(status_code=500, detail=f"단계 변경 실패: {str(e)}")

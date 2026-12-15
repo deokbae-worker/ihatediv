@@ -22,11 +22,44 @@ def test_script_runs_install_then_only_existing_scripts_in_ci_order(tmp_path):
     assert "typecheck" not in script and "pnpm dev" not in script
 
 
-def test_repository_is_mounted_read_only_into_container(tmp_path):
+def test_source_is_mounted_read_only_into_named_container(tmp_path):
     repo = _pkg(tmp_path, {"test": "vitest run"}, "package-lock.json")
-    cmd = local_check.docker_command(repo)
+    cmd = local_check.docker_command(repo, "ihatediv-check-x")
     mount = cmd[cmd.index("--mount") + 1]
     assert mount.endswith(",dst=/src,readonly") and "npm ci" in cmd[-1]
+    # 시간이 초과되면 이 이름으로 컨테이너를 지운다
+    assert cmd[cmd.index("--name") + 1] == "ihatediv-check-x"
+
+
+def test_staged_source_excludes_git_and_secrets(tmp_path):
+    """컨테이너에는 .git(토큰이 든 origin 주소)과 .env를 뺀 사본만 넘긴다. 커밋 전 새 파일과 .env.example은 넘긴다"""
+    import subprocess
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "remote", "add", "origin", "https://x-access-token:ghp_FAKE@github.com/o/r.git"], cwd=repo, check=True)
+    for name, text in {"package.json": "{}", ".env": "TOKEN=1", "apps/.env.local": "x", ".env.example": "TOKEN=", "src/new.ts": "x"}.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+    staged = local_check.stage_source(repo)
+    try:
+        files = sorted(str(p.relative_to(staged)) for p in staged.rglob("*") if p.is_file())
+        assert files == [".env.example", "package.json", "src/new.ts"]
+        assert not any("ghp_FAKE" in p.read_text() for p in staged.rglob("*") if p.is_file())
+    finally:
+        import shutil
+        shutil.rmtree(staged)
+
+
+def test_broken_package_json_is_a_check_failure(tmp_path, monkeypatch):
+    """깨진 package.json은 예외가 아니라 검사 실패로 돌려줘 모델이 고치게 한다"""
+    import subprocess
+    monkeypatch.setenv("LOCAL_CHECK", "1")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "package.json").write_text("{")
+    with patch("local_check.shutil.which", return_value="/usr/bin/docker"):
+        ok, report = local_check.run(tmp_path)
+    assert not ok and "package.json" in report
 
 
 def test_skips_when_disabled(tmp_path, monkeypatch):
@@ -37,8 +70,11 @@ def test_skips_when_disabled(tmp_path, monkeypatch):
 def test_docker_daemon_problem_is_not_a_code_failure(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCAL_CHECK", "1")
     failed = Mock(returncode=125, stdout="", stderr="Cannot connect to the Docker daemon at unix:///var/run/docker.sock")
-    with patch("local_check.shutil.which", return_value="/usr/bin/docker"), patch("local_check.subprocess.run", return_value=failed):
-        assert local_check.run(_pkg(tmp_path, {"lint": "x"})) == (True, "")
+    repo = _pkg(tmp_path, {"lint": "x"})
+    with patch("local_check.shutil.which", return_value="/usr/bin/docker"), \
+         patch("local_check.stage_source", return_value=repo), patch("local_check.shutil.rmtree"), \
+         patch("local_check.subprocess.run", return_value=failed):
+        assert local_check.run(repo) == (True, "")
 
 
 @pytest.mark.asyncio

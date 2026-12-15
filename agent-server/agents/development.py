@@ -209,7 +209,7 @@ class DevelopmentAgent(BaseAgent):
         """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다)"""
         # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
         repo_path = await asyncio.to_thread(self._prepare_branch, owner, name, token, branch, existing)
-        changed = self._apply_changes(repo_path, changes)
+        changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
         changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt)
         await asyncio.to_thread(self.workspace.commit_changes, repo_path, message)
         await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
@@ -242,14 +242,14 @@ class DevelopmentAgent(BaseAgent):
                 "방금 만든 변경을 CI와 같은 순서(설치 → lint → typecheck → test → build)로 검사했더니 실패했습니다. "
                 "실패를 고치는 변경만 출력하세요.\n\n"
                 f"## 검사 출력 (끝부분)\n```\n{report}\n```\n\n"
-                f"## 이번에 바꾼 파일의 현재 내용\n{self._read_files(repo_path, changed)}\n\n"
+                f"## 이번에 바꾼 파일의 현재 내용\n{await asyncio.to_thread(self._read_files, repo_path, changed)}\n\n"
                 "고칠 파일의 전체 내용을 아래 형식으로 출력하세요:\n\n===FILE: 파일경로===\n파일내용\n===END_FILE==="
             )
             fixes = self._parse_changes(await self._ask([{"role": "system", "content": system}, {"role": "user", "content": prompt}]))
             if not fixes or not policy.validate_changes(fixes)[0]:
                 logger.warning("푸시 전 검사 실패를 고칠 변경을 받지 못해 그대로 푸시합니다")
                 return changed
-            changed = sorted(set(changed) | set(self._apply_changes(repo_path, fixes)))
+            changed = sorted(set(changed) | set(await asyncio.to_thread(self._apply_changes, repo_path, fixes)))
             await asyncio.to_thread(refresh_lockfile, repo_path)
         return changed
 
