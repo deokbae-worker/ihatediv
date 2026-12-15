@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""
+리허설: 버리는 새 프로젝트를 등록해 등록 → 준비 → ROADMAP 작업 N개 완료까지 자동으로 돌리고,
+단계별 시각·걸린 시간·수정 횟수를 기록한다. 바꾼 뒤 실제 흐름이 끝까지 도는지 확인하는 용도다.
+
+사용법: python3 scripts/rehearsal.py --name rehearsal-1215 [--items 3] [--timeout-min 180] [--delete]
+  --delete: 끝나면 테스트 저장소를 지운다(관리 목록·작업 폴더도 정리). 지우기 전에 이슈·PR 기록은 보고서에 남는다.
+보고서: agent-server/logs/rehearsal-<이름>.md
+"""
+
+import argparse
+import json
+import re
+import shutil
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SERVER = ROOT / "agent-server"
+API = "http://127.0.0.1:8000"
+GITHUB = "https://api.github.com"
+OWNER = "deokbae-worker"
+KST = timezone(timedelta(hours=9))
+ITEM_RE = re.compile(r"<!--\s*plan-item:\s*parent=(\d+)\s+order=(\d+)\s*-->")
+# 이 말로 시작하는 마지막 코멘트가 보이면 흐름이 멈춘 것으로 본다
+STOP_MARKERS = ("멈췄어요", "실행하지 못했어요", "준비하지 못했어요")
+# 리허설용 작은 프로젝트: 화면 작업 둘과 설정 작업이 나오도록 기능을 작게 준다
+FORM = {
+    "overview": "할 일을 적고 완료 표시하는 작은 웹 앱 (리허설용)",
+    "stack": ["React", "TypeScript", "Tailwind CSS", "Vitest"],
+    "package_manager": "pnpm",
+    "features": "할 일 추가와 삭제\n완료 표시와 남은 개수 보기",
+    "design_refs": "",
+    "apis": "",
+}
+
+
+def env(name: str) -> str:
+    for line in (SERVER / ".env").read_text(encoding="utf-8").splitlines():
+        if line.startswith(f"{name}="):
+            return line.split("=", 1)[1].strip()
+    sys.exit(f"agent-server/.env에 {name}가 없습니다")
+
+
+def call(url: str, token: str = "", api_key: str = "", method: str = "GET", body=None):
+    headers = {"Accept": "application/vnd.github+json", "Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if api_key:
+        headers["X-API-Key"] = api_key
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=60) as res:
+        raw = res.read()
+        return json.loads(raw) if raw else None
+
+
+def kst(iso: str) -> str:
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(KST).strftime("%H:%M:%S")
+
+
+def minutes(a: str, b: str) -> str:
+    sec = (datetime.fromisoformat(b.replace("Z", "+00:00")) - datetime.fromisoformat(a.replace("Z", "+00:00"))).total_seconds()
+    return f"{int(sec // 60)}분 {int(sec % 60)}초"
+
+
+def snapshot(repo: str, token: str):
+    """이슈(PR 제외)와 각 이슈의 코멘트를 읽는다"""
+    issues = [i for i in call(f"{GITHUB}/repos/{repo}/issues?state=all&per_page=100", token) if "pull_request" not in i]
+    for i in issues:
+        i["comments_list"] = call(f"{GITHUB}/repos/{repo}/issues/{i['number']}/comments?per_page=100", token) if i["comments"] else []
+    return sorted(issues, key=lambda i: i["number"])
+
+
+def report(repo: str, started: str, issues: list, outcome: str, items_goal: int) -> str:
+    lines = [f"# 리허설 보고서: {repo}", "", f"- 시작: {kst(started)} (한국 시간)", f"- 결과: {outcome}", ""]
+    plan = next((i for i in issues if "<!-- project-plan -->" in (i.get("body") or "")), None)
+    if plan:
+        lines += ["## 준비 단계 (계획 이슈)", ""]
+        for c in plan["comments_list"]:
+            lines.append(f"- {kst(c['created_at'])} {c['body'].splitlines()[0][:90]}")
+        if plan.get("closed_at"):
+            lines.append(f"- 준비에 걸린 시간: {minutes(started, plan['closed_at'])}")
+        lines.append("")
+    items = sorted((i for i in issues if ITEM_RE.search(i.get("body") or "")),
+                   key=lambda i: int(ITEM_RE.search(i["body"]).group(2)))[:items_goal]
+    if items:
+        lines += ["## ROADMAP 작업", "", "| 순서 | 이슈 | 제목 | 첫 코멘트 → 종료 | 모델 수정 | 결과 |", "|---|---|---|---|---|---|"]
+        for i in items:
+            cs = i["comments_list"]
+            first = cs[0]["created_at"] if cs else i["created_at"]
+            rounds = max([int(m.group(1)) for c in cs for m in [re.search(r"수정 (\d+)회차", c["body"])] if m] or [0])
+            took = minutes(first, i["closed_at"]) if i.get("closed_at") else "-"
+            last = cs[-1]["body"].splitlines()[0][:40] if cs else "-"
+            state = "완료" if i["state"] == "closed" else f"진행 중 ({last})"
+            lines.append(f"| {ITEM_RE.search(i['body']).group(2)} | #{i['number']} | {i['title'][:40]} | {took} | {rounds} | {state} |")
+    return "\n".join(lines) + "\n"
+
+
+def cleanup(repo: str, token: str):
+    """테스트 저장소를 지우고 관리 목록·작업 폴더에서도 뺀다"""
+    for name in ("known_repos.json", "security_updates_enabled.json"):
+        path = SERVER / name
+        if path.exists():
+            value = json.loads(path.read_text(encoding="utf-8"))
+            value = [r for r in value if r != repo] if isinstance(value, list) else {k: v for k, v in value.items() if k != repo}
+            path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        call(f"{GITHUB}/repos/{repo}", token, method="DELETE")
+    except urllib.error.HTTPError as e:
+        print(f"저장소 삭제 실패: {e}")
+    shutil.rmtree(ROOT / "workspaces" / repo, ignore_errors=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--name", required=True)
+    parser.add_argument("--items", type=int, default=3)
+    parser.add_argument("--timeout-min", type=int, default=180)
+    parser.add_argument("--delete", action="store_true")
+    args = parser.parse_args()
+    token, api_key = env("GITHUB_TOKEN"), env("IHATEDIV_API_KEY")
+    repo = f"{OWNER}/{args.name}"
+
+    created = call(f"{API}/api/projects", api_key=api_key, method="POST",
+                   body={"name": args.name, "description": FORM["overview"], "private": False, "project": FORM})
+    started = datetime.now(timezone.utc).isoformat()
+    print(f"등록: {created.get('repo')} (계획 이슈 #{created.get('issue', {}).get('number')}) {kst(started)}", flush=True)
+
+    deadline = time.time() + args.timeout_min * 60
+    outcome, issues, seen = "시간 초과", [], set()
+    while time.time() < deadline:
+        time.sleep(30)
+        try:
+            issues = snapshot(repo, token)
+        except urllib.error.URLError as e:
+            print(f"조회 실패(다시 시도): {e}", flush=True)
+            continue
+        # 새 코멘트를 진행 기록으로 찍는다
+        for i in issues:
+            for c in i["comments_list"]:
+                if c["id"] not in seen:
+                    seen.add(c["id"])
+                    print(f"{kst(c['created_at'])} #{i['number']} {c['body'].splitlines()[0][:90]}", flush=True)
+        stopped = [i for i in issues if i["state"] == "open" and i["comments_list"]
+                   and any(m in i["comments_list"][-1]["body"].splitlines()[0] for m in STOP_MARKERS)]
+        if stopped:
+            outcome = f"멈춤: #{stopped[0]['number']} {stopped[0]['comments_list'][-1]['body'].splitlines()[0][:60]}"
+            break
+        items = sorted((i for i in issues if ITEM_RE.search(i.get("body") or "")), key=lambda i: int(ITEM_RE.search(i["body"]).group(2)))
+        if len(items) >= args.items and all(i["state"] == "closed" for i in items[:args.items]):
+            outcome = f"성공: 앞 작업 {args.items}개 완료"
+            break
+
+    text = report(repo, started, issues, outcome, args.items)
+    out = SERVER / "logs" / f"rehearsal-{args.name}.md"
+    out.write_text(text, encoding="utf-8")
+    print("\n" + text + f"\n보고서: {out}", flush=True)
+    if args.delete:
+        cleanup(repo, token)
+        print(f"테스트 저장소를 지웠습니다: {repo}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

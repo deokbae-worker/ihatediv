@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.53.0 - 2026-12-15
+
+### 추가
+- 리허설 스크립트 `scripts/rehearsal.py`: 버리는 새 프로젝트를 등록해 준비 단계와 ROADMAP 작업 N개 완료까지 돌리고, 단계별 시각·걸린 시간·모델 수정 횟수를 보고서(`agent-server/logs/rehearsal-<이름>.md`)로 남긴다. 멈춤 표시가 보이면 바로 끝내고, `--delete`면 끝난 뒤 테스트 저장소를 지운다
+
 ## 0.52.1 - 2026-12-15
 
 ### 수정
