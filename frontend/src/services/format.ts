@@ -8,3 +8,12 @@ export const issueRef = (repo: string, id: number) => `${displayRepo(repo)}#${id
 export const issueAnchor = (repo: string, id: number) => `issue-${repo.replace('/', '--')}-${id}`;
 export const repoAnchor = (repo: string) => `repo-${repo.replace('/', '--')}`;
 export const QA_ANCHOR = 'qa-panel';
+
+// 서버·GitHub 시각(UTC)을 한국 시간 "YYYY-MM-DD HH:mm"로 바꾼다 (브라우저 시간대와 상관없이 KST로 고정)
+const KST_PARTS = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+export const formatKst = (iso: string) => {
+  const p = Object.fromEntries(KST_PARTS.formatToParts(new Date(iso)).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+};
