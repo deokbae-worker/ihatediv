@@ -221,10 +221,16 @@ class DevelopmentAgent(BaseAgent):
         # 지적된 파일의 현재 내용을 프롬프트에 넣는다 (파일 전체를 다시 쓰게 하므로 원문이 필요)
         paths = sorted({f["path"] for f in feedback if f.get("path")})
         repo_path = await asyncio.to_thread(self._checkout_for_fix, owner, name, token, branch)
-        # 지름길: CI 실패가 잠금 파일 때문이면 모델 없이 잠금 파일만 맞춰 푸시한다 (모델 수정 한 바퀴 약 10분 → 몇 초)
-        if failures and await asyncio.to_thread(refresh_lockfile, repo_path):
-            await asyncio.to_thread(self.workspace.commit_changes, repo_path, "fix: 잠금 파일을 package.json에 맞춤")
-            await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
+        # 지름길: CI 실패가 잠금 파일 때문이면 모델 없이 잠금 파일만 맞춰 푸시한다 (모델 수정 한 바퀴 약 10분 → 몇 초).
+        # 리뷰 지적이 함께 있으면 쓰지 않는다: 호출자는 지적을 처리한 것으로 기록하므로 건너뛰면 지적이 사라진다
+        if failures and not feedback and await asyncio.to_thread(refresh_lockfile, repo_path):
+            try:
+                await asyncio.to_thread(self.workspace.commit_changes, repo_path, "fix: 잠금 파일을 package.json에 맞춤")
+                await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
+            except Exception as e:
+                # 모델 경로와 같이 실패를 알려 PR 감시가 수정 실패로 처리하게 한다
+                logger.warning(f"PR 수정: 잠금 파일 푸시 실패: {e}")
+                return False
             logger.info(f"PR 수정: 잠금 파일만 맞춰 모델 없이 푸시했습니다 ({repo}, {branch})")
             return True
         file_context = self._read_files(repo_path, paths)
