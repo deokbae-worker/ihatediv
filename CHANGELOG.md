@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.36.1 - 2026-12-15
+
+### 수정
+- 한 점검 이슈가 Dependabot 보안 업데이트를 켠 직후, 같은 저장소의 다른 의존성 경고 이슈가 "고치는 PR이 없다"며 대표 조치로 올라가던 문제(CineHouse #14·#15). 켠 뒤 24시간은 GitHub가 PR을 만드는 중으로 본다
+
 ## 0.36.0 - 2026-12-15
 
 ### 추가
