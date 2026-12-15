@@ -8,6 +8,7 @@ import { ApprovalPanel } from './components/ApprovalPanel';
 import { RepoHealthPanel } from './components/RepoHealthPanel';
 import { Secretary } from './components/Secretary';
 import type { AlertTarget } from './services/secretary';
+import { issueAnchor } from './services/format';
 import { api, issueCache, type ApiIssue } from './services/api';
 import { useWebSocket } from './hooks/useWebSocket';
 import { applyWsMessage, needsIssueReload } from './services/wsMessages';
@@ -200,7 +201,10 @@ function App() {
           ) : (
             <div role="tabpanel" id="panel-inspect" aria-labelledby="tab-inspect" className="px-4 py-6 sm:px-6 lg:px-8">
               <ErrorBoundary>
-                <RepoHealthPanel />
+                <RepoHealthPanel
+                  issues={issues}
+                  onOpenIssue={(repo, id) => navigate({ tab: 'status', anchor: issueAnchor(repo, id) })}
+                />
               </ErrorBoundary>
             </div>
           )}
