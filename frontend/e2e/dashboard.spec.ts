@@ -11,8 +11,6 @@ async function mockApi(page: Page) {
     const url = new URL(route.request().url());
     const json = (body: unknown) => route.fulfill({ json: body });
     switch (url.pathname) {
-      case '/api/issues':
-        return json({ issues: ISSUES, repos: ['deokbae-worker/movie'] });
       case '/api/approvals':
         return json({ approvals: [] });
       case '/api/status':
@@ -24,6 +22,10 @@ async function mockApi(page: Page) {
           comments: [{ user: 'bot', body: 'PR #9을 올렸습니다.', created_at: '2026-12-14T06:00:00' }],
           pulls: [{ number: 9, url: 'https://github.com/o/r/pull/9', state: 'open' }]
         });
+      case '/api/issues':
+        // 이슈 등록(POST)은 만든 번호를 돌려준다
+        if (route.request().method() === 'POST') return json({ status: 'success', issue: { number: 3, title: '', body: '' } });
+        return json({ issues: ISSUES, repos: ['deokbae-worker/movie'] });
       case '/api/repo-health':
         return json({
           checked_at: '2026-12-15T01:00:00Z',
@@ -95,5 +97,14 @@ test('비서의 점검 알림을 누르면 점검 탭의 해당 저장소로 이
   await page.getByRole('button', { name: /movie 경고/ }).click();
   await expect(page).toHaveURL(/#inspect$/);
   await expect(page.locator('#repo-deokbae-worker--movie')).toBeFocused();
+});
+
+test('점검 항목의 이슈 등록 버튼으로 바로 이슈를 만든다', async ({ page }) => {
+  await page.getByRole('tab', { name: '점검' }).click();
+  const request = page.waitForRequest(r => r.url().endsWith('/api/issues') && r.method() === 'POST');
+  await page.getByRole('button', { name: 'main 브랜치에 CI 검사가 없습니다: 이슈 등록' }).click();
+  const body = (await request).postDataJSON();
+  expect(body).toMatchObject({ repo: 'deokbae-worker/movie', title: '[점검] main 브랜치에 CI 검사가 없습니다', priority: '보통' });
+  await expect(page.getByRole('status').filter({ hasText: 'movie#3' })).toBeVisible();
 });
 
