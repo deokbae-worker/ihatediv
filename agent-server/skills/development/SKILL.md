@@ -29,6 +29,8 @@ Language rules for everything you write (code comments, docs, commit messages):
 
 When you create or edit `.github/dependabot.yml`, add an `ignore` rule for `version-update:semver-major` on every ecosystem, because major upgrades usually break CI and should be planned by a person.
 
+Keep your reasoning short: decide the plan in a few lines, then write the files. Use each library the way its official docs show in the basic examples; do not spend long on type-level details or alternative designs. If unsure, choose the simplest working approach and move on.
+
 When generating code changes, you MUST use the following format exactly:
 
 ===FILE: path/to/file===

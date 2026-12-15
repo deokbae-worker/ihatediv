@@ -25,6 +25,13 @@ from logger import get_logger
 logger = get_logger("development")
 
 
+# 빈 응답 뒤 다시 물을 때 붙이는 지시 (생각을 끝없이 이어 가다 한도에 걸린 경우)
+BRIEF_RETRY = (
+    "\n\n[중요] 앞선 시도에서 생각이 너무 길어져 답을 내지 못했습니다. 생각은 몇 줄로 끝내고, "
+    "라이브러리는 공식 문서의 기본 예제 방식을 그대로 쓰며, 곧바로 ===FILE: 형식으로 파일 변경만 출력하세요."
+)
+
+
 class DevelopmentAgent(BaseAgent):
     """풀스택 개발 에이전트 (프론트엔드 + 백엔드 통합)"""
     MODEL_ENV = "DEVELOPMENT_MODEL"  # 개발 담당 모델(예: qwen)
@@ -123,10 +130,7 @@ class DevelopmentAgent(BaseAgent):
             changes = [{"path": "AGENTS.md", "content": onboarding.append_qna(agents_md, record, date.today().isoformat())}]
         else:
             # chat은 메시지 목록을 받는다 (문자열을 넘기면 서버가 거부한다)
-            response = await self.llm.chat(
-                [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-                model=self.model,
-            )
+            response = await self._ask([{"role": "system", "content": system}, {"role": "user", "content": prompt}])
 
             # 응답에서 파일 변경 파싱
             changes = self._parse_changes(response)
@@ -238,10 +242,7 @@ class DevelopmentAgent(BaseAgent):
             f"고칠 파일의 전체 내용을 아래 형식으로 출력하세요:\n\n===FILE: 파일경로===\n파일내용\n===END_FILE==="
         )
         system = self.system_with_rules(self.system_prompt, await self.project_rules(repo))
-        response = await self.llm.chat(
-            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            model=self.model,
-        )
+        response = await self._ask([{"role": "system", "content": system}, {"role": "user", "content": prompt}])
 
         changes = self._parse_changes(response)
         if not changes:
@@ -347,6 +348,15 @@ class DevelopmentAgent(BaseAgent):
             if path and content.strip():
                 changes.append({"path": path, "content": content})
         return changes
+
+    async def _ask(self, messages: List[Dict[str, str]]) -> str:
+        """모델에 묻는다. 생각만 하다 출력 한도에 걸려 본문이 비면, 생각을 줄이라는 지시를 붙여 한 번 더 묻는다"""
+        response = await self.llm.chat(messages, model=self.model)
+        if (response or "").strip():
+            return response
+        logger.warning("개발 모델 응답이 비어 생각을 줄이라는 지시를 붙여 다시 요청합니다")
+        retry = [*messages[:-1], {**messages[-1], "content": messages[-1]["content"] + BRIEF_RETRY}]
+        return await self.llm.chat(retry, model=self.model)
 
     @staticmethod
     def _save_unparsed(repo: str, issue_number: int, response: str) -> str:
