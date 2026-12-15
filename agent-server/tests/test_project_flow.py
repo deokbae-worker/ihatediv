@@ -284,3 +284,51 @@ async def test_base_docs_step_skips_when_docs_already_exist():
     note = await pf.commit_base_docs(gh, "o/r", pf.ProjectForm.parse({}))
     assert "그대로" in note
     gh.create_pr.assert_not_called()
+
+
+def _item(number, order, stage="pending", parent=5):
+    return {"number": number, "body": f"<!-- plan-item: parent={parent} order={order} -->", "labels": [f"stage/{stage}"]}
+
+
+@pytest.mark.asyncio
+async def test_next_item_is_planned_ahead_while_current_pr_is_watched():
+    """앞 작업이 PR 감시(CI·리뷰 대기)에 들어가면 다음 작업 하나의 기획·디자인을 미리 시작한다"""
+    orch = Orchestrator()
+    gh = Mock(get_issues=Mock(return_value=[_item(10, 1, "development"), _item(11, 2), _item(12, 3)]))
+    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch.prepare_next_plan_item("o/r", _item(10, 1)["body"])
+    process.assert_awaited_once_with("pending", 11, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_item_planned_ahead_waits_before_development_until_its_turn():
+    """미리 기획한 작업은 차례가 오기 전에는 개발로 넘어가지 않는다 (코드는 한 번에 하나씩)"""
+    orch = Orchestrator()
+    task = Task(stage=Stage.PLANNING, issue_number=11, repo_owner="o", repo_name="r")
+    gh = Mock(
+        get_issue=Mock(return_value=_item(11, 2, "development")),
+        get_issues=Mock(return_value=[_item(10, 1, "development"), _item(11, 2, "development")]),
+    )
+    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch._advance(task, "o/r", {})
+    process.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_next_item_resumes_from_its_current_stage():
+    """앞 작업이 끝나면 다음 작업은 지금 단계부터 이어 간다 (기획이 끝났으면 바로 개발)"""
+    orch = Orchestrator()
+    gh = Mock(get_issues=Mock(return_value=[_item(11, 2, "development"), _item(12, 3)]))
+    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch.start_next_plan_item("o/r", _item(10, 1)["body"])
+    process.assert_awaited_once_with("development", 11, "o/r")
+
+
+def test_plan_items_drop_foreign_letters_and_deploy_tasks():
+    """모델이 쓴 ROADMAP의 다른 나라 글자(예: 인пут)는 지우고, 아직 하지 않는 배포 작업은 넣지 않는다"""
+    md = "## Phase 1\n- [ ] 공통 컴포넌트(버튼·인пут) 구축\n- [ ] Vercel 프로덕션 배포 파이프라인\n- [ ] 목록 화면\n"
+    titles = [t for t, _ in pf.plan_items(md)]
+    assert titles[1] == "공통 컴포넌트(버튼·인) 구축"  # 0번은 디자인 기준 작업
+    assert all("п" not in t for t in titles)
+    assert not any("배포" in t for t in titles)
+    assert "목록 화면" in titles

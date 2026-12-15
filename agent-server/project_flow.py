@@ -63,6 +63,10 @@ def plan_body(form_data: Dict[str, Any], description: str) -> str:
     )
 
 
+def _stage_label(issue: Dict[str, Any]) -> Optional[str]:
+    return next((l.split("/", 1)[1] for l in issue.get("labels", []) if l.startswith("stage/")), None)
+
+
 def form_of(body: Optional[str]) -> Optional[ProjectForm]:
     m = FORM_RE.search(body or "")
     if not m:
@@ -143,9 +147,20 @@ def parse_roadmap(md: str) -> List[Tuple[str, str]]:
     return [(s, t) for s, t in items if t][:MAX_PLAN_ITEMS]
 
 
+# 한국어·영어·숫자·문장부호가 아닌 글자 (모델이 섞어 쓴 키릴·한자 등). 제목·본문에서 지운다
+_FOREIGN = re.compile(r"[\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\u0600-\u06FF\u0E00-\u0E7F]+")
+# 실제 웹 배포는 아직 하지 않으므로(2026-12-15 대표 결정) 배포 작업은 이슈로 만들지 않는다
+_DEPLOY_TASK = re.compile(r"배포|deploy|vercel|netlify|cloudflare|github pages", re.I)
+
+
+def _clean_text(text: str) -> str:
+    return re.sub(r"\s{2,}", " ", _FOREIGN.sub("", text)).strip()
+
+
 def plan_items(md: str) -> List[Tuple[str, str]]:
-    """만들 작업 이슈 (제목, 설명): 디자인 기준 작업이 없으면 맨 앞에 넣는다"""
-    tasks = parse_roadmap(md)
+    """만들 작업 이슈 (제목, 설명): 다른 나라 글자는 지우고 배포 작업은 빼며, 디자인 기준 작업이 없으면 맨 앞에 넣는다"""
+    tasks = [(_clean_text(s), _clean_text(t)) for s, t in parse_roadmap(md)]
+    tasks = [(s, t) for s, t in tasks if t and not _DEPLOY_TASK.search(t)]
     # 제목에는 접두사 없이 작업 내용만 쓴다 (어느 절의 작업인지는 본문에 남긴다)
     items = [(t[:120], f"ROADMAP `{s}`의 작업입니다.\n\n- {t}") for s, t in tasks]
     if not any(_DESIGN_TASK.search(t) for _, t in tasks):
@@ -296,16 +311,43 @@ class ProjectMixin:
             await self.process_stage("pending", created[0], repo)
 
     async def start_next_plan_item(self, repo: str, closed_body: Optional[str]):
-        """작업 이슈 하나가 끝나면 같은 계획의 다음 차례를 시작한다"""
+        """작업 이슈 하나가 끝나면 같은 계획의 다음 차례를 시작한다 (미리 기획을 마쳤으면 지금 단계부터 이어 간다)"""
         item = item_of(closed_body)
         if not item:
             return
         opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
         same = sorted(
-            ((it[1], i["number"]) for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0]),
+            ((it[1], i) for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0]),
+            key=lambda pair: pair[0],
         )
-        if same and not self._is_active(repo, same[0][1]):
-            await self.process_stage("pending", same[0][1], repo)
+        if same and not self._is_active(repo, same[0][1]["number"]):
+            nxt = same[0][1]
+            await self.process_stage(_stage_label(nxt) or "pending", nxt["number"], repo)
+
+    async def prepare_next_plan_item(self, repo: str, current_body: Optional[str]):
+        """앞 작업이 PR 감시(CI·리뷰 대기)에 들어가면, 다음 작업 하나의 대기 검토·기획·디자인을 미리 시작한다.
+        코드는 건드리지 않는 단계라 겹쳐도 충돌하지 않는다. 개발은 차례가 와야 시작한다(_advance가 막는다)"""
+        item = item_of(current_body)
+        if not item:
+            return
+        opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
+        later = sorted(
+            ((it[1], i) for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0] and it[1] > item[1]),
+            key=lambda pair: pair[0],
+        )
+        if not later:
+            return
+        nxt = later[0][1]
+        if (_stage_label(nxt) or "pending") == "pending" and not self._is_active(repo, nxt["number"]):
+            await self.process_stage("pending", nxt["number"], repo)
+
+    async def is_plan_item_turn(self, repo: str, body: Optional[str]) -> bool:
+        """작업 이슈가 지금 차례인지 (같은 계획에서 앞 차례가 열려 있지 않음). 작업 이슈가 아니면 항상 True"""
+        item = item_of(body)
+        if not item:
+            return True
+        opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
+        return not any((it := item_of(i.get("body"))) and it[0] == item[0] and it[1] < item[1] for i in opened)
 
 
 async def commit_base_docs(github: Any, repo: str, form: ProjectForm) -> str:

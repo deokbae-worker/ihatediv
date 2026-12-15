@@ -337,6 +337,10 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
             current = next((l.split("/", 1)[1] for l in issue.get("labels", []) if l.startswith("stage/")), None)
             if current and current != task.stage.value and current in {s.value for s in Stage}:
+                # 미리 기획한 ROADMAP 작업은 차례가 오기 전에는 개발로 넘어가지 않는다 (코드는 한 번에 하나씩)
+                if current in (Stage.DEVELOPMENT.value, Stage.QA.value) and not await self.is_plan_item_turn(repo, issue.get("body")):
+                    logger.info(f"이슈 #{task.issue_number}: 기획을 미리 마쳤고, 앞 작업이 끝나면 개발을 시작합니다")
+                    return
                 await self.process_stage(current, task.issue_number, repo, chained=True)
         except Exception as e:
             logger.warning(f"다음 단계 진행 실패 (이슈 #{task.issue_number}): {e}")
@@ -377,6 +381,9 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         try:
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
             use_review = not onboarding.step_of(issue.get("body"))
+            # ROADMAP 작업이면 CI·리뷰를 기다리는 동안 다음 작업의 기획·디자인을 미리 시작한다
+            if project_flow.item_of(issue.get("body")):
+                asyncio.create_task(self.prepare_next_plan_item(repo, issue.get("body")))
         except Exception as e:
             logger.warning(f"PR 감시: 이슈 조회 실패 (리뷰를 기다리는 기본값으로): {e}")
             use_review = True
