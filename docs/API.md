@@ -285,7 +285,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 저장소를 새로 만들고 끝까지 자동으로 진행한다. 본문 `{name, private?, description?, project?}`.
 - `name`: 영문·숫자·`.-_` 100자 이하(그 밖이면 400, 저장소를 만들지 않음). `private` 기본 `false`(공개)
 - `project`: `POST /api/issues`의 새 프로젝트 양식과 같다. 이 값으로 `templates/AGENTS.md`를 채운다
-- 응답 `{status, repo: "owner/name", issue}`. `issue`는 진행을 맡는 "[새 프로젝트] 프로젝트 준비와 계획" 이슈이며, 서버가 설정 → 개발 뼈대 → AGENTS.md → 문서 온보딩 → ROADMAP 작업 이슈 순으로 진행한다([WORKFLOW.md](WORKFLOW.md) 참고)
+- 응답 `{status, repo: "owner/name", issue}`. `issue`는 진행을 맡는 "[프로젝트 설정] 준비와 계획" 이슈이며, 서버가 설정 → 개발 뼈대 → AGENTS.md → 프로젝트 문서(ROADMAP·기본 문서) → ROADMAP 작업 이슈 순으로 진행한다([WORKFLOW.md](WORKFLOW.md) 참고)
 
 ### 저장소 목록 (`GET /api/repos`)
 `{repos: [{name, full_name, private, known}]}`. `known`은 대시보드가 이미 아는 저장소(`.env`의 `GITHUB_REPOS` 또는 `known_repos.json`)인지 나타내며, `false`면 이슈 등록 창이 새 프로젝트 양식을 보여 준다.

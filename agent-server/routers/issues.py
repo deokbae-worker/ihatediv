@@ -76,7 +76,7 @@ async def create_project(request: Request, api_key: str = Depends(verify_api_key
     remember_repo(repo)
     try:
         issue = await asyncio.to_thread(
-            orchestrator.github.create_issue, repo, "[새 프로젝트] 프로젝트 준비와 계획",
+            orchestrator.github.create_issue, repo, "[프로젝트 설정] 준비와 계획",
             project_flow.plan_body(form_data, description), ["priority/보통", "stage/pending"],
         )
     except Exception as e:
