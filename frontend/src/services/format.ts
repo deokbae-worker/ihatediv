@@ -17,3 +17,6 @@ export const formatKst = (iso: string) => {
   const p = Object.fromEntries(KST_PARTS.formatToParts(new Date(iso)).map(x => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 };
+
+// 서버가 이슈·코멘트에 넣는 숨은 표식(<!-- ... -->)은 GitHub처럼 화면에서도 감춘다
+export const stripMarkers = (text: string) => text.replace(/<!--[\s\S]*?-->/g, '').trim();
