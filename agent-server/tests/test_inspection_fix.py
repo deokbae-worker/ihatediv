@@ -343,3 +343,28 @@ async def test_auto_inspect_does_not_register_while_new_project_is_being_set_up(
     plan = [{"number": 1, "body": project_flow.plan_body({}, "")}]
     created, create, _ = await _auto(monkeypatch, _health("o/r", findings), open_issues=plan)
     assert created == [] and not create.await_count
+
+
+def test_snapshot_of_brand_new_repo_without_any_pull_requests():
+    """PR이 하나도 없는 새 저장소에서도 상태를 읽는다 (PyGithub 목록을 [:30]으로 자르면 IndexError: test-repo에서 발생)"""
+    from datetime import datetime, timezone
+    from git_client.client import GitHubClient
+
+    class EmptyPaged:
+        def __iter__(self):
+            return iter([])
+
+        def __getitem__(self, index):
+            raise IndexError("list index out of range")
+
+    gh = GitHubClient()
+    gh._check_rate_limit = lambda: None
+    gh.get_ci_status = Mock(return_value={"ci": "none", "review": "none", "failures": []})
+    gh._dependabot_alerts = Mock(return_value=None)
+    repo = Mock(default_branch="main", html_url="u", pushed_at=datetime.now(timezone.utc))
+    repo.get_pulls = Mock(return_value=EmptyPaged())
+    repo.get_latest_release = Mock(return_value=None)
+    repo.get_contents = Mock(return_value=None)
+    gh.client = Mock(get_repo=Mock(return_value=repo))
+    snap = gh.repo_snapshot("o/new")
+    assert snap["open_pulls"] == [] and snap["latest_pull"] is None

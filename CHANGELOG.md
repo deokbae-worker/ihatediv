@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.41.2 - 2026-12-15
+
+### 수정
+- PR이 하나도 없는 새 저장소의 상태를 읽다가 `list index out of range`로 멈추던 문제(test-repo 새 프로젝트 진행이 뼈대 단계에서 멈춤, 점검 탭에서도 "점검하지 못했습니다"로 나옴). PyGithub 목록을 `[:30]`으로 자르지 않고 앞에서 30개만 읽는다
+
 ## 0.41.1 - 2026-12-15
 
 ### 수정
