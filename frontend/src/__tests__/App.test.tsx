@@ -1,15 +1,27 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import App from '../App';
 
 // 백엔드 API 클라이언트 목킹 (App이 실제 사용하는 서비스)
 vi.mock('../services/api', () => ({
   PRIORITIES: ['높음', '보통', '낮음'],
+  HEALTH_LEVELS: ['심각', '경고', '주의', '정상'],
   // 보관한 이슈 목록이 없는 첫 방문 상태로 둔다
   issueCache: { read: () => null, write: vi.fn() },
   api: {
     getIssues: vi.fn().mockResolvedValue([]),
     getStatus: vi.fn().mockResolvedValue({ llm: 'healthy', current: null, queued: [], deliveries: [] }),
+    getRepoHealth: vi.fn().mockResolvedValue({
+      checked_at: '2026-12-15T01:00:00Z',
+      repos: [
+        {
+          repo: 'deokbae-worker/CineHouse', url: 'https://github.com/deokbae-worker/CineHouse', version: '0.1.0', release: 'v0.1.0',
+          open_pull_count: 0, latest_pull: { number: 9, title: '프로젝트 시작', url: 'https://github.com/x/pull/9', state: 'merged', created_at: '' },
+          ci: 'failure', level: '심각', findings: [{ level: '심각', text: 'main 브랜치 CI 실패 (frontend)' }]
+        }
+      ]
+    }),
     getRepos: vi.fn().mockResolvedValue([]),
     createIssue: vi.fn(),
     updateStage: vi.fn()
@@ -51,5 +63,31 @@ describe('App', () => {
   it('헤더는 스크롤해도 맨 위에 고정된다', () => {
     render(<App />);
     expect(screen.getByRole('banner')).toHaveClass('sticky', 'top-0');
+  });
+
+  it('현황·점검 탭을 헤더 안에 두고, 점검 탭에서 저장소 등급과 이상 항목을 보여 준다', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const header = screen.getByRole('banner');
+    const status = within(header).getByRole('tab', { name: '현황' });
+    expect(status).toHaveAttribute('aria-selected', 'true');
+
+    // 키보드: 오른쪽 화살표로 점검 탭으로 옮긴다
+    status.focus();
+    await user.keyboard('{ArrowRight}');
+    const inspect = screen.getByRole('tab', { name: '점검' });
+    expect(inspect).toHaveAttribute('aria-selected', 'true');
+    expect(inspect).toHaveFocus();
+    expect(window.location.hash).toBe('#inspect');
+
+    const panel = screen.getByRole('tabpanel', { name: '점검' });
+    expect(await within(panel).findByRole('link', { name: 'CineHouse' })).toBeInTheDocument();
+    expect(within(panel).getByText('v0.1.0')).toBeInTheDocument();
+    expect(within(panel).getByText(/main 브랜치 CI 실패/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '현황판' })).not.toBeInTheDocument();
+
+    await user.click(status);
+    expect(screen.getByRole('region', { name: '현황판' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
   });
 });

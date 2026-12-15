@@ -24,6 +24,15 @@ async function mockApi(page: Page) {
           comments: [{ user: 'bot', body: 'PR #9을 올렸습니다.', created_at: '2026-12-14T06:00:00' }],
           pulls: [{ number: 9, url: 'https://github.com/o/r/pull/9', state: 'open' }]
         });
+      case '/api/repo-health':
+        return json({
+          checked_at: '2026-12-15T01:00:00Z',
+          repos: [{
+            repo: 'deokbae-worker/movie', url: 'https://github.com/deokbae-worker/movie', version: '0.1.0', release: 'v0.1.0',
+            open_pull_count: 1, latest_pull: null, ci: 'none', level: '경고',
+            findings: [{ level: '경고', text: 'main 브랜치에 CI 검사가 없습니다' }]
+          }]
+        });
       default:
         return json({});
     }
@@ -64,3 +73,20 @@ test('비서를 누르면 알림이 열리고 Escape로 닫힌다', async ({ pag
   await expect(page.getByRole('region', { name: '비서 알림' })).toBeHidden();
   await expect(button).toBeFocused();
 });
+
+test('점검 탭에서 저장소 등급을 보고, 스크롤해도 탭이 위에 고정된다', async ({ page }) => {
+  await page.getByRole('tab', { name: '점검' }).click();
+  await expect(page).toHaveURL(/#inspect$/);
+  const panel = page.getByRole('tabpanel', { name: '점검' });
+  await expect(panel.getByRole('link', { name: 'movie' })).toBeVisible();
+  await expect(panel.getByText('main 브랜치에 CI 검사가 없습니다')).toBeVisible();
+
+  // 내용을 늘려 스크롤한 뒤에도 탭이 화면 맨 위에 보인다
+  await page.evaluate(() => {
+    document.body.style.minHeight = '3000px';
+    window.scrollTo(0, 1500);
+  });
+  const box = await page.getByRole('tab', { name: '현황' }).boundingBox();
+  expect(box && box.y).toBeLessThan(120);
+});
+

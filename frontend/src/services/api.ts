@@ -64,7 +64,31 @@ const issueActivitySchema = z.object({
   pulls: z.array(z.object({ number: z.number(), url: z.string(), state: z.string() }))
 });
 
+// 점검 화면: 저장소별 버전·PR 현황과 이상 항목 (등급 심각·경고·주의·정상)
+export const HEALTH_LEVELS = ['심각', '경고', '주의', '정상'] as const;
+const healthLevel = z.enum(HEALTH_LEVELS);
+const repoHealthSchema = z.object({
+  checked_at: z.string(),
+  repos: z.array(
+    z.object({
+      repo: z.string(),
+      url: z.string(),
+      version: z.string().nullable(),
+      release: z.string().nullable(),
+      open_pull_count: z.number(),
+      latest_pull: z
+        .object({ number: z.number(), title: z.string(), url: z.string(), state: z.string(), created_at: z.string() })
+        .nullable(),
+      ci: z.string().nullable(),
+      level: healthLevel,
+      findings: z.array(z.object({ level: healthLevel, text: z.string() }))
+    })
+  )
+});
+
 export type RepoInfo = z.infer<typeof repoInfoSchema>;
+export type HealthLevel = (typeof HEALTH_LEVELS)[number];
+export type RepoHealth = z.infer<typeof repoHealthSchema>;
 export type IssueActivity = z.infer<typeof issueActivitySchema>;
 
 /** 새 프로젝트 양식: 서버가 이 값으로 그 저장소의 AGENTS.md를 만든다 */
@@ -147,6 +171,11 @@ export const api = {
   async getIssueActivity(repo: string, number: number): Promise<IssueActivity> {
     const query = new URLSearchParams({ repo, number: String(number) });
     return request(`/issue-activity?${query}`, issueActivitySchema);
+  },
+
+  /** 저장소 점검 (refresh=true면 서버 캐시를 무시하고 새로 점검) */
+  async getRepoHealth(refresh = false): Promise<RepoHealth> {
+    return request(`/repo-health${refresh ? '?refresh=true' : ''}`, repoHealthSchema);
   },
 
   /** 비서용 서버 현황 조회 */
