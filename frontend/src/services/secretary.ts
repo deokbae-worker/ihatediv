@@ -1,6 +1,7 @@
 import type { ApiIssue, RepoHealth, ServerStatus } from './api';
 import { displayRepo, issueAnchor, issueRef, QA_ANCHOR, repoAnchor } from './format';
 import { AGENT_STAGES, STAGE_NAMES } from './stages';
+import { findingIssue } from './inspection';
 
 export type AlertKind = '이상' | '긴급' | '병목' | '점검';
 
@@ -92,11 +93,14 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, hea
     }
   }
 
-  // 점검: 심각·경고 등급 저장소 (주의는 급하지 않아 점검 탭에서만 본다). 누르면 점검 탭의 그 저장소로 간다
+  // 점검: 심각·경고 항목 중 아직 아무도 맡지 않은 것만 알린다 (주의는 급하지 않아 점검 탭에서만 본다).
+  // 이미 이슈로 등록됐거나 24시간 안에 처리된 항목은 서버가 맡고 있으므로 알리지 않는다. 누르면 점검 탭의 그 저장소로 간다
   for (const r of health?.repos ?? []) {
-    if (r.level !== '심각' && r.level !== '경고') continue;
-    const first = r.findings[0]?.text ?? '';
-    alerts.push({ kind: '점검', text: `${displayRepo(r.repo)} ${r.level}: ${first}`, target: { tab: 'inspect', anchor: repoAnchor(r.repo) } });
+    const unhandled = r.findings.find(
+      f => (f.level === '심각' || f.level === '경고') && !findingIssue(issues, r.repo, f.text, now)
+    );
+    if (!unhandled) continue;
+    alerts.push({ kind: '점검', text: `${displayRepo(r.repo)} ${unhandled.level}: ${unhandled.text}`, target: { tab: 'inspect', anchor: repoAnchor(r.repo) } });
   }
 
   return alerts;

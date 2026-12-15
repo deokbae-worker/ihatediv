@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, HEALTH_LEVELS, type ApiIssue, type HealthLevel, type IssuePriority, type RepoHealth } from '../services/api';
 import { displayRepo, issueRef, repoAnchor } from '../services/format';
+import { findingIssue, findingKey, findingMarker } from '../services/inspection';
 
 // 등급 색: 심각 빨강, 경고 주황, 주의 노랑, 정상 기본 초록 (어두운 바탕에서 대비 4.5:1 이상인 400 단계)
 const LEVEL_CLASS: Record<HealthLevel, string> = {
@@ -12,13 +13,6 @@ const LEVEL_CLASS: Record<HealthLevel, string> = {
 
 // 점검 항목으로 이슈를 만들 때의 중요도
 const LEVEL_PRIORITY: Record<HealthLevel, IssuePriority> = { 심각: '높음', 경고: '보통', 주의: '낮음', 정상: '낮음' };
-
-// 같은 항목의 이슈를 다시 만들지 않도록 본문에 남기는 표식.
-// 바뀌는 부분(: 또는 ( 뒤의 PR 번호·검사 이름)은 빼고, 건수·일수 같은 숫자는 N으로 바꿔 항목 종류만 남긴다
-const findingKey = (text: string) => text.split(/[:(]/)[0].replace(/\d+(\.\d+)*/g, 'N').trim();
-// 처리돼 닫힌 점검 이슈를 "처리됨"으로 보이는 기간 (서버의 재등록 대기 24시간과 같다)
-const HANDLED_WINDOW_MS = 24 * 60 * 60 * 1000;
-const findingMarker = (text: string) => `<!-- inspection: ${findingKey(text)} -->`;
 
 const PR_STATE: Record<string, string> = { open: '진행 중', closed: '닫힘', merged: '병합됨' };
 const CI_STATE: Record<string, string> = { success: '통과', failure: '실패', pending: '진행 중', none: '없음' };
@@ -41,22 +35,18 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
   // 이 화면에서 방금 등록한 이슈 (저장소|항목 → 번호). 이슈 목록이 새로 읽히기 전에도 버튼을 '등록됨'으로 바꿔 두 번 누르지 못하게 한다
   const [registered, setRegistered] = useState<Record<string, number>>({});
 
-  // 같은 항목이 최근에 처리돼 닫힌 점검 이슈 (서버 자동 점검도 이 시간 안에는 다시 등록하지 않는다)
-  const handledIssue = (repo: string, text: string) =>
-    issues.find(
-      i =>
-        i.repo === repo &&
-        i.stage === 'closed' &&
-        (i.body ?? '').includes(findingMarker(text)) &&
-        !!i.closed_at &&
-        Date.now() - Date.parse(i.closed_at) < HANDLED_WINDOW_MS
-    );
+  // 같은 항목이 최근에 처리돼 닫힌 점검 이슈 (서버 자동 점검도 이 시간 안에는 다시 등록하지 않는다. 비서와 같은 판단)
+  const handledIssue = (repo: string, text: string) => {
+    const found = findingIssue(issues, repo, text, Date.now());
+    return found?.state === 'handled' ? found.issue : undefined;
+  };
 
-  // 같은 저장소에 같은 점검 항목 표식을 가진 열린 이슈
+  // 같은 저장소에 같은 점검 항목 표식을 가진 열린 이슈 (이 화면에서 방금 등록한 것 포함)
   const existingIssue = (repo: string, text: string): { repo: string; id: number } | undefined => {
     const local = registered[`${repo}|${findingKey(text)}`];
     if (local) return { repo, id: local };
-    return issues.find(i => i.repo === repo && i.stage !== 'closed' && (i.body ?? '').includes(findingMarker(text)));
+    const found = findingIssue(issues, repo, text, Date.now());
+    return found?.state === 'open' ? found.issue : undefined;
   };
 
   // 점검 항목으로 이슈를 만든다. 등록하면 대기 검토부터 에이전트가 이어서 처리한다

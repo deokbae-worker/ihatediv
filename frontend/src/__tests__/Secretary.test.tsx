@@ -69,6 +69,31 @@ describe('secretaryAlerts', () => {
     expect(alerts[2].text).toBe('r0 심각: 항목0');
   });
 
+  it('점검 항목이 이미 이슈로 등록됐거나 24시간 안에 처리됐으면 알리지 않고, 아무도 안 맡은 항목만 알린다', () => {
+    const now = Date.parse('2026-12-15T07:00:00Z');
+    const repo = 'deokbae-worker/CineHouse';
+    const health = {
+      checked_at: '',
+      repos: [{
+        repo, url: '', version: null, release: null, open_pull_count: 0, latest_pull: null, ci: null, level: '심각' as const,
+        findings: [
+          { level: '심각' as const, text: '의존성 보안 경고 높음 이상 4건' },
+          { level: '경고' as const, text: '의존성 보안 경고 보통 14건' },
+          { level: '경고' as const, text: 'main 브랜치에 CI 검사가 없습니다 (자동 병합의 안전장치가 없음)' }
+        ]
+      }]
+    };
+    const handled: ApiIssue = { ...issue(14, 'closed', '높음'), body: '<!-- inspection: 의존성 보안 경고 높음 이상 N건 -->', closed_at: '2026-12-15T04:00:00Z' };
+    const open: ApiIssue = { ...issue(15, 'development'), body: '<!-- inspection: 의존성 보안 경고 보통 N건 -->' };
+    const alerts = secretaryAlerts({ ...base, now, issues: [handled, open], status: { ...idle, deliveries: [`${repo}#15`] }, health });
+    expect(alerts).toEqual([expect.objectContaining({ kind: '점검', text: 'CineHouse 경고: main 브랜치에 CI 검사가 없습니다 (자동 병합의 안전장치가 없음)' })]);
+
+    // 셋 다 맡겨져 있으면 점검 알림이 없다
+    const ci: ApiIssue = { ...issue(16, 'development'), body: '<!-- inspection: main 브랜치에 CI 검사가 없습니다 -->' };
+    const none = secretaryAlerts({ ...base, now, issues: [handled, open, ci], status: { ...idle, deliveries: [`${repo}#15`, `${repo}#16`] }, health });
+    expect(none.filter(a => a.kind === '점검')).toEqual([]);
+  });
+
   it('이상을 긴급보다 먼저 알린다 (LLM 꺼짐, QA 대기, 중요도 높음)', () => {
     const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'qa'), issue(4, 'pending', '높음')], status: { ...idle, llm: 'unhealthy' } });
     expect(alerts.map(a => a.kind)).toEqual(['이상', '긴급', '긴급']);
