@@ -110,14 +110,17 @@ async def handle_start(github: Any, repo: str, key: str) -> tuple:
     return MANUAL, f"{done} 그런데 다시 점검해도 항목이 남아 있습니다. 저장소에서 확인해 주세요."
 
 
-async def _handle_stale_prs(github: Any, repo: str) -> tuple:
-    """오래 열린 PR 정리: 봇 PR(Dependabot 등)은 CI가 통과했으면 병합하고, 에이전트 PR은 복구 순찰에 맡긴다.
-    사람이 연 PR이나 CI가 통과하지 않은 봇 PR만 대표에게 넘긴다"""
+async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
+    """열린 PR 정리 → (병합한 번호, 에이전트 PR 번호, 남은 PR 설명)
+
+    min_days보다 오래 열린 PR만 본다. 봇 PR(Dependabot 등)은 CI가 통과했으면 병합하고, 에이전트 PR은 복구 순찰에 맡긴다.
+    사람이 연 PR이나 CI가 통과하지 않은 봇 PR은 남긴다.
+    """
     snap = await asyncio.to_thread(github.repo_snapshot, repo)
     now = datetime.now(timezone.utc)
-    stale = [p for p in snap.get("open_pulls", []) if _days_since(p["created_at"], now) > STALE_PR_DAYS]
+    pulls = [p for p in snap.get("open_pulls", []) if _days_since(p["created_at"], now) >= min_days]
     merged, agent, left = [], [], []
-    for p in stale:
+    for p in pulls:
         info = await asyncio.to_thread(github.get_pr_info, repo, p["number"])
         if info["branch"].startswith("agent/issue-"):
             agent.append(p["number"])
@@ -134,6 +137,12 @@ async def _handle_stale_prs(github: Any, repo: str) -> tuple:
             merged.append(p["number"])
         else:
             left.append(f"#{p['number']} ({result.get('message')})")
+    return merged, agent, left
+
+
+async def _handle_stale_prs(github: Any, repo: str) -> tuple:
+    """점검의 "오래 열린 PR" 항목 처리: 정리하고 사람이 볼 PR만 대표에게 넘긴다"""
+    merged, agent, left = await tidy_pulls(github, repo, min_days=STALE_PR_DAYS)
     lines = []
     if merged:
         lines.append("CI가 통과한 봇 PR을 병합했습니다: " + ", ".join(f"#{n}" for n in merged))

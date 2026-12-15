@@ -120,8 +120,13 @@ class DeliveryPipeline:
                 return await self._merge(repo, pr_number, round_no)
 
             if round_no >= cfg["max_fix_rounds"]:
-                what = "CI 실패" if failures else "CodeRabbit 지적"
-                return DeliveryResult(False, f"{what}이 {cfg['max_fix_rounds']}번 고친 뒤에도 남아 있어 멈췄습니다", round_no)
+                if failures:
+                    return DeliveryResult(False, f"CI 실패가 {cfg['max_fix_rounds']}번 고친 뒤에도 남아 있어 멈췄습니다", round_no)
+                # CI는 통과했고 리뷰 지적만 남았다: 지적은 고칠 때마다 새로 나올 수 있어 한도 뒤에는 병합한다 (CI가 안전장치)
+                result = await self._merge(repo, pr_number, round_no)
+                if result.merged:
+                    result.message = f"CI 통과, {cfg['max_fix_rounds']}번 고친 뒤 남은 리뷰 지적 {len(feedback)}건은 PR에 남기고 병합했습니다"
+                return result
 
             await self._say(
                 f"수정 {round_no + 1}회차: CI 실패 {len(failures)}건, CodeRabbit 지적 {len(feedback)}건을 반영합니다."

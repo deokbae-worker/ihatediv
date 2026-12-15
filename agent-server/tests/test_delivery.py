@@ -305,3 +305,15 @@ async def test_merged_normal_priority_issue_closes_without_qa():
     set_state.assert_called_once_with("o/r", 3, "closed")
     process.assert_not_awaited()
     assert "자동 종료" in comment.call_args.args[2]
+
+
+@pytest.mark.asyncio
+async def test_merges_when_only_review_comments_remain_after_max_rounds():
+    """CI가 통과했고 남은 것이 CodeRabbit 지적뿐이면 한도 뒤에는 병합한다 (지적이 끝없이 나와 대표를 부르지 않게. CI가 안전장치)"""
+    comment = {"id": 1, "path": "a.py", "line": 1, "body": "nit"}
+    gh = make_github([OK], feedback_rounds=[[comment], [{**comment, "id": 2}], [{**comment, "id": 3}]])
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert result.merged and fixer.await_count == 2
+    assert "남은 리뷰 지적 1건" in result.message
+    gh.squash_merge_pr.assert_called_once_with("o/r", 10)
