@@ -6,6 +6,7 @@ OpenAI 호환 API 클라이언트 (LM Studio / Ollama)
 
 import os
 import asyncio
+from datetime import datetime, timedelta, timezone
 from openai import AsyncOpenAI, APIError, APITimeoutError, RateLimitError
 from typing import List, Dict, Optional, Tuple
 from logger import get_logger
@@ -18,6 +19,15 @@ def _is_load_failure(error: Exception) -> bool:
     """LM Studio가 모델을 올리다 실패한 오류인지 (다른 모델로 바꾸는 도중 겹치면 생긴다: 잠시 뒤 다시 하면 된다)"""
     text = str(error)
     return "Failed to load model" in text or "Engine protocol startup was aborted" in text
+
+
+def with_today(messages: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """system 지시문 끝에 오늘 날짜(한국 시간)를 붙인다. 모델은 오늘을 몰라 문서 날짜를 지어내기 때문이다"""
+    today = datetime.now(timezone(timedelta(hours=9))).strftime("%Y-%m-%d")
+    note = f"\n\n오늘 날짜는 {today}(한국 시간)입니다. 문서의 기준 일자·작성일·일정은 이 날짜를 기준으로 씁니다."
+    if messages and messages[0].get("role") == "system":
+        return [{**messages[0], "content": messages[0]["content"] + note}, *messages[1:]]
+    return [{"role": "system", "content": note.strip()}, *messages]
 
 
 class LLMClient:
@@ -43,9 +53,10 @@ class LLMClient:
         self.api_key = os.getenv("LLM_API_KEY", "lm-studio")  # 로컬이므로 더미
         self.client = AsyncOpenAI(base_url=self.base_url, api_key=self.api_key)
         self.max_retries = max_retries
-        self.timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "600"))
-        # 문서 여러 개나 긴 코드는 4096토큰을 넘어 잘리므로 기본을 넉넉히 둔다 (생각하기를 켠 모델은 생각 토큰도 포함)
-        self.max_tokens = int(os.getenv("LLM_MAX_TOKENS", "16384"))
+        # 32768토큰을 초당 약 58토큰으로 만들면 9분 반쯤 걸리므로 대기 한도를 그보다 넉넉히 둔다
+        self.timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "1200"))
+        # 생각하기를 끌 수 없는 개발 모델은 생각에만 16384토큰을 다 써 본문이 비는 일이 있어 기본을 32768로 둔다 (생각 토큰 포함)
+        self.max_tokens = int(os.getenv("LLM_MAX_TOKENS", "32768"))
         self.temperature = float(os.getenv("LLM_TEMPERATURE", "0.7"))
         self.base_delay = base_delay
         # 모델 적재 실패 뒤 기다리는 시간(초): 앞 모델이 내려가고 새 모델이 올라갈 여유
@@ -64,14 +75,18 @@ class LLMClient:
                 async with self._call_lock():
                     response = await self.client.chat.completions.create(
                         model=model,
-                        messages=messages,
+                        messages=with_today(messages),
                         temperature=self.temperature,
                         max_tokens=self.max_tokens,
                         # 로컬 모델은 JIT 로드(수십 초)와 긴 답변(수 분)이 있어 넉넉히 둔다. 환경변수로 조절
                         timeout=self.timeout
                     )
                 
-                return response.choices[0].message.content
+                choice = response.choices[0]
+                # 생각만 하다 한도에 걸려 본문이 비면 원인을 로그에 남긴다 (호출한 쪽은 빈 응답으로 실패를 알린다)
+                if not (choice.message.content or "").strip() and choice.finish_reason == "length":
+                    logger.warning(f"출력 한도({self.max_tokens}토큰)에 걸려 본문 없이 끝났습니다 (모델: {model})")
+                return choice.message.content
                 
             except RateLimitError as e:
                 # Rate limit 오류: 지수 백오프로 재시도
