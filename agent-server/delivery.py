@@ -9,6 +9,7 @@ GitHub 호출은 동기 라이브러리라 스레드로 실행하고, 시간 관
 """
 
 import asyncio
+import re
 import os
 import time
 from dataclasses import dataclass
@@ -47,6 +48,22 @@ NO_CI_REQUEST = (
 )
 
 
+# CodeRabbit 인라인 지적의 심각도 (아이콘 뒤 첫 단어: Critical·Major·Minor·Trivial 등)
+_SEVERITY = re.compile(r"</picture>\s*(Critical|Major|Minor|Trivial|Nitpick|Info)\b", re.I)
+# 고치는 심각도 (그 밖은 PR에 남겨 둔다)
+FIX_SEVERITIES = {"critical", "major"}
+
+
+def important_feedback(feedback: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """고칠 지적만: Critical·Major, 그리고 심각도 표시가 없는 지적 (모르면 중요하다고 본다)"""
+    kept = []
+    for f in feedback:
+        m = _SEVERITY.search(f.get("body") or "")
+        if not m or m.group(1).lower() in FIX_SEVERITIES:
+            kept.append(f)
+    return kept
+
+
 # 충돌 때문에 기본 브랜치를 합쳐 넣는 최대 횟수 (감시 한 번에)
 MAX_BRANCH_UPDATES = 2
 
@@ -73,8 +90,11 @@ class DeliveryPipeline:
         progress: Optional[Callable[[str], Awaitable[None]]] = None,
         is_active: Optional[Callable[[], Awaitable[bool]]] = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        use_review: bool = True,
     ):
         self.github = github
+        # False면 CodeRabbit 리뷰를 기다리지도 반영하지도 않는다 (서버가 정해진 방식으로 만드는 초기 세팅 PR: CI만 본다)
+        self.use_review = use_review
         self.fixer = fixer
         self._progress = progress
         self._is_active = is_active
@@ -88,13 +108,14 @@ class DeliveryPipeline:
             except Exception as e:
                 logger.warning(f"배포 진행 알림 실패 (무시): {e}")
 
-    async def run(self, repo: str, issue_number: int, pr_number: int, branch: str) -> DeliveryResult:
+    async def run(self, repo: str, issue_number: int, pr_number: int, branch: str, start_round: int = 0) -> DeliveryResult:
+        """start_round: 이어 갈 때 앞서 고친 횟수 (서버를 다시 켜도 한도를 다시 세지 않게)"""
         cfg = _cfg()
         seen: Set[int] = set()  # 이미 반영한 CodeRabbit 코멘트 (같은 지적을 다시 고치지 않도록)
         ci_requested = False    # CI 구축을 한 번 요청했는지
         branch_updates = 0      # 충돌 때문에 기본 브랜치를 합쳐 넣은 횟수
 
-        for round_no in range(cfg["max_fix_rounds"] + 1):
+        for round_no in range(min(start_round, cfg["max_fix_rounds"]), cfg["max_fix_rounds"] + 1):
             # 사용자가 카드를 다른 단계로 옮겼다면 더 진행하지 않는다
             if self._is_active and not await self._is_active():
                 return DeliveryResult(False, "이슈가 개발 및 배포 단계를 벗어나 감시를 멈췄습니다", round_no, aborted=True)
@@ -132,8 +153,15 @@ class DeliveryPipeline:
                     return DeliveryResult(False, "CI 워크플로를 만들거나 푸시하지 못했습니다", round_no + 1)
                 continue
 
-            feedback = await asyncio.to_thread(self.github.get_review_feedback, repo, pr_number, "coderabbitai", seen)
-            seen.update(f["id"] for f in feedback)
+            if self.use_review:
+                all_feedback = await asyncio.to_thread(self.github.get_review_feedback, repo, pr_number, "coderabbitai", seen)
+                seen.update(f["id"] for f in all_feedback)
+                # Critical·Major만 고친다. Minor 이하(표현·취향)는 PR에 남겨 두고 고치느라 시간을 쓰지 않는다
+                feedback = important_feedback(all_feedback)
+                if len(feedback) < len(all_feedback):
+                    await self._say(f"CodeRabbit 지적 {len(all_feedback)}건 중 사소한 {len(all_feedback) - len(feedback)}건은 고치지 않고 PR에 남겨 둡니다.")
+            else:
+                feedback = []
             failures = checks["failures"] if checks["ci"] == "failure" else []
 
             if not failures and not feedback:
@@ -173,7 +201,7 @@ class DeliveryPipeline:
 
             # 검사가 하나도 안 보이면 등록될 시간을 준다 (그냥 "검사 없음"으로 보고 병합하지 않도록)
             ci_done = status["ci"] in ("success", "failure") or (status["ci"] == "none" and elapsed >= cfg["ci_grace"])
-            review_done = (
+            review_done = not self.use_review or (
                 status["review"] == "done"
                 or (status["review"] == "none" and elapsed >= cfg["review_grace"])
                 or elapsed >= cfg["review_timeout"]

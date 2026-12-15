@@ -40,7 +40,8 @@ agent-server/
 ├── after_merge.py       # 병합 뒤 처리: 자동 종료·자동 QA, 점검 이슈 사전 처리, 봇 PR 수정 (Orchestrator가 물려받음)
 ├── task_types.py        # Stage·Task와 코멘트 머리말 상수
 ├── project_flow.py      # 새 프로젝트 자동 진행 (Orchestrator가 물려받음)
-├── scaffold.py          # 개발 뼈대: 공식 생성 도구 + 잠금 파일 + CI + dependabot.yml
+├── scaffold.py          # 개발 뼈대: 공식 생성 도구 + 잠금 파일 + CI + dependabot.yml + .coderabbit.yaml
+├── project_docs.py      # 새 프로젝트 기본 문서 5종 (양식·package.json으로, 모델 없음)
 ├── delivery.py          # 개발 및 배포: PR의 CI·CodeRabbit 감시, 수정 요청, 병합 (CI가 없으면 병합 대신 CI 추가 요청)
 ├── auto_qa.py           # 자동 QA: 중요도 높음 이슈 병합 뒤 기본 브랜치 CI 확인
 ├── inspection_fix.py    # 점검 이슈 자동 처리: 재점검, 설정 API 조치, Dependabot 보안 업데이트, 봇 PR 정리

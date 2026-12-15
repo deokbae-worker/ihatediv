@@ -27,7 +27,7 @@ if [ "${1:-start}" != "status" ] && [ -z "$IHD_SERVERS_LOCK_HELD" ]; then
   trap 'rmdir "$SERVERS_LOCK" 2>/dev/null' EXIT
 fi
 
-# 에이전트가 지금 실행 중이거나 대기열에 작업이 있으면 그 내용을 출력하고 0을 돌려준다 (서버가 꺼져 있으면 1)
+# 에이전트가 지금 실행 중이거나, 대기열에 작업이 있거나, 모델이 PR을 고치는 중이면 그 내용을 출력하고 0을 돌려준다 (서버가 꺼져 있으면 1)
 busy_work() {
   local key
   key=$(grep '^IHATEDIV_API_KEY=' "$PROJECT_DIR/agent-server/.env" 2>/dev/null | head -1 | cut -d'=' -f2- | tr -d "\"'")
@@ -37,13 +37,15 @@ try:
     d = json.load(sys.stdin)
 except Exception:
     sys.exit(1)
-cur, queued = d.get("current"), d.get("queued") or []
-if not cur and not queued:
+cur, queued, fixing = d.get("current"), d.get("queued") or [], d.get("fixing") or []
+if not cur and not queued and not fixing:
     sys.exit(1)
 if cur:
     print("  실행 중:", cur.get("repo"), "#" + str(cur.get("issue")), "(" + str(cur.get("stage")) + ")")
 for q in queued:
     print("  대기열:", q)
+for f in fixing:
+    print("  PR 수정 중:", f)
 '
 }
 

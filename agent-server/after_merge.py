@@ -50,7 +50,7 @@ class AfterMergeMixin:
             await progress("CI가 실패해 개발 에이전트가 고칩니다. CI가 통과하면 병합합니다.")
         agent = self.get_agent(Stage.DEVELOPMENT)
         try:
-            result = await DeliveryPipeline(self.github, agent.fix_pull_request, progress, None).run(repo, pr_number, pr_number, branch)
+            result = await DeliveryPipeline(self.github, self.tracked_fixer(repo, pr_number, agent.fix_pull_request), progress, None).run(repo, pr_number, pr_number, branch)
         except Exception as e:
             result = DeliveryResult(False, f"수정 중 오류가 났습니다: {e}")
         if result.merged:

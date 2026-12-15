@@ -122,6 +122,19 @@ updates:
 """
 
 
+# CodeRabbit 설정: 한국어로 리뷰하고, 사소한 지적을 줄이며(chill), 잠금 파일·문서는 리뷰하지 않는다 (PR 감시 시간을 줄이려고)
+CODERABBIT_YML = """# CodeRabbit 리뷰 설정 (ihatediv가 만듦)
+language: "ko-KR"
+reviews:
+  profile: chill
+  path_filters:
+    - "!**/package-lock.json"
+    - "!**/pnpm-lock.yaml"
+    - "!**/yarn.lock"
+    - "!**/*.md"
+"""
+
+
 def build_scaffold(repo_path: Path, form: ProjectForm) -> List[str]:
     """작업 폴더(저장소 클론)에 뼈대를 만든다. 쓴 최상위 항목 목록을 돌려준다"""
     env = _env()
@@ -151,12 +164,13 @@ def build_scaffold(repo_path: Path, form: ProjectForm) -> List[str]:
     workflows.mkdir(parents=True, exist_ok=True)
     (workflows / "ci.yml").write_text(ci_workflow(form.package_manager, scripts, pnpm_version), encoding="utf-8")
     (repo_path / ".github" / "dependabot.yml").write_text(DEPENDABOT_YML, encoding="utf-8")
+    (repo_path / ".coderabbit.yaml").write_text(CODERABBIT_YML, encoding="utf-8")
     gitignore = repo_path / ".gitignore"
     if "node_modules" not in (gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""):
         with open(gitignore, "a", encoding="utf-8") as f:
             f.write("\nnode_modules/\n")
     shutil.rmtree(repo_path / "node_modules", ignore_errors=True)
-    return written + [".github"]
+    return written + [".github", ".coderabbit.yaml"]
 
 
 def has_scaffold(package_json: Optional[str]) -> bool:

@@ -89,7 +89,7 @@ def _github(comments, opened=(), package_json="", roadmap=""):
 async def test_resume_skips_finished_steps_and_starts_docs():
     """설정·뼈대·AGENTS.md가 끝났으면 문서 온보딩(2단계)부터 이어 간다"""
     orch = Orchestrator()
-    gh = _github([pf.SETUP_DONE + "\n\nx", pf.SCAFFOLD_DONE + "\n\nx", pf.AGENTS_DONE + "\n\nx"])
+    gh = _github([pf.SETUP_DONE + "\n\nx", pf.SCAFFOLD_DONE + "\n\nx", pf.AGENTS_DONE + "\n\nx", pf.BASE_DOCS_DONE + "\n\nx"])
     with patch.object(orch, "github", gh), \
          patch.object(orch, "create_onboarding_issue", new=AsyncMock(return_value={"number": 7})) as onboard, \
          patch.object(orch, "_ensure_scaffold", new=AsyncMock()) as scaffold:
@@ -102,7 +102,7 @@ async def test_resume_skips_finished_steps_and_starts_docs():
 @pytest.mark.asyncio
 async def test_after_docs_roadmap_becomes_items_and_first_starts():
     orch = Orchestrator()
-    done = [h + "\n\nx" for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE, pf.DOCS_STARTED)]
+    done = [h + "\n\nx" for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE, pf.BASE_DOCS_DONE, pf.DOCS_STARTED)]
     gh = _github(done, roadmap=CHECK_ROADMAP)
     with patch.object(orch, "github", gh), \
          patch.object(orch, "process_stage", new=AsyncMock()) as process, \
@@ -118,7 +118,7 @@ async def test_after_docs_roadmap_becomes_items_and_first_starts():
 @pytest.mark.asyncio
 async def test_waits_while_docs_onboarding_is_open():
     orch = Orchestrator()
-    done = [h + "\n\nx" for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE, pf.DOCS_STARTED)]
+    done = [h + "\n\nx" for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE, pf.BASE_DOCS_DONE, pf.DOCS_STARTED)]
     gh = _github(done, opened=[{"number": 8, "body": "<!-- onboarding:3 parent:5 -->"}])
     with patch.object(orch, "github", gh):
         await orch._project_steps("o/r", 5)
@@ -213,3 +213,46 @@ def test_pr_title_drops_issue_prefix_and_picks_type_by_files():
     assert title("[프로젝트 설정] 전체 작업 계획 작성 (ROADMAP)", ["docs/ROADMAP.md", "CHANGELOG.md"]) == "docs: 전체 작업 계획 작성 (ROADMAP)"
     assert title("[점검] 의존성 자동 업데이트 설정이 없습니다", [".github/dependabot.yml"]) == "feat: 의존성 자동 업데이트 설정이 없습니다"
     assert title("목록 화면", ["src/App.tsx", "README.md"]) == "feat: 목록 화면"
+
+
+
+@pytest.mark.asyncio
+async def test_base_docs_are_made_by_server_in_one_pr_before_roadmap():
+    """기본 문서 5종은 모델 없이 서버가 한 PR로 만들고, 그다음 ROADMAP만 모델에게 맡긴다"""
+    orch = Orchestrator()
+    gh = _github([h + "\n\nx" for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE)], package_json='{"scripts": {"dev": "vite", "build": "vite build", "lint": "oxlint"}}')
+    gh.default_branch = Mock(return_value="main")
+    gh.create_pr = Mock(return_value={"number": 9})
+    gh.squash_merge_pr = Mock(return_value={"merged": True})
+    with patch.object(orch, "github", gh), \
+         patch.object(orch, "create_onboarding_issue", new=AsyncMock(return_value={"number": 10})) as onboard:
+        await orch._project_steps("o/r", 5)
+    paths = [c.args[1] for c in gh.put_file.call_args_list]
+    assert paths == ["README.md", "CHANGELOG.md", "CLAUDE.md", "docs/DEVELOPMENT.md", "docs/DEPLOYMENT.md"]
+    readme = gh.put_file.call_args_list[0].args[2]
+    assert "npm run lint" in readme and "npm run dev" in readme
+    onboard.assert_awaited_once_with("o/r", 2, 5)
+
+
+@pytest.mark.asyncio
+async def test_roadmap_is_the_last_doc_step_for_new_projects():
+    """새 프로젝트는 ROADMAP(2단계)이 끝나면 3단계를 만들지 않고 계획 이슈를 이어서 진행한다"""
+    import onboarding
+    orch = Orchestrator()
+    with patch.object(orch, "_is_project_plan", new=AsyncMock(return_value=True)), \
+         patch.object(orch, "create_onboarding_issue", new=AsyncMock()) as create, \
+         patch.object(orch.github, "add_comment"), \
+         patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch.finish_onboarding_step("o/r", onboarding.issue_spec(2, parent=5)["body"])
+    create.assert_not_awaited()
+    process.assert_awaited_once_with("pending", 5, "o/r")
+
+
+def test_base_docs_content_uses_form_and_scripts():
+    import project_docs
+    form = pf.ProjectForm.parse({"overview": "영화 앱", "stack": ["Vue"], "package_manager": "pnpm", "features": ["검색"]})
+    docs = project_docs.base_docs("o/movie", form, '{"scripts": {"dev": "vite", "test": "vitest"}}', today="2026-12-15")
+    assert docs["CLAUDE.md"] == "@AGENTS.md\n"
+    assert "## 0.1.0 - 2026-12-15" in docs["CHANGELOG.md"]
+    assert "# movie" in docs["README.md"] and "영화 앱" in docs["README.md"] and "- 검색" in docs["README.md"]
+    assert "`pnpm test`" in docs["docs/DEVELOPMENT.md"] and "Vue, TypeScript" in docs["README.md"]

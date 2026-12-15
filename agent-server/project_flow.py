@@ -32,6 +32,7 @@ ITEM_RE = re.compile(r"<!--\s*plan-item:\s*parent=(\d+)\s+order=(\d+)\s*-->")
 SETUP_DONE = "## 🏗️ 저장소 설정 완료"
 SCAFFOLD_DONE = "## 🏗️ 개발 뼈대 병합"
 AGENTS_DONE = "## 🏗️ AGENTS.md 준비"
+BASE_DOCS_DONE = "## 🏗️ 기본 문서 준비"
 DOCS_STARTED = "## 🏗️ 문서 작성 시작"
 PLAN_DONE = "## 🗺️ 로드맵 작업 등록"
 SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
@@ -207,10 +208,16 @@ class ProjectMixin:
             note = await commit_agents_md(github, repo, form)
             await self._say(repo, issue_number, AGENTS_DONE, note)
 
+        if BASE_DOCS_DONE not in done:
+            # 양식과 package.json만으로 정확히 만들 수 있는 기본 문서는 모델 없이 서버가 만든다 (빠르고 리뷰 지적이 적다)
+            note = await commit_base_docs(github, repo, form)
+            await self._say(repo, issue_number, BASE_DOCS_DONE, note)
+
         if DOCS_STARTED not in done:
-            # 문답(1단계)은 양식이 대신하므로 ROADMAP(2단계)부터 한다. 끝나면 온보딩이 이 이슈를 대기로 다시 시작한다
+            # 문답(1단계)은 양식이, 기본 문서(3단계)는 위 단계가 대신하므로 ROADMAP(2단계)만 모델이 쓴다.
+            # 끝나면 이 이슈를 대기로 다시 시작한다 (finish_onboarding_step이 3단계를 건너뜀)
             step = await self.create_onboarding_issue(repo, 2, issue_number)
-            await self._say(repo, issue_number, DOCS_STARTED, f"#{step.get('number')}에서 `docs/ROADMAP.md`를 만들고, 이어서 기본 문서 5종을 만듭니다.")
+            await self._say(repo, issue_number, DOCS_STARTED, f"#{step.get('number')}에서 전체 작업 계획(`docs/ROADMAP.md`)을 만듭니다.")
             return
 
         if PLAN_DONE not in done:
@@ -259,10 +266,10 @@ class ProjectMixin:
         async def progress(message: str):
             await asyncio.to_thread(github.add_comment, repo, issue_number, f"🏗️ **개발 뼈대**: {message}")
 
-        await progress(f"PR #{pr_number}의 CI를 기다립니다. 실패하면 개발 에이전트가 고칩니다.")
-        result = await DeliveryPipeline(github, self.get_agent(Stage.DEVELOPMENT).fix_pull_request, progress, None).run(
-            repo, issue_number, pr_number, branch
-        )
+        await progress(f"PR #{pr_number}의 CI를 기다립니다(리뷰는 기다리지 않음). 실패하면 개발 에이전트가 고칩니다.")
+        # 서버가 정해진 방식으로 만든 뼈대라 CodeRabbit 리뷰는 기다리지 않고 CI만 본다
+        fixer = self.tracked_fixer(repo, issue_number, self.get_agent(Stage.DEVELOPMENT).fix_pull_request)
+        result = await DeliveryPipeline(github, fixer, progress, None, use_review=False).run(repo, issue_number, pr_number, branch)
         if not result.merged:
             raise RuntimeError(f"개발 뼈대 PR #{pr_number}을 병합하지 못했습니다: {result.message}")
         await self._say(repo, issue_number, SCAFFOLD_DONE, f"PR #{pr_number}을 병합했습니다. {result.message}")
@@ -299,6 +306,27 @@ class ProjectMixin:
         )
         if same and not self._is_active(repo, same[0][1]):
             await self.process_stage("pending", same[0][1], repo)
+
+
+async def commit_base_docs(github: Any, repo: str, form: ProjectForm) -> str:
+    """기본 문서 5종을 한 PR로 올려 바로 병합한다 (서버가 만든 문서라 리뷰를 기다리지 않는다)"""
+    import project_docs
+
+    package_json = await asyncio.to_thread(github.read_file, repo, "package.json")
+    files = project_docs.base_docs(repo, form, package_json)
+    base = await asyncio.to_thread(github.default_branch, repo)
+    branch = f"docs/base-docs-{int(time.time())}"
+    await asyncio.to_thread(github.create_branch, repo, base, branch)
+    for path, content in files.items():
+        await asyncio.to_thread(github.put_file, repo, path, content, f"docs: 기본 문서 {path}", branch)
+    pr = await asyncio.to_thread(
+        github.create_pr, repo, "docs: 기본 문서 (README·CHANGELOG·CLAUDE·DEVELOPMENT·DEPLOYMENT)",
+        "양식과 package.json으로 서버가 만든 기본 문서입니다(v0.1.0).", branch, base,
+    )
+    merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
+    if not merged.get("merged"):
+        raise RuntimeError(f"기본 문서 PR #{pr['number']}을 병합하지 못했습니다: {merged.get('message')}")
+    return f"기본 문서 {len(files)}종({', '.join(files)})을 PR #{pr['number']}로 올려 병합했습니다."
 
 
 async def commit_agents_md(github: Any, repo: str, form: ProjectForm) -> str:
