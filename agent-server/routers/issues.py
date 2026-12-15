@@ -33,7 +33,7 @@ async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None")
         issue = await orchestrator.create_onboarding_issue(repo, 1, parent)
         message = (
             "## ⏳ 온보딩 뒤에 시작\n\n"
-            f"처음 보는 저장소라 온보딩 3단계(#{issue.get('number')} 문답 → ROADMAP → 기본 문서)를 먼저 진행합니다. "
+            f"처음 보는 저장소라 프로젝트 문서 작성(#{issue.get('number')} 규칙 문답 → 전체 작업 계획 → 기본 문서)을 먼저 진행합니다. "
             "끝나면 이 이슈의 대기 검토를 자동으로 시작합니다."
         )
         if note:
@@ -42,7 +42,7 @@ async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None")
         logger.warning("새 프로젝트 준비 실패", repo=repo, error=str(e))
         message = (
             f"## ⚠️ 새 프로젝트 준비 실패\n\n{e}\n\n"
-            "원인을 해결한 뒤 이 카드를 기획 및 디자인으로 옮기면 온보딩 없이 바로 시작합니다."
+            "원인을 해결한 뒤 이 카드를 기획 및 디자인으로 옮기면 문서 작성 없이 바로 시작합니다."
         )
     try:
         await asyncio.to_thread(github.add_comment, repo, parent, message)
@@ -99,7 +99,7 @@ async def start_onboarding(request: Request, api_key: str = Depends(verify_api_k
         issue = await orchestrator.create_onboarding_issue(repo, 1)
     except Exception as e:
         logger.error("온보딩 시작 실패", repo=repo, error=str(e))
-        raise HTTPException(status_code=500, detail=f"온보딩 시작 실패: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"프로젝트 문서 작성 시작 실패: {str(e)}")
     remember_repo(repo)
     return JSONResponse({"status": "success", "issue": issue})
 

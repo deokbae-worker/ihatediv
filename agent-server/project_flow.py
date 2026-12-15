@@ -56,7 +56,7 @@ def plan_body(form_data: Dict[str, Any], description: str) -> str:
         "1. 저장소 기본 설정(라벨·Dependabot 경고·보안 업데이트)\n"
         "2. 개발 뼈대(공식 생성 도구 + CI + dependabot.yml) PR, CI 통과 뒤 병합\n"
         "3. 양식으로 `AGENTS.md` 작성\n"
-        "4. 문서 온보딩: `docs/ROADMAP.md`, 기본 문서 5종\n"
+        "4. 프로젝트 문서: 전체 작업 계획(`docs/ROADMAP.md`), 기본 문서 5종\n"
         "5. ROADMAP을 작은 이슈로 쪼개 디자인 기준부터 하나씩 기획 → 디자인 → 개발\n\n"
         f"**서비스 설명:** {description or '(없음)'}"
     )

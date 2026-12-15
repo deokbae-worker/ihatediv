@@ -190,3 +190,17 @@ def test_too_many_files_are_rejected():
     from policy import MAX_CHANGED_FILES, validate_changes
     ok, reason = validate_changes([{"path": f"f{i}.ts", "content": "x"} for i in range(MAX_CHANGED_FILES + 1)])
     assert not ok and "상한" in reason
+
+
+def test_question_comments_are_recognized_with_new_and_old_headers():
+    """질문 머리말을 '프로젝트 질문'으로 바꿔도 예전 '온보딩 질문' 코멘트까지 질문으로 센다"""
+    comments = [{"body": f"{onboarding.QUESTION_HEADER} (1차)\n\n1. 목표는?"}, {"body": "## ❓ 온보딩 질문 (2차)\n\n1. 사용자는?"}]
+    assert onboarding.count_question_rounds(comments) == 2
+    assert onboarding.build_qna_record(comments).count("**질문**") == 2
+
+
+def test_onboarding_titles_have_no_step_numbers_or_onboarding_word():
+    """새 프로젝트 흐름은 문답을 건너뛰어 '2/3'부터 보이면 헷갈리므로 제목에 번호와 '온보딩'을 쓰지 않는다"""
+    for step in (1, 2, 3):
+        title = onboarding.issue_spec(step)["title"]
+        assert "/3" not in title and "온보딩" not in title

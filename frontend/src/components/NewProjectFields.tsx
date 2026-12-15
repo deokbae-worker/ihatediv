@@ -25,7 +25,7 @@ export function NewProjectFields({ value, onChange, extraStack, onExtraStackChan
       <p id="new-project-help" className="text-xs text-crt-dim leading-relaxed">
         {mode === 'create'
           ? '고른 기술 스택으로 개발 뼈대를 만들고, 아래 내용으로 프로젝트 규칙 문서(AGENTS.md: 10년 차 시니어 개발자 지침 템플릿)를 채웁니다.'
-          : '처음 보는 저장소입니다. 아래 내용으로 이 저장소의 AGENTS.md를 만들고 온보딩(문답 → ROADMAP → 기본 문서)을 먼저 진행한 뒤, 이 이슈를 자동으로 시작합니다. 저장소에 AGENTS.md가 이미 있으면 그 파일을 그대로 씁니다.'}
+          : '처음 보는 저장소입니다. 아래 내용으로 이 저장소의 AGENTS.md를 만들고 프로젝트 문서 작성(규칙 문답 → 전체 작업 계획 → 기본 문서)을 먼저 진행한 뒤, 이 이슈를 자동으로 시작합니다. 저장소에 AGENTS.md가 이미 있으면 그 파일을 그대로 씁니다.'}
       </p>
 
       <div>
