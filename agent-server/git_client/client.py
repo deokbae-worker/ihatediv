@@ -305,6 +305,16 @@ class GitHubClient:
             self._handle_github_error(e, "PR 생성")
             raise
     
+    def enable_vulnerability_alerts(self, repo: str) -> None:
+        """저장소의 Dependabot 보안 경고를 켠다 (토큰에 저장소 관리 권한이 필요하다)"""
+        try:
+            self._check_rate_limit()
+            if not self.client.get_repo(repo).enable_vulnerability_alert():
+                raise RuntimeError("GitHub가 Dependabot 경고 켜기를 거부했습니다 (토큰 권한 확인)")
+        except GithubException as e:
+            self._handle_github_error(e, "Dependabot 경고 켜기")
+            raise
+
     def open_agent_pull(self, repo: str, issue_number: int) -> Optional[Dict[str, Any]]:
         """이 이슈로 에이전트가 올린 열린 PR (브랜치가 agent/issue-번호- 로 시작). 없으면 None"""
         try:

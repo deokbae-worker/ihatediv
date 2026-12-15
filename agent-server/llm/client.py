@@ -7,15 +7,33 @@ OpenAI 호환 API 클라이언트 (LM Studio / Ollama)
 import os
 import asyncio
 from openai import AsyncOpenAI, APIError, APITimeoutError, RateLimitError
-from typing import List, Dict
+from typing import List, Dict, Optional, Tuple
 from logger import get_logger
 
 # print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
 logger = get_logger("llm")
 
 
+def _is_load_failure(error: Exception) -> bool:
+    """LM Studio가 모델을 올리다 실패한 오류인지 (다른 모델로 바꾸는 도중 겹치면 생긴다: 잠시 뒤 다시 하면 된다)"""
+    text = str(error)
+    return "Failed to load model" in text or "Engine protocol startup was aborted" in text
+
+
 class LLMClient:
     """LLM API 클라이언트 (재시도 로직 포함)"""
+
+    # 모든 LLM 호출을 한 번에 하나씩 보낸다. LM Studio는 JIT로 모델을 바꿔 올리는데,
+    # 대기열 작업(기획 모델)과 PR 수정(개발 모델)이 동시에 다른 모델을 부르면 적재가 중단되어 실패한다.
+    # 잠금은 이벤트 루프마다 따로 만든다 (테스트처럼 루프가 바뀌어도 안전하게)
+    _lock: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = None
+
+    @classmethod
+    def _call_lock(cls) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        if cls._lock is None or cls._lock[0] is not loop:
+            cls._lock = (loop, asyncio.Lock())
+        return cls._lock[1]
     
     def __init__(self, max_retries: int = 3, base_delay: float = 1.0):
         self.base_url = os.getenv(
@@ -30,6 +48,8 @@ class LLMClient:
         self.max_tokens = int(os.getenv("LLM_MAX_TOKENS", "16384"))
         self.temperature = float(os.getenv("LLM_TEMPERATURE", "0.7"))
         self.base_delay = base_delay
+        # 모델 적재 실패 뒤 기다리는 시간(초): 앞 모델이 내려가고 새 모델이 올라갈 여유
+        self.load_retry_delay = float(os.getenv("LLM_LOAD_RETRY_SECONDS", "10"))
     
     async def chat(self, messages: List[Dict[str, str]], model: str = None) -> str:
         """채팅 완료 (지수 백오프 재시도)"""
@@ -41,14 +61,15 @@ class LLMClient:
         for attempt in range(self.max_retries):
             try:
                 # 비동기 클라이언트로 호출해 응답 대기 중에도 이벤트 루프(WebSocket·API)가 멈추지 않게 한다
-                response = await self.client.chat.completions.create(
-                    model=model,
-                    messages=messages,
-                    temperature=self.temperature,
-                    max_tokens=self.max_tokens,
-                    # 로컬 모델은 JIT 로드(수십 초)와 긴 답변(수 분)이 있어 넉넉히 둔다. 환경변수로 조절
-                    timeout=self.timeout
-                )
+                async with self._call_lock():
+                    response = await self.client.chat.completions.create(
+                        model=model,
+                        messages=messages,
+                        temperature=self.temperature,
+                        max_tokens=self.max_tokens,
+                        # 로컬 모델은 JIT 로드(수십 초)와 긴 답변(수 분)이 있어 넉넉히 둔다. 환경변수로 조절
+                        timeout=self.timeout
+                    )
                 
                 return response.choices[0].message.content
                 
@@ -67,8 +88,13 @@ class LLMClient:
                 await asyncio.sleep(delay)
                 
             except APIError as e:
-                # 다른 API 오류: 즉시 실패 (재시도 불가)
-                raise Exception(f"LLM API 오류: {e}")
+                # 모델 적재 실패는 모델 전환이 겹친 일시 오류라 잠시 뒤 다시 한다 (다른 API 오류는 즉시 실패)
+                if not _is_load_failure(e):
+                    raise Exception(f"LLM API 오류: {e}")
+                last_error = e
+                delay = self.load_retry_delay * (attempt + 1)
+                logger.warning(f"모델 적재 실패. {delay}초 후 재시도 ({attempt + 1}/{self.max_retries}): {e}")
+                await asyncio.sleep(delay)
         
         # 모든 재시도 실패
         raise Exception(f"LLM API 호출 실패 ({self.max_retries}회 시도): {last_error}")

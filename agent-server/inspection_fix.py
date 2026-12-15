@@ -1,0 +1,102 @@
+"""
+점검 이슈 자동 처리: 점검 탭에서 등록한 `[점검]` 이슈를 사람 손 없이 끝까지 처리한다.
+
+- 시작할 때 다시 점검해 이미 해결됐으면 바로 닫는다
+- 설정으로 고치는 항목(Dependabot 경고 켜기, 빠진 릴리스)은 서버가 GitHub API로 직접 고친다
+- 사람만 할 수 있는 항목(오래 열린 PR 정리 등)은 "대표 조치 필요"로 QA에 올린다
+- 나머지(코드로 고치는 항목)는 평소처럼 대기 검토 → 개발로 보내고, 병합 뒤 다시 점검해 해결됐으면 QA 없이 닫는다
+"""
+
+import asyncio
+import re
+from typing import Any, Optional
+
+from logger import get_logger
+from repo_health import assess
+
+logger = get_logger("inspection_fix")
+
+# 점검 이슈 본문 표식 (화면 RepoHealthPanel이 넣는다)
+MARKER = re.compile(r"<!--\s*inspection:\s*(.+?)\s*-->")
+
+# 처리 결과
+RESOLVED = "resolved"      # 해결 확인 → 닫기
+MANUAL = "manual"          # 대표 조치 필요 → QA
+PROCEED = "proceed"        # 코드로 고친다 → 대기 검토부터 평소대로
+
+# 설정을 고친 뒤 다시 점검하기 전에 기다리는 시간(초)들
+RECHECK_WAITS = (0, 5, 15)
+
+# 해결·조치 필요 코멘트 머리말
+RESOLVED_HEADER = "## ✅ 점검 해결 확인"
+MANUAL_HEADER = "## 🙋 대표 조치 필요"
+
+
+def finding_key(text: str) -> str:
+    """점검 항목 글에서 종류만 남긴다 (화면 findingKey와 같은 규칙: ':'·'(' 앞까지, 숫자는 N)"""
+    head = re.split(r"[:(]", text, maxsplit=1)[0]
+    return re.sub(r"\d+(\.\d+)*", "N", head).strip()
+
+
+def marker_key(body: Optional[str]) -> Optional[str]:
+    """이슈 본문의 점검 표식 종류 (점검 이슈가 아니면 None)"""
+    m = MARKER.search(body or "")
+    return m.group(1) if m else None
+
+
+def kind_of(key: str) -> str:
+    """항목 종류 → 처리 방법 ("dependabot_alerts", "release", "manual", "code")"""
+    if key.startswith("Dependabot 보안 경고가 꺼져"):
+        return "dependabot_alerts"
+    if key.startswith("CHANGELOG ") and "릴리스" in key:
+        return "release"
+    # 오래 열린 PR은 병합·닫기 판단이 사람 몫이다. "점검하지 못했습니다"는 권한·네트워크 문제라 코드로 못 고친다
+    if "넘게 열린 PR" in key or key.startswith("점검하지 못했습니다"):
+        return "manual"
+    return "code"
+
+
+async def still_present(github: Any, repo: str, key: str) -> bool:
+    """지금 다시 점검해도 그 항목이 남아 있는지"""
+    snap = await asyncio.to_thread(github.repo_snapshot, repo)
+    return any(finding_key(f["text"]) == key for f in assess(snap)["findings"])
+
+
+async def _apply(github: Any, repo: str, kind: str) -> str:
+    """설정 항목을 API로 고친다 (무엇을 했는지 한 줄)"""
+    if kind == "dependabot_alerts":
+        await asyncio.to_thread(github.enable_vulnerability_alerts, repo)
+        return "Dependabot 보안 경고를 켰습니다."
+    tag = await asyncio.to_thread(github.release_from_changelog, repo)
+    return f"릴리스 `{tag}`를 발행했습니다." if tag else "발행할 릴리스가 없었습니다."
+
+
+async def handle_start(github: Any, repo: str, key: str) -> tuple:
+    """점검 이슈를 시작할 때의 처리 → (결과, 이슈에 남길 설명)"""
+    try:
+        if not await still_present(github, repo, key):
+            return RESOLVED, "다시 점검해 보니 이 항목이 더 이상 나오지 않습니다."
+    except Exception as e:
+        # 점검 자체가 안 되면 판단하지 않고 평소 흐름으로 보낸다
+        logger.warning(f"점검 이슈 재점검 실패 ({repo}): {e}")
+        return PROCEED, ""
+
+    kind = kind_of(key)
+    if kind == "code":
+        return PROCEED, ""
+    if kind == "manual":
+        return MANUAL, "코드나 설정으로 자동 처리할 수 없는 항목입니다. 저장소에서 직접 확인한 뒤 QA에서 종료해 주세요."
+    try:
+        done = await _apply(github, repo, kind)
+    except Exception as e:
+        # 토큰 권한 부족 등: 사람이 저장소 설정에서 해야 한다
+        return MANUAL, f"서버가 직접 고치지 못했습니다: {e}\n\n저장소 설정에서 직접 고친 뒤 QA에서 종료해 주세요."
+    # GitHub에 설정이 반영되기까지 몇 초 걸릴 수 있어 잠깐씩 기다리며 몇 번 다시 본다
+    for wait in RECHECK_WAITS:
+        await asyncio.sleep(wait)
+        try:
+            if not await still_present(github, repo, key):
+                return RESOLVED, f"{done} 다시 점검해 해결을 확인했습니다."
+        except Exception as e:
+            logger.warning(f"조치 뒤 재점검 실패 ({repo}): {e}")
+    return MANUAL, f"{done} 그런데 다시 점검해도 항목이 남아 있습니다. 저장소에서 확인해 주세요."
