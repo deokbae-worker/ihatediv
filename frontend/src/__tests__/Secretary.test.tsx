@@ -6,7 +6,11 @@ import { secretaryAlerts } from '../services/secretary';
 
 vi.mock('../services/api', () => ({
   api: {
-    getStatus: vi.fn().mockResolvedValue({ llm: 'unhealthy', current: null, queued: [], deliveries: [] })
+    getStatus: vi.fn().mockResolvedValue({ llm: 'unhealthy', current: null, queued: [], deliveries: [] }),
+    getRepoHealth: vi.fn().mockResolvedValue({
+      checked_at: '',
+      repos: [{ repo: 'deokbae-worker/movie', url: '', version: null, release: null, open_pull_count: 0, latest_pull: null, ci: 'failure', level: '심각', findings: [{ level: '심각', text: 'main 브랜치 CI 실패' }] }]
+    })
   }
 }));
 
@@ -48,6 +52,23 @@ describe('secretaryAlerts', () => {
     expect(alerts[1].text).toContain('CineHouse#1의 PR 감시');
   });
 
+  it('알림마다 이동할 곳을 담는다: QA는 QA 패널, 이슈는 그 카드, 점검 심각·경고는 점검 탭의 저장소', () => {
+    const health = {
+      checked_at: '',
+      repos: (['심각', '주의'] as const).map((level, i) => ({
+        repo: `deokbae-worker/r${i}`, url: '', version: null, release: null, open_pull_count: 0, latest_pull: null, ci: null, level,
+        findings: [{ level, text: `항목${i}` }]
+      }))
+    };
+    const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'qa'), issue(1, 'development')], status: idle, health });
+    expect(alerts.map(a => [a.kind, a.target])).toEqual([
+      ['긴급', { tab: 'status', anchor: 'qa-panel' }],
+      ['병목', { tab: 'status', anchor: 'issue-deokbae-worker--CineHouse-1' }],
+      ['점검', { tab: 'inspect', anchor: 'repo-deokbae-worker--r0' }]
+    ]);
+    expect(alerts[2].text).toBe('r0 심각: 항목0');
+  });
+
   it('이상을 긴급보다 먼저 알린다 (LLM 꺼짐, QA 대기, 중요도 높음)', () => {
     const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'qa'), issue(4, 'pending', '높음')], status: { ...idle, llm: 'unhealthy' } });
     expect(alerts.map(a => a.kind)).toEqual(['이상', '긴급', '긴급']);
@@ -57,9 +78,10 @@ describe('secretaryAlerts', () => {
 describe('Secretary', () => {
   it('비서 버튼을 누르면 알림 목록이 열리고 Escape로 닫힌다', async () => {
     const user = userEvent.setup();
-    render(<Secretary issues={[]} wsDown={false} />);
+    const onNavigate = vi.fn();
+    render(<Secretary issues={[]} wsDown={false} onNavigate={onNavigate} />);
 
-    const button = await screen.findByRole('button', { name: '비서: 알림 1건' });
+    const button = await screen.findByRole('button', { name: '비서: 알림 2건' });
     expect(button).toHaveAttribute('aria-expanded', 'false');
 
     await user.click(button);
@@ -68,5 +90,15 @@ describe('Secretary', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('region', { name: '비서 알림' })).not.toBeInTheDocument();
     expect(button).toHaveFocus();
+  });
+
+  it('이동할 곳이 있는 알림을 누르면 패널을 닫고 그곳으로 이동을 요청한다', async () => {
+    const user = userEvent.setup();
+    const onNavigate = vi.fn();
+    render(<Secretary issues={[]} wsDown={false} onNavigate={onNavigate} />);
+    await user.click(await screen.findByRole('button', { name: /^비서: 알림 2건/ }));
+    await user.click(await screen.findByRole('button', { name: /movie 심각/ }));
+    expect(onNavigate).toHaveBeenCalledWith({ tab: 'inspect', anchor: 'repo-deokbae-worker--movie' });
+    expect(screen.queryByRole('region', { name: '비서 알림' })).not.toBeInTheDocument();
   });
 });

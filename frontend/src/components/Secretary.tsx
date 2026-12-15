@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { api, type ApiIssue, type ServerStatus } from '../services/api';
-import { secretaryAlerts, type AlertKind } from '../services/secretary';
+import { api, type ApiIssue, type RepoHealth, type ServerStatus } from '../services/api';
+import { secretaryAlerts, type AlertKind, type AlertTarget } from '../services/secretary';
 import secretaryImage from '../assets/secretary.png';
 
 // 서버 현황을 다시 읽는 주기 (실시간 알림이 오면 그때도 바로 읽는다)
@@ -9,18 +9,23 @@ const STATUS_POLL_MS = 30_000;
 const KIND_CLASS: Record<AlertKind, string> = {
   이상: 'text-red-400',
   긴급: 'text-yellow-400',
-  병목: 'text-blue-400'
+  병목: 'text-blue-400',
+  점검: 'text-orange-400'
 };
 
 interface SecretaryProps {
   issues: ApiIssue[];
   /** 실시간 연결이 완전히 끊겼는지 (재연결 중은 제외) */
   wsDown: boolean;
+  /** 알림을 누르면 그 탭을 열고 해당 위치로 이동한다 */
+  onNavigate: (target: AlertTarget) => void;
 }
 
 /** 좌측 하단에 고정된 비서: 이상·긴급 이슈·병목을 모아 알린다 */
-export function Secretary({ issues, wsDown }: SecretaryProps) {
+export function Secretary({ issues, wsDown, onNavigate }: SecretaryProps) {
   const [status, setStatus] = useState<ServerStatus | null>(null);
+  // 저장소 점검 결과 (서버가 5분 동안 함께 쓰므로 30초마다 읽어도 GitHub 호출은 늘지 않는다)
+  const [health, setHealth] = useState<RepoHealth | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [open, setOpen] = useState(false);
   // 실행 시간 계산용 현재 시각 (현황을 읽을 때마다 갱신)
@@ -40,6 +45,13 @@ export function Secretary({ issues, wsDown }: SecretaryProps) {
         if (!cancelled) setStatusFailed(true);
       }
       if (!cancelled) setNow(Date.now());
+      // 점검 실패는 비서의 다른 알림을 막지 않도록 조용히 넘긴다
+      try {
+        const h = await api.getRepoHealth();
+        if (!cancelled) setHealth(h);
+      } catch {
+        // 점검 결과 없이 나머지 알림만 보인다
+      }
     };
     void load();
     const timer = setInterval(load, STATUS_POLL_MS);
@@ -64,7 +76,13 @@ export function Secretary({ issues, wsDown }: SecretaryProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const alerts = secretaryAlerts({ issues, status, statusFailed, wsDown, now });
+  const alerts = secretaryAlerts({ issues, status, statusFailed, wsDown, now, health });
+
+  // 알림을 누르면 패널을 닫고 해당 위치로 이동한다
+  const go = (target: AlertTarget) => {
+    setOpen(false);
+    onNavigate(target);
+  };
   const summary = alerts.length === 0 ? '알릴 문제가 없습니다' : `알림 ${alerts.length}건`;
 
   return (
@@ -81,8 +99,23 @@ export function Secretary({ issues, wsDown }: SecretaryProps) {
             <ul className="space-y-2">
               {alerts.map(alert => (
                 <li key={`${alert.kind}:${alert.text}`} className="text-sm leading-snug">
-                  <span className={`font-semibold mr-1 ${KIND_CLASS[alert.kind]}`}>[{alert.kind}]</span>
-                  {alert.text}
+                  {alert.target ? (
+                    // 이동할 곳이 있는 알림은 버튼으로 둔다 (누르면 그 탭의 해당 카드로 이동)
+                    <button
+                      type="button"
+                      onClick={() => alert.target && go(alert.target)}
+                      className="w-full text-left px-1 py-1 -mx-1 hover:bg-crt-line/20"
+                    >
+                      <span className={`font-semibold mr-1 ${KIND_CLASS[alert.kind]}`}>[{alert.kind}]</span>
+                      {alert.text}
+                      <span aria-hidden="true" className="text-crt-dim"> →</span>
+                    </button>
+                  ) : (
+                    <>
+                      <span className={`font-semibold mr-1 ${KIND_CLASS[alert.kind]}`}>[{alert.kind}]</span>
+                      {alert.text}
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
@@ -100,7 +133,14 @@ export function Secretary({ issues, wsDown }: SecretaryProps) {
         // 박스 없이 이미지만 보인다. 누르는 영역은 56px로 두고, 키보드 초점은 전역 :focus-visible 외곽선으로 보인다
         className="relative w-14 h-14 flex items-center justify-center hover:brightness-110 transition-[filter]"
       >
-        <img src={secretaryImage} alt="" aria-hidden="true" className="w-14 h-14" />
+        {/* 원본 비서를 형광 초록 명암으로 다시 칠한 그림. 글자처럼 초록빛이 번지게 한다 */}
+        <img
+          src={secretaryImage}
+          alt=""
+          aria-hidden="true"
+          className="w-14 h-14"
+          style={{ filter: 'drop-shadow(0 0 4px rgb(var(--glow-rgb) / 0.6))' }}
+        />
         {/* 알림 개수 배지: 이상이 하나라도 있으면 빨강, 아니면 노랑 */}
         {alerts.length > 0 && (
           <span

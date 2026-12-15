@@ -14,6 +14,7 @@
 - **자동 개발·배포**: 개발 에이전트가 PR을 올리면 서버가 CI·CodeRabbit 지적을 고쳐(최대 3회) 통과하면 squash 병합한다
 - **QA는 대표가 직접**: QA 대기 패널에서 종료(이슈 닫힘) 또는 대기(재작업)로 응답
 - **새 프로젝트 양식과 온보딩**: 처음 보는 저장소는 기술 스택·디자인 레퍼런스 양식으로 AGENTS.md를 만들고, 문답 → ROADMAP → 기본 문서를 자동으로 진행한 뒤 첫 이슈를 시작한다
+- **점검 탭**: 계정의 저장소마다 현재 버전·열린 PR·최신 PR과 이상(CI 실패·CI 없음·의존성 보안 경고·릴리스 누락·오래된 PR)을 심각·경고·주의·정상으로 보여 준다
 - **비서**: 좌측 하단에서 이상(서버·LM Studio·연결), 긴급(QA 대기, 중요도 높음), 병목(오래 실행, 멈춘 이슈)을 알린다
 - **실시간 갱신**: WebSocket 알림과 브라우저에 보관한 목록으로 화면을 바로 보여 준다
 
@@ -27,7 +28,7 @@
 ## 프로젝트 구조
 ```
 frontend/                  React 대시보드
-├─ src/components/         StageBoard, IssueModal(+NewProjectFields), IssueDetailModal, ApprovalPanel(QA 대기), AgentSummary(현황판), Secretary(비서), ConnectionStatus
+├─ src/components/         StageBoard, RepoHealthPanel(점검), IssueModal(+NewProjectFields), IssueDetailModal, ApprovalPanel(QA 대기), AgentSummary(현황판), Secretary(비서), ConnectionStatus
 ├─ src/hooks/              useWebSocket, useModalFocus
 ├─ src/services/           api(Zod 검증·목록 보관), secretary(알림 규칙), stages(단계 이름), projectForm(양식 목록), wsMessages, format
 ├─ src/__tests__/          Vitest + Testing Library (+ axe)
@@ -37,7 +38,8 @@ frontend/                  React 대시보드
 agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ main.py                 앱 생성·시작/종료, 라우터 연결
 ├─ common.py               공용 설정(저장소 목록·에이전트 시작·상수)
-├─ routers/                issues(이슈·새 프로젝트), approvals(QA 응답), system(헬스·비서 현황·WebSocket), github_webhook
+├─ routers/                issues(이슈·새 프로젝트), approvals(QA 응답), inspection(저장소 점검), system(헬스·비서 현황·WebSocket), github_webhook
+├─ repo_health.py          저장소 점검 판정 규칙(심각·경고·주의·정상)
 ├─ orchestrator.py         단계→에이전트 매핑, 작업 큐, 연쇄 실행
 ├─ delivery.py             PR 감시(CI·리뷰 반영·병합)
 ├─ onboarding.py, project_setup.py  온보딩 이슈, 새 프로젝트 양식 → AGENTS.md
