@@ -230,11 +230,21 @@ class DevelopmentAgent(BaseAgent):
             return changed
         # 설치가 frozen-lockfile이라 잠금 파일을 먼저 맞춘다
         await asyncio.to_thread(refresh_lockfile, repo_path)
-        for round_no in range(LOCAL_FIX_ROUNDS + 1):
+        round_no, mechanical = 0, 0
+        while True:
             ok, report = await asyncio.to_thread(local_check.run, repo_path)
             if ok:
-                logger.info(f"푸시 전 검사 통과 (수정 {round_no}번)")
+                logger.info(f"푸시 전 검사 통과 (모델 수정 {round_no}번, 서버 수정 {mechanical}번)")
                 return changed
+            # 설정 이름이 바뀐 것처럼 서버가 기계적으로 고칠 수 있는 실패는 모델 없이 고치고 다시 검사한다 (모델 수정 횟수에 넣지 않음)
+            if mechanical < 3:
+                done = await asyncio.to_thread(local_check.fix_known_failure, repo_path, report)
+                if done:
+                    mechanical += 1
+                    logger.info(f"푸시 전 검사: {done}")
+                    changed = sorted(set(changed) | {"pnpm-workspace.yaml"})
+                    await asyncio.to_thread(refresh_lockfile, repo_path)
+                    continue
             if round_no == LOCAL_FIX_ROUNDS:
                 logger.warning(f"푸시 전 검사가 {LOCAL_FIX_ROUNDS}번 고친 뒤에도 실패해 그대로 푸시합니다(CI·PR 감시가 이어받음)")
                 return changed
@@ -251,7 +261,7 @@ class DevelopmentAgent(BaseAgent):
                 return changed
             changed = sorted(set(changed) | set(await asyncio.to_thread(self._apply_changes, repo_path, fixes)))
             await asyncio.to_thread(refresh_lockfile, repo_path)
-        return changed
+            round_no += 1
 
     async def fix_pull_request(self, repo: str, branch: str, issue_number: int, failures: List[str], feedback: List[Dict[str, Any]]) -> bool:
         """CI 실패와 CodeRabbit 지적을 읽고 코드를 고쳐 같은 PR 브랜치에 푸시한다. 푸시까지 성공하면 True"""
