@@ -32,3 +32,5 @@ os.environ["ISSUES_CACHE_SECONDS"] = "0"
 os.environ["LOG_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-logs-"), "agent_server.log")
 # 읽지 못한 모델 응답 기록도 임시 폴더에 둔다
 os.environ["LLM_TRACE_DIR"] = tempfile.mkdtemp(prefix="ihd-llm-trace-")
+# 보안 업데이트를 켠 시각 기록도 임시 파일에 둔다
+os.environ["SECURITY_ENABLED_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-security-"), "security_updates_enabled.json")

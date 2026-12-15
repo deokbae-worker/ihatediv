@@ -3,6 +3,15 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.37.0 - 2026-12-15
+
+### 추가
+- CI가 실패한 봇 PR(Dependabot 등)을 개발 에이전트가 고친다. 자동 점검이 찾아 PR 감시와 같은 방식(CI 실패 수정 최대 3번 → 통과하면 병합)으로 처리하며, 한 번에 하나씩 하고 실패하면 PR에 "⚠️ 봇 PR 자동 수정 중단"을 남겨 다시 고치지 않는다
+- 개발 에이전트 지침: 한자(중국어 문자) 금지, `dependabot.yml`을 만들 때 주 버전 업그레이드 제외
+
+### 수정
+- 서버가 Dependabot 보안 업데이트를 켠 시각이 메모리에만 있어, 다시 켜면 24시간 유예가 사라지던 문제. `security_updates_enabled.json`에 남긴다
+
 ## 0.36.1 - 2026-12-15
 
 ### 수정

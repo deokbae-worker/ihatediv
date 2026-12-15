@@ -94,3 +94,10 @@ async def test_right_after_enabling_other_alert_issues_wait_for_dependabot():
     first, _ = await fix.handle_start(gh, "o/r", "의존성 보안 경고 낮음 N건")
     second, note = await fix.handle_start(gh, "o/r", "의존성 보안 경고 보통 N건")
     assert first == second == fix.HANDED_OFF and "최근에 켰습니다" in note
+
+
+def test_enabled_time_survives_restart():
+    """보안 업데이트를 켠 시각은 파일에 남아, 서버를 다시 켜도 24시간 유예가 이어진다"""
+    fix._security_enabled_at.clear()
+    fix._mark_enabled("o/r")
+    assert "o/r" in fix._load_enabled()
