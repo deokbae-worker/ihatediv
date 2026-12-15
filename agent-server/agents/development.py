@@ -19,12 +19,16 @@ import subprocess
 from pathlib import Path
 from delivery import NO_CI_MARKER
 from workspace import WorkspaceManager, refresh_lockfile
+import local_check
 from task_types import has_header
 from logger import get_logger
 
 # print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
 logger = get_logger("development")
 
+
+# 푸시 전 검사가 실패했을 때 모델에게 고치게 하는 최대 횟수 (그 뒤에는 그대로 푸시하고 CI·PR 감시가 이어받는다)
+LOCAL_FIX_ROUNDS = int(os.getenv("LOCAL_FIX_ROUNDS", "2"))
 
 # 빈 응답 뒤 다시 물을 때 붙이는 지시 (생각을 끝없이 이어 가다 한도에 걸린 경우)
 BRIEF_RETRY = (
@@ -154,9 +158,9 @@ class DevelopmentAgent(BaseAgent):
 
         try:
             # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
-            changed_files = await asyncio.to_thread(
-                self._publish, owner, name, token, branch_name, changes,
-                f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}", False
+            changed_files = await self._publish(
+                owner, name, token, branch_name, changes,
+                f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}", False, system
             )
         except Exception as e:
             return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
@@ -200,16 +204,53 @@ class DevelopmentAgent(BaseAgent):
             fixed["CLAUDE.md"] = {"path": "CLAUDE.md", "content": onboarding.CLAUDE_MD}
         return list(fixed.values())
 
-    def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str, existing: bool) -> List[str]:
-        """변경을 작업공간에 적용하고 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다)"""
+    async def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str,
+                       existing: bool, system: str = "") -> List[str]:
+        """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다)"""
+        # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
+        repo_path = await asyncio.to_thread(self._prepare_branch, owner, name, token, branch, existing)
+        changed = self._apply_changes(repo_path, changes)
+        changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt)
+        await asyncio.to_thread(self.workspace.commit_changes, repo_path, message)
+        await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
+        return changed
+
+    def _prepare_branch(self, owner: str, name: str, token: str, branch: str, existing: bool):
         repo_path = self.workspace.ensure_repo(owner, name, token)
         if existing:
             self.workspace.checkout_remote_branch(repo_path, branch)
         else:
             self.workspace.create_branch(repo_path, branch)
-        changed = self._apply_changes(repo_path, changes)
-        self.workspace.commit_changes(repo_path, message)
-        self.workspace.push_branch(repo_path, branch, token)
+        return repo_path
+
+    async def _check_and_fix(self, repo_path, changed: List[str], system: str) -> List[str]:
+        """푸시 전 검사(Docker 안에서 설치·lint·typecheck·test·build): 실패하면 출력을 모델에게 보여 주고 고치게 한 뒤
+        다시 검사한다(최대 LOCAL_FIX_ROUNDS번). 끝내 실패해도 푸시는 한다: CI와 PR 감시가 이어받는다"""
+        if not local_check.enabled():
+            return changed
+        # 설치가 frozen-lockfile이라 잠금 파일을 먼저 맞춘다
+        await asyncio.to_thread(refresh_lockfile, repo_path)
+        for round_no in range(LOCAL_FIX_ROUNDS + 1):
+            ok, report = await asyncio.to_thread(local_check.run, repo_path)
+            if ok:
+                logger.info(f"푸시 전 검사 통과 (수정 {round_no}번)")
+                return changed
+            if round_no == LOCAL_FIX_ROUNDS:
+                logger.warning(f"푸시 전 검사가 {LOCAL_FIX_ROUNDS}번 고친 뒤에도 실패해 그대로 푸시합니다(CI·PR 감시가 이어받음)")
+                return changed
+            prompt = (
+                "방금 만든 변경을 CI와 같은 순서(설치 → lint → typecheck → test → build)로 검사했더니 실패했습니다. "
+                "실패를 고치는 변경만 출력하세요.\n\n"
+                f"## 검사 출력 (끝부분)\n```\n{report}\n```\n\n"
+                f"## 이번에 바꾼 파일의 현재 내용\n{self._read_files(repo_path, changed)}\n\n"
+                "고칠 파일의 전체 내용을 아래 형식으로 출력하세요:\n\n===FILE: 파일경로===\n파일내용\n===END_FILE==="
+            )
+            fixes = self._parse_changes(await self._ask([{"role": "system", "content": system}, {"role": "user", "content": prompt}]))
+            if not fixes or not policy.validate_changes(fixes)[0]:
+                logger.warning("푸시 전 검사 실패를 고칠 변경을 받지 못해 그대로 푸시합니다")
+                return changed
+            changed = sorted(set(changed) | set(self._apply_changes(repo_path, fixes)))
+            await asyncio.to_thread(refresh_lockfile, repo_path)
         return changed
 
     async def fix_pull_request(self, repo: str, branch: str, issue_number: int, failures: List[str], feedback: List[Dict[str, Any]]) -> bool:
@@ -269,9 +310,7 @@ class DevelopmentAgent(BaseAgent):
             logger.warning(f"PR 수정: 정책 위반으로 푸시하지 않습니다: {reason}")
             return False
         try:
-            await asyncio.to_thread(
-                self._publish, owner, name, token, branch, changes, "fix: CI 실패·코드 리뷰 지적 반영", True
-            )
+            await self._publish(owner, name, token, branch, changes, "fix: CI 실패·코드 리뷰 지적 반영", True, system)
         except Exception as e:
             logger.warning(f"PR 수정 푸시 실패: {e}")
             return False

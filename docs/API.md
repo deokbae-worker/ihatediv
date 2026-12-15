@@ -225,6 +225,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `INSPECTION_EXCLUDE`: 점검에서 뺄 저장소 이름, 쉼표 구분 (default: `ihatediv`. 프로필 저장소는 항상 뺌)
 - `KNOWN_REPOS_FILE`: 처음 이슈를 등록한 저장소를 기억하는 파일 (default: `agent-server/known_repos.json`)
 - `AGENTS_MD_MAX_CHARS`: 대상 저장소의 `AGENTS.md`를 에이전트 프롬프트에 넣을 최대 글자 수 (default: 12000, 넘으면 앞부분만)
+- `LOCAL_CHECK`(default: 1), `LOCAL_FIX_ROUNDS`(default: 2), `LOCAL_CHECK_IMAGE`(default: `node:22-bookworm`), `LOCAL_CHECK_TIMEOUT_SECONDS`(default: 1200): 푸시 전 검사. 개발 에이전트가 커밋하기 전에 Docker 안에서 CI와 같은 순서(설치 → lint → typecheck → test → build, 있는 스크립트만)로 돌리고, 실패하면 출력을 모델에게 보여 줘 고치게 한 뒤 다시 검사한다. 작업 폴더는 읽기 전용으로 넘긴다. 0이면 끈다
 - `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 1200, JIT 모델 로드와 긴 답변(32768토큰은 초당 약 58토큰으로 9분 반)을 기다릴 수 있게)
 - `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)
 - `PLANNING_MODEL`: 대기 검토와 기획 및 디자인 모델명 (예: gemma-4-26b-a4b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)

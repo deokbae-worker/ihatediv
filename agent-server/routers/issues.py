@@ -373,6 +373,14 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             "new_stage": new_stage
         })
 
+        # 개발 칸으로 옮기면 "다시 해 달라"는 뜻: PR 수정 횟수를 새로 세도록 표시를 남긴다 (한도를 다 쓴 PR도 다시 진행)
+        if new_stage == "development":
+            from task_types import MANUAL_RESTART_NOTE
+            try:
+                await asyncio.to_thread(orchestrator.github.add_comment, repo, issue_id, MANUAL_RESTART_NOTE)
+            except Exception as e:
+                logger.warning("다시 진행 표시 코멘트 실패 (무시)", error=str(e))
+
         # 대기로 옮기면 "다시 판단해 달라"는 뜻이므로 대기 검토도 시작한다 (종료는 할 일이 없어 무시된다)
         common.start_agent(new_stage, issue_id, repo)
 

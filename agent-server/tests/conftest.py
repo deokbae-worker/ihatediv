@@ -9,6 +9,8 @@ import tempfile
 os.environ["GITHUB_TOKEN"] = ""
 # 기존 테스트가 새 저장소 온보딩 이슈에 영향받지 않도록 자동 온보딩은 끄고, 해당 테스트만 켠다
 os.environ["ONBOARDING_AUTO"] = "0"
+# 테스트 중에는 Docker로 푸시 전 검사를 돌리지 않는다 (검사 자체는 local_check 테스트에서 따로 본다)
+os.environ["LOCAL_CHECK"] = "0"
 # 테스트가 실제 승인 DB(approval_queue.db)에 가짜 요청을 남기지 않도록 임시 파일을 쓴다
 os.environ["APPROVAL_DB_PATH"] = os.path.join(tempfile.mkdtemp(prefix="ihd-approval-"), "approval_queue.db")
 # 오케스트레이터를 만드는 테스트가 실제 에이전트 결과 DB를 열거나 옮기지 않도록 임시 파일을 쓴다

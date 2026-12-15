@@ -44,3 +44,11 @@ async def test_auto_qa_is_listed_as_verifying_while_running():
     with patch.object(orch, "_auto_qa_steps", side_effect=steps), patch.object(orch.github, "remaining_requests", return_value=None):
         await orch._run_auto_qa("o/r", 32)
         assert seen == [["o/r#32"]] and orch.status()["verifying"] == []
+
+
+def test_manual_restart_resets_fix_round_count():
+    """대표가 카드를 개발로 다시 옮기면 그 뒤부터 수정 횟수를 새로 센다 (한도를 다 쓴 PR도 다시 진행)"""
+    from task_types import MANUAL_RESTART_NOTE
+    comments = [{"body": "PR #3을 올렸어요."}, {"body": "수정 3회차: CI 실패"}, {"body": MANUAL_RESTART_NOTE}]
+    assert fix_rounds_so_far(comments, 3) == 0
+    assert fix_rounds_so_far(comments + [{"body": "수정 1회차: CI 실패"}], 3) == 1
