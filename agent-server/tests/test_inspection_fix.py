@@ -31,7 +31,8 @@ def test_finding_key_matches_the_screen_rule():
 def test_kinds():
     assert fix.kind_of(DEPENDABOT_OFF) == "dependabot_alerts"
     assert fix.kind_of("CHANGELOG N의 릴리스가 없습니다") == "release"
-    assert fix.kind_of("N일 넘게 열린 PR N건") == "manual"
+    assert fix.kind_of("N일 넘게 열린 PR N건") == "stale_prs"
+    assert fix.kind_of("점검하지 못했습니다") == "manual"
     assert fix.kind_of(NO_CONFIG) == "code"
     assert fix.kind_of("main 브랜치 CI 실패") == "code"
 
@@ -67,12 +68,41 @@ async def test_code_items_go_through_normal_development():
     assert outcome == fix.PROCEED
 
 
+def _stale_repo(*pulls):
+    return {**HEALTHY, "open_pulls": [{"number": n, "author": who, "created_at": "2020-01-01T00:00:00+00:00"} for n, who in pulls]}
+
+
+def _pr_gh(snap, branches, ci="success", merged=True):
+    return Mock(
+        repo_snapshot=Mock(return_value=snap),
+        get_pr_info=Mock(side_effect=lambda repo, n: {"branch": branches[n], "head_sha": f"s{n}"}),
+        get_ci_status=Mock(return_value={"ci": ci}),
+        squash_merge_pr=Mock(return_value={"merged": merged, "message": "충돌"}),
+    )
+
+
 @pytest.mark.asyncio
-async def test_stale_prs_need_the_boss():
-    stale = {**HEALTHY, "open_pulls": [{"number": 3, "created_at": "2020-01-01T00:00:00+00:00"}]}
-    gh = Mock(repo_snapshot=Mock(return_value=stale))
+async def test_stale_human_pr_needs_the_boss():
+    gh = _pr_gh(_stale_repo((3, "someone")), {3: "feature"})
+    outcome, note = await fix.handle_start(gh, "o/r", "N일 넘게 열린 PR N건")
+    assert outcome == fix.MANUAL and "#3" in note
+    gh.squash_merge_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_stale_bot_pr_with_green_ci_is_merged_and_agent_pr_left_to_recovery():
+    gh = _pr_gh(_stale_repo((4, "dependabot[bot]"), (5, "deokbae-worker")), {4: "dependabot/npm/x", 5: "agent/issue-9-a"})
+    outcome, note = await fix.handle_start(gh, "o/r", "N일 넘게 열린 PR N건")
+    gh.squash_merge_pr.assert_called_once_with("o/r", 4)
+    assert outcome == fix.RESOLVED and "#4" in note and "#5" in note
+
+
+@pytest.mark.asyncio
+async def test_stale_bot_pr_with_red_ci_is_not_merged():
+    gh = _pr_gh(_stale_repo((4, "dependabot[bot]")), {4: "dependabot/npm/x"}, ci="failure")
     outcome, _ = await fix.handle_start(gh, "o/r", "N일 넘게 열린 PR N건")
     assert outcome == fix.MANUAL
+    gh.squash_merge_pr.assert_not_called()
 
 
 # ---- 오케스트레이터 연결 ----
@@ -107,8 +137,9 @@ async def test_resolved_inspection_issue_is_closed_without_triage_or_qa():
 async def test_manual_inspection_issue_goes_to_qa_with_note():
     orch = Orchestrator()
     task = Task(stage=Stage.PENDING, issue_number=11, repo_owner="o", repo_name="r")
-    stale = {**HEALTHY, "open_pulls": [{"number": 3, "created_at": "2020-01-01T00:00:00+00:00"}]}
-    with patch.object(orch.github, "get_issue", return_value=_issue("<!-- inspection: N일 넘게 열린 PR N건 -->")), \
+    stale = _stale_repo((3, "someone"))
+    with patch.object(orch.github, "get_pr_info", return_value={"branch": "feature", "head_sha": "s"}), \
+         patch.object(orch.github, "get_issue", return_value=_issue("<!-- inspection: N일 넘게 열린 PR N건 -->")), \
          patch.object(orch.github, "repo_snapshot", return_value=stale), \
          patch.object(orch.github, "add_comment") as comment, \
          patch.object(orch, "_move_to_qa", new=AsyncMock()) as qa, \
@@ -147,3 +178,20 @@ def test_closing_an_issue_clears_the_inspection_cache():
     assert inspection._cache["at"] == 12345.0
     inspection._on_broadcast({"type": "issue_updated", "issue_id": 1, "repo": "o/r", "new_stage": "closed"})
     assert inspection._cache["at"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_manual_qa_request_asks_for_action_not_screen_check():
+    """대표 조치 필요로 올린 이슈의 QA 안내는 '화면 확인'이 아니라 '조치 후 종료'라고 쓴다"""
+    orch = Orchestrator()
+    task = Task(stage=Stage.QA, issue_number=11, repo_owner="o", repo_name="r")
+    orch._manual_qa.add("o/r#11")
+    queue = Mock()
+    with patch("approval.get_approval_queue", return_value=queue), \
+         patch("websocket.manager.broadcast", new=AsyncMock()), \
+         patch.object(orch.github, "add_comment") as comment:
+        await orch._request_qa_check(task, "o/r")
+        await orch._request_qa_check(task, "o/r")
+    first, second = (c.args[2] for c in comment.call_args_list)
+    assert "대표 조치 필요" in first and "화면을 확인" not in first
+    assert "화면을 확인" in second

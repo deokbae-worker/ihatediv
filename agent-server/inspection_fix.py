@@ -9,10 +9,11 @@
 
 import asyncio
 import re
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from logger import get_logger
-from repo_health import assess
+from repo_health import STALE_PR_DAYS, _days_since, assess
 
 logger = get_logger("inspection_fix")
 
@@ -50,8 +51,10 @@ def kind_of(key: str) -> str:
         return "dependabot_alerts"
     if key.startswith("CHANGELOG ") and "릴리스" in key:
         return "release"
-    # 오래 열린 PR은 병합·닫기 판단이 사람 몫이다. "점검하지 못했습니다"는 권한·네트워크 문제라 코드로 못 고친다
-    if "넘게 열린 PR" in key or key.startswith("점검하지 못했습니다"):
+    if "넘게 열린 PR" in key:
+        return "stale_prs"
+    # "점검하지 못했습니다"는 권한·네트워크 문제라 코드로 못 고친다
+    if key.startswith("점검하지 못했습니다"):
         return "manual"
     return "code"
 
@@ -84,6 +87,11 @@ async def handle_start(github: Any, repo: str, key: str) -> tuple:
     kind = kind_of(key)
     if kind == "code":
         return PROCEED, ""
+    if kind == "stale_prs":
+        try:
+            return await _handle_stale_prs(github, repo)
+        except Exception as e:
+            return MANUAL, f"오래 열린 PR을 정리하지 못했습니다: {e}"
     if kind == "manual":
         return MANUAL, "코드나 설정으로 자동 처리할 수 없는 항목입니다. 저장소에서 직접 확인한 뒤 QA에서 종료해 주세요."
     try:
@@ -100,3 +108,37 @@ async def handle_start(github: Any, repo: str, key: str) -> tuple:
         except Exception as e:
             logger.warning(f"조치 뒤 재점검 실패 ({repo}): {e}")
     return MANUAL, f"{done} 그런데 다시 점검해도 항목이 남아 있습니다. 저장소에서 확인해 주세요."
+
+
+async def _handle_stale_prs(github: Any, repo: str) -> tuple:
+    """오래 열린 PR 정리: 봇 PR(Dependabot 등)은 CI가 통과했으면 병합하고, 에이전트 PR은 복구 순찰에 맡긴다.
+    사람이 연 PR이나 CI가 통과하지 않은 봇 PR만 대표에게 넘긴다"""
+    snap = await asyncio.to_thread(github.repo_snapshot, repo)
+    now = datetime.now(timezone.utc)
+    stale = [p for p in snap.get("open_pulls", []) if _days_since(p["created_at"], now) > STALE_PR_DAYS]
+    merged, agent, left = [], [], []
+    for p in stale:
+        info = await asyncio.to_thread(github.get_pr_info, repo, p["number"])
+        if info["branch"].startswith("agent/issue-"):
+            agent.append(p["number"])
+            continue
+        if not (p.get("author") or "").endswith("[bot]"):
+            left.append(f"#{p['number']} (사람이 연 PR이라 병합·닫기를 대표가 정해야 합니다)")
+            continue
+        ci = (await asyncio.to_thread(github.get_ci_status, repo, info["head_sha"], False)).get("ci")
+        if ci != "success":
+            left.append(f"#{p['number']} (봇 PR인데 CI가 {ci}라 병합하지 않았습니다)")
+            continue
+        result = await asyncio.to_thread(github.squash_merge_pr, repo, p["number"])
+        if result.get("merged"):
+            merged.append(p["number"])
+        else:
+            left.append(f"#{p['number']} ({result.get('message')})")
+    lines = []
+    if merged:
+        lines.append("CI가 통과한 봇 PR을 병합했습니다: " + ", ".join(f"#{n}" for n in merged))
+    if agent:
+        lines.append("에이전트 PR은 복구 순찰이 이어서 처리합니다: " + ", ".join(f"#{n}" for n in agent))
+    if left:
+        return MANUAL, "\n".join(lines + ["대표 확인이 필요한 PR:"] + [f"- {x}" for x in left])
+    return RESOLVED, "\n".join(lines) or "오래 열린 PR이 더 이상 없습니다."
