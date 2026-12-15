@@ -27,3 +27,6 @@ os.environ["AGENT_WORKSPACE_ROOT"] = tempfile.mkdtemp(prefix="ihd-workspaces-")
 
 # 이슈 목록 캐시는 테스트마다 다른 가짜 응답을 쓰므로 끈다 (캐시 동작은 해당 테스트에서 켠다)
 os.environ["ISSUES_CACHE_SECONDS"] = "0"
+
+# 테스트 로그(가짜 저장소 o/r 등)가 실제 서버 로그(logs/agent_server.log)에 섞이지 않도록 임시 파일에 쓴다
+os.environ["LOG_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-logs-"), "agent_server.log")

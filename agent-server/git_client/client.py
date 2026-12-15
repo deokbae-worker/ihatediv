@@ -306,6 +306,16 @@ class GitHubClient:
             self._handle_github_error(e, "PR 생성")
             raise
     
+    def branch_head_sha(self, repo: str, branch: Optional[str] = None) -> str:
+        """브랜치(없으면 기본 브랜치)의 최신 커밋 SHA"""
+        try:
+            self._check_rate_limit()
+            r = self.client.get_repo(repo)
+            return r.get_branch(branch or r.default_branch).commit.sha
+        except GithubException as e:
+            self._handle_github_error(e, "브랜치 최신 커밋 조회")
+            raise
+
     def enable_vulnerability_alerts(self, repo: str) -> None:
         """저장소의 Dependabot 보안 경고를 켠다 (토큰에 저장소 관리 권한이 필요하다)"""
         try:

@@ -143,7 +143,8 @@ async def test_development_success_with_pr_starts_delivery_instead_of_chaining()
 
 
 @pytest.mark.asyncio
-async def test_merged_delivery_moves_high_priority_issue_to_qa():
+async def test_merged_high_priority_issue_closes_when_auto_qa_passes():
+    """중요도 높음도 대표 대신 자동 QA(병합 뒤 기본 브랜치 CI)가 확인해 통과하면 종료한다"""
     orch = Orchestrator()
     task = Task(stage=Stage.DEVELOPMENT, issue_number=3, repo_owner="o", repo_name="r")
     fake_agent = Mock(fix_pull_request=AsyncMock())
@@ -154,18 +155,20 @@ async def test_merged_delivery_moves_high_priority_issue_to_qa():
 
     with patch.object(orch, "get_agent", return_value=fake_agent), \
          patch("delivery.DeliveryPipeline.run", new=fake_run), \
-         patch.object(orch.github, "add_comment"), \
+         patch.object(orch.github, "add_comment") as comment, \
          patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development", "priority/높음"]}), \
+         patch.object(orch.github, "branch_head_sha", return_value="abcdef1234"), \
+         patch.object(orch.github, "get_ci_status", return_value={"ci": "success", "failures": []}), \
          patch.object(orch.github, "replace_label_group") as replace, \
          patch.object(orch.github, "set_issue_state") as set_state, \
          patch.object(orch, "process_stage", new=AsyncMock()) as process, \
          patch("websocket.manager.broadcast", new=AsyncMock()):
         await orch._deliver(task, "o/r", {"pr_number": 7, "branch": "agent/x"})
 
-    replace.assert_called_once_with("o/r", 3, "stage/", "stage/qa")
-    # 병합 순간 closes 키워드 등으로 닫혔어도 QA 동안 보이도록 다시 연다
-    set_state.assert_called_once_with("o/r", 3, "open")
-    process.assert_awaited_once_with("qa", 3, "o/r", chained=True)
+    replace.assert_called_once_with("o/r", 3, "stage/", "stage/closed")
+    set_state.assert_called_once_with("o/r", 3, "closed")
+    process.assert_not_awaited()
+    assert "자동 QA 통과" in comment.call_args.args[2]
 
 
 @pytest.mark.asyncio
@@ -317,3 +320,64 @@ async def test_merges_when_only_review_comments_remain_after_max_rounds():
     assert result.merged and fixer.await_count == 2
     assert "남은 리뷰 지적 1건" in result.message
     gh.squash_merge_pr.assert_called_once_with("o/r", 10)
+
+
+
+def _auto_qa_patches(orch, ci, comments=()):
+    return (
+        patch.object(orch.github, "add_comment"),
+        patch.object(orch.github, "branch_head_sha", return_value="abcdef1234"),
+        patch.object(orch.github, "get_ci_status", return_value=ci),
+        patch.object(orch.github, "get_comments", return_value=list(comments)),
+        patch.object(orch.github, "replace_label_group"),
+        patch.object(orch, "process_stage", new=AsyncMock()),
+        patch.object(orch, "_move_to_qa", new=AsyncMock()),
+        patch("websocket.manager.broadcast", new=AsyncMock()),
+    )
+
+
+@pytest.mark.asyncio
+async def test_auto_qa_failure_sends_back_to_pending_with_reason_for_developer():
+    from agents.development import DevelopmentAgent
+    orch = Orchestrator()
+    p = _auto_qa_patches(orch, {"ci": "failure", "failures": ["test: 2 failed"]})
+    with p[0] as comment, p[1], p[2], p[3], p[4] as replace, p[5] as process, p[6] as qa, p[7]:
+        await orch._run_auto_qa("o/r", 3)
+    replace.assert_called_once_with("o/r", 3, "stage/", "stage/pending")
+    process.assert_awaited_once_with("pending", 3, "o/r", chained=True)
+    qa.assert_not_awaited()
+    rework = comment.call_args.args[2]
+    # 개발 에이전트가 재작업 사유로 읽는 형식이다
+    context = DevelopmentAgent._issue_context([{"body": rework}])
+    assert "test: 2 failed" in context
+
+
+@pytest.mark.asyncio
+async def test_auto_qa_gives_up_to_boss_after_max_reworks():
+    import auto_qa
+    orch = Orchestrator()
+    previous = [{"body": f"## ↩️ 대기로 이동\n\n{auto_qa.FAILED_NOTE}."}] * auto_qa.MAX_REWORKS
+    p = _auto_qa_patches(orch, {"ci": "failure", "failures": ["x"]}, previous)
+    with p[0] as comment, p[1], p[2], p[3], p[4] as replace, p[5] as process, p[6] as qa, p[7]:
+        await orch._run_auto_qa("o/r", 3)
+    qa.assert_awaited_once_with("o/r", 3)
+    replace.assert_not_called()
+    assert "대표 조치 필요" in comment.call_args.args[2]
+
+
+@pytest.mark.asyncio
+async def test_auto_qa_without_ci_on_main_passes_after_grace(monkeypatch):
+    import auto_qa
+    monkeypatch.setenv("AUTO_QA_GRACE_SECONDS", "0")
+    gh = Mock(branch_head_sha=Mock(return_value="abcdef1"), get_ci_status=Mock(return_value={"ci": "none"}))
+    passed, _ = await auto_qa.verify(gh, "o/r", sleep=AsyncMock())
+    assert passed is True
+
+
+@pytest.mark.asyncio
+async def test_auto_qa_timeout_is_undecided(monkeypatch):
+    import auto_qa
+    monkeypatch.setenv("AUTO_QA_TIMEOUT_SECONDS", "0")
+    gh = Mock(branch_head_sha=Mock(return_value="abcdef1"), get_ci_status=Mock(return_value={"ci": "pending"}))
+    passed, _ = await auto_qa.verify(gh, "o/r", sleep=AsyncMock())
+    assert passed is None
