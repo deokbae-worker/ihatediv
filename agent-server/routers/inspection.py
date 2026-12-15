@@ -3,6 +3,7 @@
 """
 
 import asyncio
+import json
 import os
 import time
 from datetime import datetime, timezone
@@ -14,6 +15,8 @@ from common import logger
 from orchestrator import orchestrator
 from repo_health import LEVELS, assess
 from websocket import manager
+import common
+import inspection_fix
 
 router = APIRouter()
 
@@ -69,3 +72,95 @@ async def repo_health(refresh: bool = False, api_key: str = Depends(verify_api_k
         if refresh or not fresh:
             _cache.update(at=time.time(), body=await _load())
         return _cache["body"]
+
+
+# 자동 점검: 서버가 주기적으로 점검해 이상 항목을 스스로 이슈로 등록하고(대표가 버튼을 누르지 않아도 되게), CI가 통과한 봇 PR을 병합한다
+INSPECTION_AUTO_SECONDS = float(os.getenv("INSPECTION_AUTO_SECONDS", "1800"))
+INSPECTION_AUTO_START_SECONDS = float(os.getenv("INSPECTION_AUTO_START_SECONDS", "60"))
+# 같은 항목의 점검 이슈가 닫힌 뒤 이 시간(초) 안에는 다시 등록하지 않는다 (해결 직후 점검 반영이 늦거나, 대표가 종료한 항목이 곧바로 되살아나지 않게)
+REREGISTER_COOLDOWN_SECONDS = 86400
+# 점검 등급 → 이슈 중요도 (화면 RepoHealthPanel과 같다)
+LEVEL_PRIORITY = {"심각": "높음", "경고": "보통", "주의": "낮음"}
+
+
+def _finding_body(repo: str, level: str, text: str, checked_at: str) -> str:
+    """점검 이슈 본문 (화면에서 등록한 것과 같은 양식, 맨 위에 종류 표식)"""
+    return "\n".join([
+        f"<!-- inspection: {inspection_fix.finding_key(text)} -->",
+        f"점검에서 발견한 **{level}** 항목입니다. 서버가 자동으로 등록했습니다.",
+        "",
+        f"- 저장소: `{repo}`",
+        f"- 항목: {text}",
+        f"- 점검 시각: {checked_at}",
+        "",
+        "원인을 확인해 고쳐 주세요. 저장소 설정처럼 코드로 고칠 수 없는 항목이면 이유와 대표가 할 일을 코멘트로 남겨 주세요.",
+    ])
+
+
+async def _recently_closed(repo: str, key: str) -> bool:
+    """같은 표식의 점검 이슈가 최근에 닫혔는지"""
+    closed = await asyncio.to_thread(orchestrator.github.get_issues, repo, "closed", None, 50)
+    now = datetime.now(timezone.utc)
+    for issue in closed:
+        if inspection_fix.marker_key(issue.get("body")) == key and issue.get("closed_at"):
+            closed_at = datetime.fromisoformat(issue["closed_at"])
+            if closed_at.tzinfo is None:
+                closed_at = closed_at.replace(tzinfo=timezone.utc)
+            if (now - closed_at).total_seconds() < REREGISTER_COOLDOWN_SECONDS:
+                return True
+    return False
+
+
+async def auto_inspect() -> list:
+    """대시보드가 관리하는 저장소를 점검해 새 이상 항목을 이슈로 등록하고 봇 PR을 정리한다 (등록한 "저장소#번호" 목록)"""
+    from routers import issues as issues_router
+
+    managed = set(common.all_repos())
+    async with _lock:
+        _cache.update(at=time.time(), body=await _load())
+    created = []
+    for r in _cache["body"]["repos"]:
+        repo = r["repo"]
+        # 대시보드가 쓰지 않는 저장소에 이슈를 만들면 온보딩까지 시작되므로, 이미 관리하는 저장소만 다룬다
+        if repo not in managed:
+            continue
+        try:
+            merged, _, _ = await inspection_fix.tidy_pulls(orchestrator.github, repo)
+            if merged:
+                logger.info("자동 점검: 봇 PR 병합", repo=repo, pulls=merged)
+        except Exception as e:
+            logger.warning("자동 점검: 봇 PR 정리 실패", repo=repo, error=str(e))
+        for f in r["findings"]:
+            key = inspection_fix.finding_key(f["text"])
+            # 점검 실패(권한·네트워크)는 일시적일 수 있어 이슈로 만들지 않는다
+            if key.startswith("점검하지 못했습니다"):
+                continue
+            try:
+                async with issues_router._finding_lock:
+                    if await issues_router._existing_finding_issue(repo, key) or await _recently_closed(repo, key):
+                        continue
+                    response = await issues_router._create_issue(
+                        repo, f"[점검] {f['text']}"[:120], _finding_body(repo, f["level"], f["text"], _cache["body"]["checked_at"]),
+                        LEVEL_PRIORITY.get(f["level"], "낮음"), {},
+                    )
+                    number = json.loads(response.body)["issue"]["number"]
+                    issues_router._recent_findings[(repo, key)] = (time.time(), number)
+                    created.append(f"{repo}#{number}")
+            except Exception as e:
+                logger.warning("자동 점검: 이슈 등록 실패", repo=repo, finding=f["text"], error=str(e))
+    if created:
+        logger.info("자동 점검: 이슈 등록", issues=created)
+    return created
+
+
+async def auto_inspect_loop():
+    """서버가 켜지고 잠시 뒤, 이후 주기마다 자동 점검 (INSPECTION_AUTO_SECONDS=0이면 끔)"""
+    if INSPECTION_AUTO_SECONDS <= 0:
+        return
+    await asyncio.sleep(INSPECTION_AUTO_START_SECONDS)
+    while True:
+        try:
+            await auto_inspect()
+        except Exception as e:
+            logger.warning("자동 점검 실패 (다음 주기에 다시)", error=str(e))
+        await asyncio.sleep(INSPECTION_AUTO_SECONDS)

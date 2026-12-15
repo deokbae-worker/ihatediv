@@ -158,7 +158,8 @@ class GitHubClient:
                     "body": issue.body or "",
                     "state": issue.state,
                     "repo": repo,
-                    "labels": [label.name for label in issue.labels]
+                    "labels": [label.name for label in issue.labels],
+                    "closed_at": issue.closed_at.isoformat() if issue.closed_at else None,
                 })
                 if limit is not None and len(result) >= limit:
                     break

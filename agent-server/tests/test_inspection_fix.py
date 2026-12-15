@@ -195,3 +195,53 @@ async def test_manual_qa_request_asks_for_action_not_screen_check():
     first, second = (c.args[2] for c in comment.call_args_list)
     assert "대표 조치 필요" in first and "화면을 확인" not in first
     assert "화면을 확인" in second
+
+
+# ---- 자동 점검: 대표가 버튼을 누르지 않아도 이상 항목을 이슈로 등록 ----
+
+def _health(repo, findings):
+    return {"checked_at": "t", "repos": [{"repo": repo, "level": "심각", "findings": findings}]}
+
+
+async def _auto(monkeypatch, health, managed=("o/r",), open_issues=(), closed_issues=()):
+    import json as _json
+    from fastapi.responses import JSONResponse
+    from routers import inspection, issues as issues_router
+
+    issues_router._recent_findings.clear()
+    monkeypatch.setattr(inspection, "_load", AsyncMock(return_value=health))
+    monkeypatch.setattr(inspection.common, "all_repos", lambda: list(managed))
+    monkeypatch.setattr(inspection.inspection_fix, "tidy_pulls", AsyncMock(return_value=([], [], [])))
+    gh = inspection.orchestrator.github
+    monkeypatch.setattr(gh, "get_issues", Mock(side_effect=lambda repo, state="open", *a: list(open_issues if state == "open" else closed_issues)))
+    create = AsyncMock(return_value=JSONResponse({"issue": {"number": 21}}))
+    monkeypatch.setattr(issues_router, "_create_issue", create)
+    created = await inspection.auto_inspect()
+    return created, create, _json
+
+
+@pytest.mark.asyncio
+async def test_auto_inspect_registers_new_findings_with_marker_and_priority(monkeypatch):
+    created, create, _ = await _auto(monkeypatch, _health("o/r", [{"level": "심각", "text": "의존성 보안 경고 높음 이상 1건"}]))
+    assert created == ["o/r#21"]
+    repo, title, body, priority, _extra = create.await_args.args
+    assert (repo, title, priority) == ("o/r", "[점검] 의존성 보안 경고 높음 이상 1건", "높음")
+    assert "<!-- inspection: 의존성 보안 경고 높음 이상 N건 -->" in body
+
+
+@pytest.mark.asyncio
+async def test_auto_inspect_skips_existing_recently_closed_failed_and_unmanaged(monkeypatch):
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()
+    findings = [
+        {"level": "경고", "text": "main 브랜치에 CI 검사가 없습니다 (자동 병합의 안전장치가 없음)"},
+        {"level": "주의", "text": NO_CONFIG + "(.github/dependabot.yml)이 없습니다"},
+        {"level": "경고", "text": "점검하지 못했습니다: 403"},
+    ]
+    open_issues = [{"number": 5, "body": "<!-- inspection: main 브랜치에 CI 검사가 없습니다 -->"}]
+    closed_issues = [{"number": 6, "body": f"<!-- inspection: {NO_CONFIG} -->", "closed_at": now}]
+    created, create, _ = await _auto(monkeypatch, _health("o/r", findings), open_issues=open_issues, closed_issues=closed_issues)
+    assert created == [] and not create.await_count
+
+    created, create, _ = await _auto(monkeypatch, _health("o/other", findings[:1]))
+    assert created == [] and not create.await_count
