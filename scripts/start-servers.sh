@@ -12,6 +12,21 @@ mkdir -p "$LOG_DIR"
 FORCE=0
 [ "$2" = "--force" ] && FORCE=1
 
+# 시작·중지는 한 번에 하나만 한다 (감시 watchdog.sh가 이 잠금을 보고, 사람이 다시 켜는 도중에 겹쳐 켜지 않는다).
+# restart 안에서 부르는 stop·start는 이미 잠금을 가진 것으로 본다. 10분 넘은 잠금은 죽은 것으로 보고 지운다
+SERVERS_LOCK="/tmp/ihatediv-servers.lock"
+if [ "${1:-start}" != "status" ] && [ -z "$IHD_SERVERS_LOCK_HELD" ]; then
+  if [ -d "$SERVERS_LOCK" ] && [ -n "$(find "$SERVERS_LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+    rmdir "$SERVERS_LOCK" 2>/dev/null
+  fi
+  if ! mkdir "$SERVERS_LOCK" 2>/dev/null; then
+    echo "⏸️  다른 서버 시작·중지 작업이 진행 중입니다. 잠시 뒤 다시 실행하세요."
+    exit 3
+  fi
+  export IHD_SERVERS_LOCK_HELD=1
+  trap 'rmdir "$SERVERS_LOCK" 2>/dev/null' EXIT
+fi
+
 # 에이전트가 지금 실행 중이거나 대기열에 작업이 있으면 그 내용을 출력하고 0을 돌려준다 (서버가 꺼져 있으면 1)
 busy_work() {
   local key
@@ -99,7 +114,8 @@ case "${1:-start}" in
   restart)
     guard_busy
     "$0" stop --force
-    exec "$0" start
+    # exec로 바꾸면 이 셸의 잠금 해제(trap)가 돌지 않으므로 그냥 부른다
+    "$0" start
     ;;
 
   stop)

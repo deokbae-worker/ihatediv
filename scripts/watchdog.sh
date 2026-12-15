@@ -22,6 +22,11 @@ fi
 mkdir "$LOCK" 2>/dev/null || exit 0
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 
+# 누가 서버를 켜거나 끄는 중이면(start-servers.sh의 잠금) 이번에는 건너뛴다
+if [ -d /tmp/ihatediv-servers.lock ] && [ -z "$(find /tmp/ihatediv-servers.lock -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+  exit 0
+fi
+
 # LM Studio 서버: 꺼져 있으면 켠다 (모델은 에이전트가 부를 때 JIT로 올라간다)
 LMS="$HOME/.lmstudio/bin/lms"
 if [ -x "$LMS" ] && ! "$LMS" server status 2>&1 | grep -q "running"; then

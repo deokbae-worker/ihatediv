@@ -109,7 +109,7 @@ launchd가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 실행한다.
 ./scripts/install-autostart.sh --remove # 해제
 tail -f logs/watchdog.log               # 확인
 ```
-`logs/watchdog.launchd.log`에 `Operation not permitted`가 보이면 권한이 아직 없는 것이다.
+`logs/watchdog.launchd.log`에 `Operation not permitted`가 보이면 권한이 아직 없는 것이다. 감시 스크립트는 서버를 띄우고 바로 끝나므로 launchd 설정에 `AbandonProcessGroup`을 켜 둔다(끄면 launchd가 띄운 서버까지 함께 종료한다). `start-servers.sh`의 시작·중지는 `/tmp/ihatediv-servers.lock`으로 한 번에 하나만 하며, 감시는 이 잠금이 있으면 그 회차를 건너뛴다.
 
 ### API 인증
 `/api/*`는 `X-API-Key` 헤더가 필요하다(서버 `.env`의 `IHATEDIV_API_KEY`). 운영에서는 Caddy가 붙이므로 브라우저는 키를 모른다.

@@ -36,6 +36,9 @@ cat > "$PLIST" <<EOF
     <string>/bin/bash</string>
     <string>$PROJECT_DIR/scripts/watchdog.sh</string>
   </array>
+  <!-- 감시 스크립트는 서버를 띄우고 바로 끝난다. 기본값이면 launchd가 스크립트가 끝날 때 띄운 서버까지 함께 종료하므로 남겨 두게 한다 -->
+  <key>AbandonProcessGroup</key>
+  <true/>
   <key>RunAtLoad</key>
   <true/>
   <key>StartInterval</key>

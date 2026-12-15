@@ -126,4 +126,22 @@ describe('Secretary', () => {
     expect(onNavigate).toHaveBeenCalledWith({ tab: 'inspect', anchor: 'repo-deokbae-worker--movie' });
     expect(screen.queryByRole('region', { name: '비서 알림' })).not.toBeInTheDocument();
   });
+
+  it('알림 목록을 연 채로 다른 곳을 누르면 닫힌다 (목록 안을 누르면 그대로)', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">다른 영역</button>
+        <Secretary issues={[]} wsDown={false} onNavigate={vi.fn()} />
+      </>
+    );
+    await user.click(await screen.findByRole('button', { name: /^비서: 알림 2건/ }));
+    const panel = screen.getByRole('region', { name: '비서 알림' });
+
+    await user.click(panel);
+    expect(screen.getByRole('region', { name: '비서 알림' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '다른 영역' }));
+    expect(screen.queryByRole('region', { name: '비서 알림' })).not.toBeInTheDocument();
+  });
 });
