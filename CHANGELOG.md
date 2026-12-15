@@ -3,6 +3,15 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.29.0 - 2026-12-15
+
+### 추가
+- **점검 탭**: deokbae-worker의 저장소마다 현재 버전, CI, 열린 PR 수, 최신 PR과 점검 결과를 심각·경고·주의·정상으로 보여 준다. 점검 항목은 기본 브랜치 CI 실패·CI 없음, Dependabot 보안 경고(심각도별)·경고 꺼짐, 의존성 자동 업데이트 설정 없음, CHANGELOG 버전의 릴리스 누락, 7일 넘게 열린 PR. 등급별 저장소 수 요약과 "다시 점검" 버튼
+- `GET /api/repo-health`(5분 캐시, `refresh=true`), 판정 규칙 `repo_health.py`, 원자료 `GitHubClient.repo_snapshot`
+
+### 변경
+- 기존 화면을 **현황** 탭으로 묶고 헤더 안에 현황·점검 탭을 화면 가로 전체를 반씩 나눠 둔다. 탭은 헤더와 함께 스크롤해도 위에 고정되며 키보드(좌우 화살표·Home·End)로 옮길 수 있다. 점검 탭은 주소 `#inspect`로 바로 열린다
+
 ## 0.28.3 - 2026-12-14
 
 ### 수정

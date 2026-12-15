@@ -221,6 +221,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `TEMPLATES_DIR`: 틀 문서 위치(AGENTS.md·온보딩) (default: 저장소의 `templates/`)
 - `AGENT_GIT_NAME`, `AGENT_GIT_EMAIL`: 에이전트 커밋 작성자 (default: `deokbae-worker`, 그 계정의 GitHub noreply 주소)
 - `ISSUES_CACHE_SECONDS`: `/api/issues` 캐시 시간 (default: 5, 0이면 끔)
+- `REPO_HEALTH_CACHE_SECONDS`: `/api/repo-health` 캐시 시간 (default: 300)
 - `KNOWN_REPOS_FILE`: 처음 이슈를 등록한 저장소를 기억하는 파일 (default: `agent-server/known_repos.json`)
 - `AGENTS_MD_MAX_CHARS`: 대상 저장소의 `AGENTS.md`를 에이전트 프롬프트에 넣을 최대 글자 수 (default: 12000, 넘으면 앞부분만)
 - `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 600, JIT 모델 로드와 긴 답변을 기다릴 수 있게)
@@ -310,6 +311,18 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 
 ### 이슈 진행 기록 (`GET /api/issue-activity?repo=owner/repo&number=N`, 2026-12-14)
 상세 창용. `{comments: [{user, body(800자), created_at}], pulls: [{number, url, state: open|closed|merged}]}`. 코멘트는 최근 5개, PR은 브랜치가 `agent/issue-<번호>-`인 최근 PR.
+
+### 저장소 점검 (`GET /api/repo-health[?refresh=true]`, 2026-12-15)
+점검 탭용. 계정 소유 저장소(프로필 저장소 제외)마다 GitHub에서 읽어 판정한다. 결과는 `REPO_HEALTH_CACHE_SECONDS`(기본 300초) 동안 함께 쓰고 `refresh=true`면 새로 점검한다.
+```json
+{"checked_at": "2026-12-15T01:46:29+00:00",
+ "repos": [{"repo": "owner/r", "url": "...", "version": "0.1.0", "release": "v0.1.0", "open_pull_count": 0,
+            "latest_pull": {"number": 9, "title": "...", "url": "...", "state": "merged", "created_at": "..."},
+            "ci": "success", "level": "주의", "findings": [{"level": "주의", "text": "..."}]}]}
+```
+- `level`: 심각·경고·주의·정상(항목 중 가장 무거운 것), 저장소는 무거운 등급 순
+- `version`: CHANGELOG 맨 위 버전(없으면 최신 릴리스 태그), `ci`: 기본 브랜치 최신 커밋의 검사 상태(success·failure·pending·none)
+- 한 저장소를 점검하지 못하면 그 저장소만 `경고`와 사유로 표시한다
 
 ### 캐시
 `GET /api/issues`는 `ISSUES_CACHE_SECONDS`(기본 5초) 동안 같은 결과를 쓰고, 목록이 바뀌는 알림(`issue_created`, `issue_updated`, `stage_changed`, `priority_updated`, `agent_finished`, `approval_updated`)이 나가면 바로 비운다.

@@ -33,7 +33,8 @@ ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동
 agent-server/
 ├── main.py              # FastAPI 앱 생성, 시작·종료(오케스트레이터), 라우터 연결
 ├── common.py            # 공용 설정: 저장소 목록, 에이전트 시작, 단계·중요도 상수 (라우터는 common.이름으로 씀)
-├── routers/             # issues(이슈·목록 캐시·진행 기록·새 프로젝트·온보딩), approvals(QA 대기·응답), system(헬스·/api/status·/ws), github_webhook
+├── routers/             # issues(이슈·목록 캐시·진행 기록·새 프로젝트·온보딩), approvals(QA 대기·응답), inspection(저장소 점검), system(헬스·/api/status·/ws), github_webhook
+├── repo_health.py       # 저장소 점검 판정 (원자료는 git_client.repo_snapshot)
 ├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, QA 확인 요청, 온보딩 진행, 비서용 현황
 ├── delivery.py          # 개발 및 배포: PR의 CI·CodeRabbit 감시, 수정 요청, 병합 (CI가 없으면 병합 대신 CI 추가 요청)
 ├── repos.py             # 처음 이슈를 등록한 저장소 기억 (known_repos.json)
@@ -61,13 +62,14 @@ agent-server/
 ### 2. Frontend (React 19 + Vite + TypeScript, Tailwind)
 ```
 frontend/src/
-├── App.tsx                  # 고정 헤더, WebSocket 연결(탭당 1개), 이슈 상태, 맨 위로 버튼
+├── App.tsx                  # 고정 헤더와 탭(현황·점검), WebSocket 연결(탭당 1개), 이슈 상태, 맨 위로 버튼
 ├── components/
 │   ├── StageBoard.tsx       # 5단계 칸반 보드, 드래그 앤 드롭(@dnd-kit/react), 종료 칸은 저장소별 접기
 │   ├── IssueDetailModal.tsx # 이슈 상세 창 (상세 내용, 중요도 변경)
 │   ├── IssueModal.tsx       # 이슈 등록 창 (처음 보는 저장소면 새 프로젝트 양식 포함)
 │   ├── NewProjectFields.tsx # 새 프로젝트 양식 (기술 스택·디자인 레퍼런스 등)
 │   ├── Secretary.tsx        # 좌측 하단 비서 (이상·긴급·병목 알림)
+│   ├── RepoHealthPanel.tsx  # 점검 탭: 저장소별 버전·PR·이상 등급
 │   ├── ApprovalPanel.tsx    # QA 대기 패널 (종료·대기)
 │   ├── AgentSummary.tsx     # 현황판 (대기 / 작업 / 종료)
 │   ├── ConnectionStatus.tsx # 실시간 연결 상태 표시
