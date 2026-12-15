@@ -362,3 +362,17 @@ async def test_plan_item_skips_model_triage():
     get_agent.assert_not_called()
     relabel.assert_called_once_with("o/r", 8, "stage/", "stage/development")
     assert "개발" in comment.call_args.args[2]
+
+
+@pytest.mark.asyncio
+async def test_development_waits_when_earlier_plan_item_is_open():
+    """복구 순찰 등으로 개발이 다시 시작돼도 앞 차례 작업이 열려 있으면 개발하지 않는다"""
+    orch = Orchestrator()
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=8, repo_owner="o", repo_name="r")
+    me = {"number": 8, "title": "테스트 기반", "body": "<!-- plan-item: parent=1 order=2 -->", "labels": ["stage/development"]}
+    earlier = {"number": 7, "body": "<!-- plan-item: parent=1 order=1 -->", "labels": ["stage/development"]}
+    with patch.object(orch.github, "get_issue", return_value=me), \
+         patch.object(orch.github, "get_issues", return_value=[earlier, me]), \
+         patch.object(orch, "get_agent") as get_agent:
+        await orch._execute_task(task)
+    get_agent.assert_not_called()

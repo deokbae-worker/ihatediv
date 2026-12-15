@@ -233,6 +233,11 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         if task.stage in (Stage.PENDING, Stage.PLANNING, Stage.DEVELOPMENT) and await self._handle_inspection_start(task, repo):
             return
 
+        # ROADMAP 작업의 개발은 앞 차례가 끝나야 시작한다 (복구 순찰·재시작 등 어느 경로로 와도 코드는 한 번에 하나씩)
+        if task.stage == Stage.DEVELOPMENT and not await self._plan_item_turn_now(repo, task.issue_number):
+            logger.info(f"이슈 #{task.issue_number}: 앞 작업이 끝나지 않아 개발을 미룹니다")
+            return
+
         # ROADMAP 작업은 계획 단계에서 이미 나눈 일이라 모델 대기 검토 없이 규칙으로 단계를 정한다
         if task.stage == Stage.PENDING and await self._route_plan_item(task, repo):
             return
@@ -543,6 +548,15 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             except Exception as e:
                 logger.warning(f"온보딩 여부 확인 실패 (일반 분류로 진행): {e}")
         return self.get_agent(task.stage)
+
+    async def _plan_item_turn_now(self, repo: str, issue_number: int) -> bool:
+        """작업 이슈가 지금 차례인지 (작업 이슈가 아니거나 읽지 못하면 막지 않는다)"""
+        try:
+            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+            return await self.is_plan_item_turn(repo, issue.get("body"))
+        except Exception as e:
+            logger.warning(f"작업 차례 확인 실패 (막지 않고 진행): {e}")
+            return True
 
     async def _route_plan_item(self, task: Task, repo: str) -> bool:
         """ROADMAP 작업 이슈면 화면 작업은 기획·디자인, 나머지는 개발로 바로 보낸다 (보냈으면 True)"""

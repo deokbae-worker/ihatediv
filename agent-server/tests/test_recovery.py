@@ -193,3 +193,14 @@ async def test_restart_during_auto_qa_resumes_after_merge_not_development():
     restarted, process, _ = await _recover(orch, [_issue(10, "development")], comments=comments)
     assert restarted == ["o/r#10:after-merge"]
     process.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_plan_item_development_waits_for_earlier_item():
+    """앞 차례 작업이 열려 있으면, 개발 칸에 있는 뒤 차례 작업은 다시 시작하지 않는다 (코드는 한 번에 하나씩)"""
+    orch = Orchestrator()
+    earlier = _issue(7, "development", "<!-- plan-item: parent=1 order=1 -->")
+    later = _issue(8, "development", "<!-- plan-item: parent=1 order=2 -->")
+    restarted, process, _ = await _recover(orch, [earlier, later])
+    assert restarted == ["o/r#7:development"]
+    assert all(call.args[1] != 8 for call in process.await_args_list)
