@@ -5,6 +5,7 @@ OpenAI 호환 API 클라이언트 (LM Studio / Ollama)
 """
 
 import os
+import re
 import asyncio
 from datetime import datetime, timedelta, timezone
 from openai import AsyncOpenAI, APIError, APITimeoutError, RateLimitError
@@ -19,6 +20,15 @@ def _is_load_failure(error: Exception) -> bool:
     """LM Studio가 모델을 올리다 실패한 오류인지 (다른 모델로 바꾸는 도중 겹치면 생긴다: 잠시 뒤 다시 하면 된다)"""
     text = str(error)
     return "Failed to load model" in text or "Engine protocol startup was aborted" in text
+
+
+# 한국어·영어가 아닌 글자(키릴, 한자, 일본 가나, 아랍, 태국 문자). 모델이 한국어 글에 섞어 쓰는 일이 있어 응답에서 지운다
+_FOREIGN = re.compile(r"[\u0400-\u04FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF66-\uFF9F\u0600-\u06FF\u0E00-\u0E7F]+")
+
+
+def strip_foreign(text: str) -> str:
+    """응답에서 다른 나라 글자를 지운다 (예: "금す" → "금", "인пут" → "인")"""
+    return _FOREIGN.sub("", text)
 
 
 def with_today(messages: List[Dict[str, str]]) -> List[Dict[str, str]]:
@@ -86,7 +96,7 @@ class LLMClient:
                 # 생각만 하다 한도에 걸려 본문이 비면 원인을 로그에 남긴다 (호출한 쪽은 빈 응답으로 실패를 알린다)
                 if not (choice.message.content or "").strip() and choice.finish_reason == "length":
                     logger.warning(f"출력 한도({self.max_tokens}토큰)에 걸려 본문 없이 끝났습니다 (모델: {model})")
-                return choice.message.content
+                return strip_foreign(choice.message.content) if choice.message.content else choice.message.content
                 
             except RateLimitError as e:
                 # Rate limit 오류: 지수 백오프로 재시도

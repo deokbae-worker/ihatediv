@@ -173,7 +173,8 @@ def plan_items(md: str) -> List[Tuple[str, str]]:
     tasks = [(_clean_text(s), _clean_text(t)) for s, t in parse_roadmap(md)]
     tasks = [(s, t) for s, t in tasks if t and not _DEPLOY_TASK.search(t)]
     # 제목에는 접두사 없이 작업 내용만 쓴다 (어느 절의 작업인지는 본문에 남긴다)
-    items = [(t[:120], f"ROADMAP `{s}`의 작업입니다.\n\n- {t}") for s, t in tasks]
+    # 화면에는 작업 내용만 보이고, 어느 절의 작업인지는 숨은 표식으로 남긴다 (모델은 읽는다)
+    items = [(t[:120], f"<!-- roadmap-section: {s} -->\n{t}") for s, t in tasks]
     if not any(_DESIGN_TASK.search(t) for _, t in tasks):
         items.insert(0, DESIGN_ITEM)
     return items
@@ -306,10 +307,11 @@ class ProjectMixin:
         items = plan_items(roadmap)
         created = []
         for order, (title, desc) in enumerate(items, 1):
+            # 보이는 내용은 작업과 순서 한 줄만. 개발 에이전트에게 주는 지시는 숨은 표식에 둔다 (모델은 본문 전체를 읽는다)
             body = (
-                f"<!-- plan-item: parent={issue_number} order={order} -->\n{desc}\n\n"
-                f"프로젝트 계획 #{issue_number}의 {order}번째 작업입니다(앞 작업이 끝나면 차례로 시작). "
-                "끝나면 `docs/ROADMAP.md`에서 이 작업의 상태를 완료로 바꿔 주세요."
+                f"<!-- plan-item: parent={issue_number} order={order} -->\n"
+                "<!-- 끝나면 docs/ROADMAP.md에서 이 작업의 상태를 완료로 바꾼다 -->\n"
+                f"{desc}\n\n#{issue_number} 계획의 {order}번째 작업"
             )
             issue = await asyncio.to_thread(self.github.create_issue, repo, title, body, ["priority/보통", "stage/pending"])
             created.append(issue["number"])

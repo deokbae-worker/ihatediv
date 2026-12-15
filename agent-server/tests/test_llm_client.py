@@ -96,3 +96,11 @@ def test_today_is_added_to_system_prompt():
     assert out[0]["content"].startswith("역할") and today in out[0]["content"]
     assert out[1] == {"role": "user", "content": "질문"}
     assert today in with_today([{"role": "user", "content": "질문"}])[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_chat_strips_foreign_letters_from_response(monkeypatch):
+    """모델이 한국어 글에 섞은 일본 가나·키릴·한자는 응답에서 지운다 (한국어·영어·기호는 그대로)"""
+    llm, _ = _client_with_response(monkeypatch)
+    llm.client.chat.completions.create.return_value.choices[0].message.content = "Hard-coded 금\u3059 · 인пут · \u4e2d\u6587 OK `vars.color` 🎨"
+    assert await llm.chat([{"role": "user", "content": "hi"}], model="m") == "Hard-coded 금 · 인 ·  OK `vars.color` 🎨"
