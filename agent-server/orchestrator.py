@@ -424,7 +424,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             try:
                 await asyncio.to_thread(
                     self.github.add_comment, repo, parent,
-                    "## ▶️ 온보딩 완료\n\n규칙 문답, 전체 WBS, 기본 문서가 준비되어 이 이슈의 대기 검토를 시작합니다."
+                    "## ▶️ 프로젝트 문서 준비 완료\n\n규칙 문답, 전체 작업 계획(ROADMAP), 기본 문서가 준비되어 이 이슈를 이어서 진행합니다."
                 )
             except Exception as e:
                 logger.warning(f"온보딩 완료 코멘트 실패 (무시): {e}")

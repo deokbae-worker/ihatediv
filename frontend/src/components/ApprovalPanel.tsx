@@ -8,9 +8,9 @@ const approvalRef = (a: PendingApproval) => (a.repo ? issueRef(a.repo, a.issue_n
 // 입력값·처리 중 상태의 키: 이슈 번호는 저장소마다 겹치므로 저장소까지 붙인다
 const keyOf = (a: PendingApproval) => `${a.repo ?? ''}#${a.issue_number}`;
 
-// 온보딩 질문 코멘트에서 "1. ..." 형태의 질문 줄만 뽑는다 (질문 코멘트가 아니면 빈 목록)
+// 프로젝트 질문 코멘트(예전 머리말 '온보딩 질문' 포함)에서 "1. ..." 형태의 질문 줄만 뽑는다 (질문 코멘트가 아니면 빈 목록)
 const parseQuestions = (text?: string | null): string[] =>
-  text?.startsWith('## ❓ 온보딩 질문') ? text.split('\n').map(l => l.trim()).filter(l => /^\d+[.)]\s*\S/.test(l)) : [];
+  text?.startsWith('## ❓ 프로젝트 질문') || text?.startsWith('## ❓ 온보딩 질문') ? text.split('\n').map(l => l.trim()).filter(l => /^\d+[.)]\s*\S/.test(l)) : [];
 
 /** QA 단계에서 대표의 화면 확인을 기다리는 이슈를 보여주고 종료(이슈 닫힘)·대기(재작업)로 응답하는 패널 (대기 건이 없으면 표시하지 않음) */
 export function ApprovalPanel() {

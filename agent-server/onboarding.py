@@ -16,7 +16,13 @@ MARKER_RE = re.compile(r"<!--\s*onboarding:(\d)(?:\s+parent:(\d+))?\s*-->")
 LAST_STEP = 3
 
 # 질문 코멘트의 머리말: 몇 차례 질문했는지 세는 데 쓴다
-QUESTION_HEADER = "## ❓ 온보딩 질문"
+QUESTION_HEADER = "## ❓ 프로젝트 질문"
+# 예전 머리말 (이미 남은 질문 코멘트도 질문으로 알아본다)
+OLD_QUESTION_HEADER = "## ❓ 온보딩 질문"
+
+
+def is_question(body: str) -> bool:
+    return body.startswith(QUESTION_HEADER) or body.startswith(OLD_QUESTION_HEADER)
 # 대표 답변은 '대기' 사유 코멘트로 남는다 (main._respond_qa가 쓰는 머리말)
 ANSWER_HEADER = "## ↩️ 대기로 이동"
 QNA_SECTION = "## 문답 기록"
@@ -34,9 +40,10 @@ DOC_PATHS: Dict[str, str] = {
 CLAUDE_MD = "@AGENTS.md\n"
 
 _TITLES = {
-    1: "[온보딩 1/3] AGENTS.md 숙지와 문답",
-    2: "[온보딩 2/3] 전체 WBS를 docs/ROADMAP.md로 작성",
-    3: "[온보딩 3/3] 기본 문서 5종을 v0.1.0 기준으로 생성",
+    # 번호(1/3 등)는 넣지 않는다: 새 프로젝트 흐름은 문답(1)을 건너뛰어 "2/3"부터 보이면 헷갈린다. 차례는 본문 표식이 맡는다
+    1: "[프로젝트 문서] 규칙 문답 (AGENTS.md)",
+    2: "[프로젝트 문서] 전체 작업 계획 작성 (ROADMAP)",
+    3: "[프로젝트 문서] 기본 문서 작성 (README 등 5종)",
 }
 
 _BODIES = {
@@ -45,13 +52,13 @@ _BODIES = {
         "- 질문은 이 이슈의 코멘트로 올라오고 카드는 QA 대기로 갑니다.\n"
         "- 대표는 QA 대기 패널의 답변 칸에 답을 적고 **대기**를 누르세요. 더 물을 것이 없으면 자동으로 정리합니다.\n"
         "- 모든 문답은 `AGENTS.md`의 `## 문답 기록`에 추가합니다 (기존 내용은 고치지 않습니다).\n"
-        "- 문답 기록 PR이 병합되면 QA 확인 없이 자동으로 종료되고 다음 온보딩으로 넘어갑니다."
+        "- 문답 기록 PR이 병합되면 QA 확인 없이 자동으로 종료되고 다음 문서 작성으로 넘어갑니다."
     ),
     2: (
         "`AGENTS.md`(문답 기록 포함)를 바탕으로 프로젝트 전체 WBS를 만들어 `docs/ROADMAP.md`로 저장합니다.\n\n"
         "- 틀은 `templates/ROADMAP.md`를 그대로 따릅니다 (아래 첨부).\n"
         "- 이 문서는 작업이 진행될 때 계속 업데이트합니다.\n"
-        "- PR이 병합되면 QA 확인 없이 자동으로 종료되고 다음 온보딩으로 넘어갑니다."
+        "- PR이 병합되면 QA 확인 없이 자동으로 종료되고 다음 문서 작성으로 넘어갑니다."
     ),
     3: (
         "`CHANGELOG.md`, `CLAUDE.md`, `docs/DEPLOYMENT.md`, `docs/DEVELOPMENT.md`, `README.md`를 `v0.1.0` 기준으로 생성합니다.\n\n"
@@ -66,7 +73,7 @@ _BODIES = {
 def issue_spec(step: int, parent: int = 0) -> Dict[str, str]:
     """온보딩 n번 이슈의 제목과 본문 (본문 맨 위에 표식 포함). parent는 온보딩이 끝나면 시작할 첫 이슈 번호"""
     marker = f"<!-- onboarding:{step} parent:{parent} -->" if parent else f"<!-- onboarding:{step} -->"
-    note = f"\n\n온보딩 {LAST_STEP}단계가 모두 끝나면 #{parent}을(를) 자동으로 시작합니다." if parent else ""
+    note = f"\n\n프로젝트 문서 작성이 모두 끝나면 #{parent}을(를) 자동으로 이어서 진행합니다." if parent else ""
     return {"title": _TITLES[step], "body": f"{marker}\n{_BODIES[step]}{note}"}
 
 
@@ -113,7 +120,7 @@ def templates_text(step: int) -> str:
 
 def count_question_rounds(comments: List[Dict[str, str]]) -> int:
     """지금까지 질문한 차수"""
-    return sum(1 for c in comments if (c.get("body") or "").startswith(QUESTION_HEADER))
+    return sum(1 for c in comments if is_question(c.get("body") or ""))
 
 
 def build_qna_record(comments: List[Dict[str, str]]) -> str:
@@ -121,8 +128,9 @@ def build_qna_record(comments: List[Dict[str, str]]) -> str:
     lines: List[str] = []
     for c in comments:
         body = (c.get("body") or "").strip()
-        if body.startswith(QUESTION_HEADER):
-            lines.append("**질문**\n" + body[len(QUESTION_HEADER):].strip())
+        if is_question(body):
+            header = QUESTION_HEADER if body.startswith(QUESTION_HEADER) else OLD_QUESTION_HEADER
+            lines.append("**질문**\n" + body[len(header):].strip())
         elif body.startswith(ANSWER_HEADER) and "**사유:**" in body:
             lines.append("**답변**\n" + body.split("**사유:**", 1)[1].strip())
     return "\n\n".join(lines)
