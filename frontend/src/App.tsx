@@ -4,6 +4,7 @@ import { IssueModal } from './components/IssueModal';
 import { ErrorBoundary } from './components/error/ErrorBoundary';
 import { ConnectionStatus } from './components/ConnectionStatus';
 import { AgentSummary } from './components/AgentSummary';
+import { NowWorking } from './components/NowWorking';
 import { ApprovalPanel } from './components/ApprovalPanel';
 import { Secretary } from './components/Secretary';
 import type { AlertTarget } from './services/secretary';
@@ -184,6 +185,8 @@ function App() {
             <div role="tabpanel" id="panel-status" aria-labelledby="tab-status">
               {/* 현황판: 대기 / 작업 / 종료 이슈 수 */}
               <AgentSummary issues={issues} />
+              {/* 현황판 바로 아래: 누가 무슨 작업을 하고 있는지 실시간으로 */}
+              <NowWorking issues={issues} />
 
               {/* QA 대기 (대기 건이 있을 때만 표시) */}
               <ApprovalPanel />
