@@ -469,3 +469,10 @@ def test_fix_rounds_so_far_counts_after_the_pr_was_opened():
     assert fix_rounds_so_far(comments, 5) == 2
     assert fix_rounds_so_far(comments, 7) == 1
     assert fix_rounds_so_far(comments, 9) == 0
+
+
+def test_review_wait_is_capped_at_three_minutes_by_default(monkeypatch):
+    """CodeRabbit 리뷰는 기본 3분만 기다린다 (그 뒤에는 그때까지 온 지적만 보고 CI가 통과했으면 병합)"""
+    import delivery
+    monkeypatch.delenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", raising=False)
+    assert delivery._cfg()["review_timeout"] == 180
