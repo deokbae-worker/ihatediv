@@ -25,6 +25,8 @@ class StructuredLogger:
     def __init__(self, name: str):
         self.name = name
         self.log_file = os.getenv("LOG_FILE", "logs/agent_server.log")
+        # 이 크기를 넘으면 지금 파일을 .1로 넘기고 새로 쓴다 (직전 파일 하나만 남겨 디스크가 계속 차지 않게)
+        self.max_bytes = int(os.getenv("LOG_MAX_BYTES", str(5 * 1024 * 1024)))
         
         # 로그 디렉토리 생성
         os.makedirs(os.path.dirname(self.log_file), exist_ok=True)
@@ -39,6 +41,7 @@ class StructuredLogger:
             **kwargs
         }
         
+        self._rotate_if_large()
         # JSON 형식으로 파일에 저장
         with open(self.log_file, 'a', encoding='utf-8') as f:
             f.write(json.dumps(log_entry, ensure_ascii=False) + '\n')
@@ -48,6 +51,15 @@ class StructuredLogger:
         # flush=True: nohup으로 파일에 리다이렉트하면 출력이 버퍼에 쌓여 로그가 몇 분 늦게 보이므로 바로 내보낸다
         print(f"[{level.value}] {message} {context}".rstrip(), flush=True)
     
+    def _rotate_if_large(self):
+        """파일이 max_bytes를 넘었으면 .1로 넘긴다 (이전 .1은 덮어쓴다)"""
+        try:
+            if os.path.getsize(self.log_file) >= self.max_bytes:
+                os.replace(self.log_file, self.log_file + ".1")
+        except OSError:
+            # 파일이 아직 없거나 다른 로거가 방금 넘긴 경우
+            pass
+
     def debug(self, message: str, **kwargs):
         """DEBUG 레벨 로깅"""
         self._log(LogLevel.DEBUG, message, **kwargs)

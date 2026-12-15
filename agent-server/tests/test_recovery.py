@@ -1,4 +1,5 @@
 """복구 순찰: 서버 재시작·장애로 끊긴 작업을 사람이 칸을 옮기지 않아도 다시 시작하는지"""
+import asyncio
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -30,6 +31,8 @@ async def _recover(orch, issues, **kw):
     patches = _run_recover(orch, issues, **kw)
     with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as process, patches[6] as resume, patches[7] as finish:
         restarted = await orch.recover(["o/r"])
+        # 병합 뒤 처리는 백그라운드 작업이라 한 차례 양보해 실행되게 한다
+        await asyncio.sleep(0)
     orch.last_finish = finish
     return restarted, process, resume
 
@@ -159,3 +162,34 @@ async def test_queued_issue_is_not_restarted_twice():
     orch._queued_tasks.add("o/r:planning:1")
     restarted, process, _ = await _recover(orch, [_issue(1, "planning")])
     assert restarted == [] and not process.await_count
+
+
+@pytest.mark.asyncio
+async def test_after_merge_runs_in_background_marked_active_and_not_twice():
+    """병합 뒤 처리(자동 QA 최대 20분)가 순찰을 붙잡지 않고, 도는 동안 다음 순찰이 다시 시작하지 않는다"""
+    import asyncio
+    orch = Orchestrator()
+    gate = asyncio.Event()
+
+    async def slow_finish(*a):
+        await gate.wait()
+
+    comments = [{"user": "bot", "body": "## ✅ 배포 완료\n\nPR #13 병합"}]
+    issues = [_issue(10, "development")]
+    patches = _run_recover(orch, issues, comments=comments)
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], \
+         patch.object(orch, "_finish_after_merge", side_effect=slow_finish):
+        first = await asyncio.wait_for(orch.recover(["o/r"]), 1)
+        second = await orch.recover(["o/r"])
+        gate.set()
+    assert first == ["o/r#10:after-merge"] and second == []
+
+
+@pytest.mark.asyncio
+async def test_restart_during_auto_qa_resumes_after_merge_not_development():
+    """자동 QA를 기다리다 서버가 다시 켜져도 개발을 처음부터 다시 하지 않고 병합 뒤 처리를 이어 간다"""
+    orch = Orchestrator()
+    comments = [{"user": "bot", "body": "## ✅ 배포 완료"}, {"user": "bot", "body": "🔎 **자동 QA**: 병합된 기본 브랜치의 CI를 확인합니다."}]
+    restarted, process, _ = await _recover(orch, [_issue(10, "development")], comments=comments)
+    assert restarted == ["o/r#10:after-merge"]
+    process.assert_not_awaited()

@@ -12,9 +12,10 @@
 ## 주요 기능
 - **5단계 칸반 보드**: 대기 → 기획 및 디자인 → 개발 및 배포 → QA → 종료. 카드를 끌어 옮기면 그 단계의 에이전트가 실행되고 다음 단계가 이어진다
 - **자동 개발·배포**: 개발 에이전트가 PR을 올리면 서버가 CI·CodeRabbit 지적을 고쳐(최대 3회) 통과하면 squash 병합한다
-- **QA는 대표가 직접**: QA 대기 패널에서 종료(이슈 닫힘) 또는 대기(재작업)로 응답
+- **자동 QA**: 보통·낮음은 병합으로, 높음은 병합된 기본 브랜치 CI 확인(자동 QA)으로 종료한다. 자동으로 판단할 수 없는 일만 QA 대기 패널에서 대표가 종료 또는 대기(재작업)로 응답
+- **스스로 복구**: 복구 순찰이 재시작·장애로 끊긴 작업과 PR 감시를 10분마다 다시 시작한다
 - **새 프로젝트 양식과 온보딩**: 처음 보는 저장소는 기술 스택·디자인 레퍼런스 양식으로 AGENTS.md를 만들고, 문답 → ROADMAP → 기본 문서를 자동으로 진행한 뒤 첫 이슈를 시작한다
-- **점검 탭**: 계정의 저장소마다 현재 버전·열린 PR·최신 PR과 이상(CI 실패·CI 없음·의존성 보안 경고·릴리스 누락·오래된 PR)을 심각·경고·주의·정상으로 보여 주고, 항목마다 버튼 하나로 이슈를 등록해 에이전트가 바로 고치게 한다
+- **점검 탭**: 계정의 저장소마다 현재 버전·열린 PR·최신 PR과 이상(CI 실패·CI 없음·의존성 보안 경고·릴리스 누락·오래된 PR)을 심각·경고·주의·정상으로 보여 주고, 30분마다 새 항목을 스스로 이슈로 등록해 끝까지 처리한다(설정은 GitHub API로 직접, 의존성 보안은 Dependabot 보안 업데이트, CI가 통과한 봇 PR은 병합, 실패한 봇 PR은 개발 에이전트가 수정)
 - **비서**: 좌측 하단에서 이상(서버·LM Studio·연결), 긴급(QA 대기, 중요도 높음), 병목(오래 실행, 멈춘 이슈)을 알린다
 - **실시간 갱신**: WebSocket 알림과 브라우저에 보관한 목록으로 화면을 바로 보여 준다
 
@@ -40,15 +41,17 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ common.py               공용 설정(저장소 목록·에이전트 시작·상수)
 ├─ routers/                issues(이슈·새 프로젝트), approvals(QA 응답), inspection(저장소 점검), system(헬스·비서 현황·WebSocket), github_webhook
 ├─ repo_health.py          저장소 점검 판정 규칙(심각·경고·주의·정상)
-├─ orchestrator.py         단계→에이전트 매핑, 작업 큐, 연쇄 실행
+├─ orchestrator.py         단계→에이전트 매핑, 작업 큐, 연쇄 실행, 복구 순찰
 ├─ delivery.py             PR 감시(CI·리뷰 반영·병합)
+├─ auto_qa.py              자동 QA(병합 뒤 기본 브랜치 CI 확인)
+├─ inspection_fix.py       점검 이슈 자동 처리(재점검·API 조치·봇 PR 정리)
 ├─ onboarding.py, project_setup.py  온보딩 이슈, 새 프로젝트 양식 → AGENTS.md
 ├─ agents/                 triage, plan_design, development, onboarding_qna
 ├─ skills/                 에이전트별 역할 지침 SKILL.md (system 프롬프트로 사용)
 ├─ git_client/, llm/       GitHub·LLM 클라이언트
 └─ tests/                  pytest
 
-scripts/                   setup.sh, start-servers.sh, Caddyfile
+scripts/                   setup.sh, start-servers.sh(start·stop·restart·status), ship.sh(병합·릴리스), Caddyfile
 templates/                 AGENTS.md·온보딩 틀 문서
 docs/                      설계·운영 문서
 ```

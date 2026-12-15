@@ -97,18 +97,24 @@ def _finding_body(repo: str, level: str, text: str, checked_at: str) -> str:
     ])
 
 
-async def _recently_closed(repo: str, key: str) -> bool:
-    """같은 표식의 점검 이슈가 최근에 닫혔는지"""
-    closed = await asyncio.to_thread(orchestrator.github.get_issues, repo, "closed", None, 50)
+async def _taken_keys(repo: str) -> set:
+    """새로 등록하지 않을 점검 항목 종류: 열린 점검 이슈와 최근(24시간) 닫힌 점검 이슈의 표식 (저장소당 목록을 한 번씩만 읽는다)"""
+    opened, closed = await asyncio.gather(
+        asyncio.to_thread(orchestrator.github.get_issues, repo, "open"),
+        asyncio.to_thread(orchestrator.github.get_issues, repo, "closed", None, 50),
+    )
+    keys = {k for k in (inspection_fix.marker_key(i.get("body")) for i in opened) if k}
     now = datetime.now(timezone.utc)
     for issue in closed:
-        if inspection_fix.marker_key(issue.get("body")) == key and issue.get("closed_at"):
-            closed_at = datetime.fromisoformat(issue["closed_at"])
-            if closed_at.tzinfo is None:
-                closed_at = closed_at.replace(tzinfo=timezone.utc)
-            if (now - closed_at).total_seconds() < REREGISTER_COOLDOWN_SECONDS:
-                return True
-    return False
+        key = inspection_fix.marker_key(issue.get("body"))
+        if not key or not issue.get("closed_at"):
+            continue
+        closed_at = datetime.fromisoformat(issue["closed_at"])
+        if closed_at.tzinfo is None:
+            closed_at = closed_at.replace(tzinfo=timezone.utc)
+        if (now - closed_at).total_seconds() < REREGISTER_COOLDOWN_SECONDS:
+            keys.add(key)
+    return keys
 
 
 async def auto_inspect() -> list:
@@ -134,14 +140,22 @@ async def auto_inspect() -> list:
                     break
         except Exception as e:
             logger.warning("자동 점검: 봇 PR 정리 실패", repo=repo, error=str(e))
-        for f in r["findings"]:
+        # 점검 실패(권한·네트워크)는 일시적일 수 있어 이슈로 만들지 않는다
+        findings = [f for f in r["findings"] if not inspection_fix.finding_key(f["text"]).startswith("점검하지 못했습니다")]
+        if not findings:
+            continue
+        try:
+            taken = await _taken_keys(repo)
+        except Exception as e:
+            logger.warning("자동 점검: 이슈 목록을 읽지 못했습니다", repo=repo, error=str(e))
+            continue
+        for f in findings:
             key = inspection_fix.finding_key(f["text"])
-            # 점검 실패(권한·네트워크)는 일시적일 수 있어 이슈로 만들지 않는다
-            if key.startswith("점검하지 못했습니다"):
-                continue
             try:
                 async with issues_router._finding_lock:
-                    if await issues_router._existing_finding_issue(repo, key) or await _recently_closed(repo, key):
+                    # 화면에서 방금 등록한 이슈(목록에 아직 안 보일 수 있음)도 확인한다
+                    recent = issues_router._recent_findings.get((repo, key))
+                    if key in taken or (recent and time.time() - recent[0] < issues_router.RECENT_FINDING_SECONDS):
                         continue
                     response = await issues_router._create_issue(
                         repo, f"[점검] {f['text']}"[:120], _finding_body(repo, f["level"], f["text"], _cache["body"]["checked_at"]),
@@ -149,6 +163,7 @@ async def auto_inspect() -> list:
                     )
                     number = json.loads(response.body)["issue"]["number"]
                     issues_router._recent_findings[(repo, key)] = (time.time(), number)
+                    taken.add(key)
                     created.append(f"{repo}#{number}")
             except Exception as e:
                 logger.warning("자동 점검: 이슈 등록 실패", repo=repo, finding=f["text"], error=str(e))

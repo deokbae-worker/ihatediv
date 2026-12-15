@@ -46,6 +46,13 @@ case "${1:-start}" in
   start)
     echo "🚀 ihatediv 서버 시작 중..."
 
+    # 콘솔 로그가 5MB를 넘었으면 .1로 넘긴다 (직전 파일 하나만 남김)
+    for _log in "$LOG_DIR/backend.log" "$LOG_DIR/caddy.log"; do
+      if [ -f "$_log" ] && [ "$(stat -f%z "$_log")" -ge 5242880 ]; then
+        mv -f "$_log" "$_log.1"
+      fi
+    done
+
     # 1. 백엔드 (FastAPI, 포트 8000)
     echo "  → 백엔드 시작 (포트 8000)..."
     cd "$PROJECT_DIR/agent-server"
