@@ -316,6 +316,25 @@ class GitHubClient:
             self._handle_github_error(e, "브랜치 최신 커밋 조회")
             raise
 
+    def security_updates_enabled(self, repo: str) -> bool:
+        """Dependabot 보안 업데이트(취약한 의존성을 고치는 PR 자동 생성)가 켜져 있는지"""
+        res = requests.get(
+            f"https://api.github.com/repos/{repo}/automated-security-fixes",
+            headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json"},
+            timeout=30,
+        )
+        return res.status_code == 200 and bool(res.json().get("enabled"))
+
+    def enable_security_updates(self, repo: str) -> None:
+        """Dependabot 보안 업데이트를 켠다 (GitHub가 취약한 의존성을 고치는 PR을 직접 올린다)"""
+        res = requests.put(
+            f"https://api.github.com/repos/{repo}/automated-security-fixes",
+            headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json"},
+            timeout=30,
+        )
+        if res.status_code not in (200, 204):
+            raise RuntimeError(f"Dependabot 보안 업데이트를 켜지 못했습니다 ({res.status_code}: {res.text[:200]})")
+
     def enable_vulnerability_alerts(self, repo: str) -> None:
         """저장소의 Dependabot 보안 경고를 켠다 (토큰에 저장소 관리 권한이 필요하다)"""
         try:

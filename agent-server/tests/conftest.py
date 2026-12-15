@@ -30,3 +30,5 @@ os.environ["ISSUES_CACHE_SECONDS"] = "0"
 
 # 테스트 로그(가짜 저장소 o/r 등)가 실제 서버 로그(logs/agent_server.log)에 섞이지 않도록 임시 파일에 쓴다
 os.environ["LOG_FILE"] = os.path.join(tempfile.mkdtemp(prefix="ihd-logs-"), "agent_server.log")
+# 읽지 못한 모델 응답 기록도 임시 폴더에 둔다
+os.environ["LLM_TRACE_DIR"] = tempfile.mkdtemp(prefix="ihd-llm-trace-")

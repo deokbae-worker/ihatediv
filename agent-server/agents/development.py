@@ -16,6 +16,7 @@ from typing import Dict, Any, List
 import policy
 import onboarding
 import subprocess
+from pathlib import Path
 from delivery import NO_CI_MARKER
 from workspace import WorkspaceManager
 from logger import get_logger
@@ -133,7 +134,9 @@ class DevelopmentAgent(BaseAgent):
                 changes = self._fix_onboarding_docs(changes, step)
 
         if not changes:
-            return {"status": "error", "message": "코드 변경이 없습니다. LLM 응답을 확인하세요.", "data": None}
+            saved = self._save_unparsed(repo, issue_number, locals().get("response", ""))
+            logger.warning(f"모델 응답에서 파일 변경을 읽지 못했습니다: {saved}")
+            return {"status": "error", "message": f"코드 변경이 없습니다. 모델 응답을 서버의 {saved}에 남겼습니다.", "data": None}
 
         # 정책 검증 (보호 경로, 파일 수 상한)
         validation_ok, reason = policy.validate_changes(changes)
@@ -242,9 +245,12 @@ class DevelopmentAgent(BaseAgent):
 
         changes = self._parse_changes(response)
         if not changes:
+            saved = self._save_unparsed(repo, issue_number, response)
+            logger.warning(f"PR 수정: 모델 응답에서 파일 변경을 읽지 못했습니다: {saved}")
             return False
-        ok, _reason = policy.validate_changes(changes)
+        ok, reason = policy.validate_changes(changes)
         if not ok:
+            logger.warning(f"PR 수정: 정책 위반으로 푸시하지 않습니다: {reason}")
             return False
         try:
             await asyncio.to_thread(
@@ -322,16 +328,34 @@ class DevelopmentAgent(BaseAgent):
             used += len(text)
         return "\n\n".join(parts) or "(파일 내용 없음)"
 
+    # 파일 블록: 모델이 "=== FILE: 경로 ===" 처럼 공백을 넣거나 경로를 `로 감싸도 읽는다
+    _FILE_BLOCK = re.compile(r'===\s*FILE:\s*(.+?)\s*===[ \t]*\n(.*?)\n?===\s*END_FILE\s*===', re.DOTALL)
+    # 내용 전체를 감싼 코드 블록 울타리 (```lang ... ```)
+    _FENCE = re.compile(r'^\s*```[^\n]*\n(.*?)\n?```\s*$', re.DOTALL)
+
     def _parse_changes(self, response: str) -> List[Dict[str, Any]]:
         """LLM 응답에서 파일 변경 파싱"""
         changes = []
-        pattern = r'===FILE: (.+?)===\n(.*?)\n?===END_FILE==='
-        for match in re.finditer(pattern, response, re.DOTALL):
-            path = match.group(1).strip()
+        # 생각 과정(<think>…</think>)에 적은 예시 블록을 변경으로 오해하지 않게 지운다
+        response = re.sub(r"<think>.*?</think>", "", response or "", flags=re.DOTALL)
+        for match in self._FILE_BLOCK.finditer(response):
+            path = match.group(1).strip().strip("`").strip()
             content = match.group(2)
-            if path and content:
+            fenced = self._FENCE.match(content)
+            if fenced:
+                content = fenced.group(1) + "\n"
+            if path and content.strip():
                 changes.append({"path": path, "content": content})
         return changes
+
+    @staticmethod
+    def _save_unparsed(repo: str, issue_number: int, response: str) -> str:
+        """변경을 읽지 못한 모델 응답을 파일로 남긴다 (원인을 볼 수 있게). 저장한 경로"""
+        folder = Path(os.getenv("LLM_TRACE_DIR", "logs/llm-responses"))
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{repo.replace('/', '_')}-{issue_number}-{time.strftime('%Y%m%d-%H%M%S')}.txt"
+        path.write_text(response or "(빈 응답)", encoding="utf-8")
+        return str(path)
 
     def _apply_changes(self, repo_path, changes: List[Dict[str, Any]]) -> List[str]:
         """변경된 파일을 워크스페이스에 적용"""

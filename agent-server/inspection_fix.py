@@ -22,6 +22,7 @@ MARKER = re.compile(r"<!--\s*inspection:\s*(.+?)\s*-->")
 
 # 처리 결과
 RESOLVED = "resolved"      # 해결 확인 → 닫기
+HANDED_OFF = "handed_off"  # 고칠 주체(GitHub Dependabot 등)에 넘김 → 닫기 (남으면 자동 점검이 다시 등록)
 MANUAL = "manual"          # 대표 조치 필요 → QA
 PROCEED = "proceed"        # 코드로 고친다 → 대기 검토부터 평소대로
 
@@ -31,6 +32,7 @@ RECHECK_WAITS = (0, 5, 15)
 # 해결·조치 필요 코멘트 머리말
 RESOLVED_HEADER = "## ✅ 점검 해결 확인"
 MANUAL_HEADER = "## 🙋 대표 조치 필요"
+HANDED_OFF_HEADER = "## ✅ 자동 조치"
 
 
 def finding_key(text: str) -> str:
@@ -49,6 +51,9 @@ def kind_of(key: str) -> str:
     """항목 종류 → 처리 방법 ("dependabot_alerts", "release", "manual", "code")"""
     if key.startswith("Dependabot 보안 경고가 꺼져"):
         return "dependabot_alerts"
+    # 취약한 의존성은 모델이 잠금 파일을 다시 쓰는 대신 GitHub Dependabot 보안 업데이트가 고치는 PR을 올리게 한다
+    if key.startswith("의존성 보안 경고"):
+        return "dependency_alerts"
     if key.startswith("CHANGELOG ") and "릴리스" in key:
         return "release"
     if "넘게 열린 PR" in key:
@@ -87,6 +92,11 @@ async def handle_start(github: Any, repo: str, key: str) -> tuple:
     kind = kind_of(key)
     if kind == "code":
         return PROCEED, ""
+    if kind == "dependency_alerts":
+        try:
+            return await _handle_dependency_alerts(github, repo)
+        except Exception as e:
+            return MANUAL, f"의존성 보안 경고를 처리하지 못했습니다: {e}"
     if kind == "stale_prs":
         try:
             return await _handle_stale_prs(github, repo)
@@ -151,3 +161,24 @@ async def _handle_stale_prs(github: Any, repo: str) -> tuple:
     if left:
         return MANUAL, "\n".join(lines + ["대표 확인이 필요한 PR:"] + [f"- {x}" for x in left])
     return RESOLVED, "\n".join(lines) or "오래 열린 PR이 더 이상 없습니다."
+
+
+async def _handle_dependency_alerts(github: Any, repo: str) -> tuple:
+    """의존성 보안 경고: Dependabot 보안 업데이트를 켜 GitHub가 고치는 PR을 올리게 한다 (자동 점검이 CI 통과한 봇 PR을 병합)"""
+    if not await asyncio.to_thread(github.security_updates_enabled, repo):
+        await asyncio.to_thread(github.enable_security_updates, repo)
+        return HANDED_OFF, (
+            "Dependabot 보안 업데이트를 켰습니다. GitHub가 취약한 의존성을 고치는 PR을 올리면, "
+            "자동 점검이 CI 통과를 확인하고 병합합니다. 경고가 남아 있으면 자동 점검이 이슈를 다시 등록합니다."
+        )
+    snap = await asyncio.to_thread(github.repo_snapshot, repo)
+    bot_prs = [p for p in snap.get("open_pulls", []) if (p.get("author") or "").startswith("dependabot")]
+    if bot_prs:
+        return HANDED_OFF, (
+            "Dependabot이 올린 수정 PR이 있습니다: " + ", ".join(f"#{p['number']}" for p in bot_prs)
+            + ". 자동 점검이 CI 통과를 확인하고 병합합니다."
+        )
+    return MANUAL, (
+        "Dependabot 보안 업데이트가 켜져 있지만 고치는 PR이 없습니다. 고친 버전이 아직 없거나, "
+        "주 버전 업그레이드처럼 자동으로 올릴 수 없는 경고입니다. GitHub의 Security 탭에서 경고를 확인해 주세요."
+    )
