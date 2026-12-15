@@ -211,9 +211,9 @@ def test_onboarding_titles_have_no_step_numbers_or_onboarding_word():
 
 def test_backend_choice_makes_fullstack_role_and_backend_line():
     """백엔드를 고르면 풀스택 역할과 백엔드 줄이 들어가고, 안 고르면 목 데이터로 만든다고 적는다"""
-    text = render_agents_md("o/r", ProjectForm.parse({"stack": ["Next.js", "Supabase", "Prisma"]}))
+    text = render_agents_md("o/r", ProjectForm.parse({"stack": ["Next.js", "Supabase", "PostgreSQL"]}))
     assert "10년 차 시니어 풀스택 개발자(Next.js, TypeScript 전문가)" in text
-    assert "**백엔드**: Supabase, Prisma" in text
+    assert "**백엔드**: Supabase, PostgreSQL" in text
     plain = render_agents_md("o/r", ProjectForm.parse({"stack": ["Next.js"]}))
     assert "프론트엔드 개발자" in plain and "**백엔드**: 없음 (서버가 필요한 기능은 목 데이터로 만듭니다)" in plain
 
@@ -247,3 +247,17 @@ def test_project_api_stores_cleaned_form_without_keys():
         assert "ghp_" not in body and "evil" not in body and "[키 삭제됨]" in body
     finally:
         main.app.dependency_overrides.clear()
+
+
+def test_api_field_drops_assigned_keys_and_keys_at_the_length_limit():
+    """`api_key=` 뒤의 키, 주소 쿼리의 키, 길이 제한 경계에 걸린 키도 지운다. 일반 문서 주소는 남긴다"""
+    form = ProjectForm.parse({"apis": [
+        "OpenAI api_key=AbC123dEf456GhI789jKl0",
+        "Maps https://maps.example.com/js?key=AbC123dEf456GhI789jKl0&v=3",
+        ("x" * 180) + " " + ("A1" * 10),
+        "TMDB https://developer.themoviedb.org/reference/a1b2c3d4e5f6g7h8i9j0k1",
+    ]})
+    assert form.apis[0] == "OpenAI api_key=[키 삭제됨]"
+    assert form.apis[1] == "Maps https://maps.example.com/js?key=[키 삭제됨]&v=3"
+    assert "A1A1" not in form.apis[2]
+    assert form.apis[3] == "TMDB https://developer.themoviedb.org/reference/a1b2c3d4e5f6g7h8i9j0k1"

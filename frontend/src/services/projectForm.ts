@@ -6,7 +6,7 @@ export const STACK_GROUPS: { label: string; options: string[] }[] = [
   { label: '프레임워크', options: ['React', 'Next.js', 'Vue'] },
   { label: '스타일', options: ['Tailwind CSS', 'Sass', 'vanilla-extract'] },
   // 백엔드를 고르면 AGENTS.md 역할이 풀스택이 되고 ROADMAP에 API·DB 작업이 들어간다 (안 고르면 목 데이터)
-  { label: '백엔드', options: ['Next.js Route Handlers', 'Supabase', 'PostgreSQL', 'Prisma'] },
+  { label: '백엔드', options: ['Next.js Route Handlers', 'Supabase', 'PostgreSQL'] },
   { label: '테스트', options: ['Vitest', 'Playwright'] },
   { label: '배포', options: ['Vercel', 'Netlify', 'Cloudflare Pages', 'GitHub Pages'] }
 ];

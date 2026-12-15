@@ -21,7 +21,7 @@ PACKAGE_MANAGERS = {"npm": "npm run", "pnpm": "pnpm", "yarn": "yarn"}
 VUE_STACK = {"Vue"}
 DEPLOY_TARGETS = {"Vercel", "Netlify", "Cloudflare Pages", "GitHub Pages"}
 # 양식의 백엔드 묶음 (고르면 역할이 풀스택이 되고 ROADMAP에 API·DB 작업이 들어간다)
-BACKEND_STACK = {"Next.js Route Handlers", "Supabase", "PostgreSQL", "Prisma"}
+BACKEND_STACK = {"Next.js Route Handlers", "Supabase", "PostgreSQL"}
 
 
 def _clean(value: Any, limit: int) -> str:
@@ -36,14 +36,16 @@ def _lines(value: Any) -> List[str]:
     return [v for v in cleaned if v][:MAX_ITEMS]
 
 
-# 키처럼 보이는 값(영문과 숫자가 섞인 20자 이상, 주소의 일부가 아닌 것). 양식 값은 공개 저장소의 이슈·AGENTS.md에 들어가므로 지운다
-_SECRET = re.compile(r"(?<![\w/.=-])(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{20,}(?![\w/.-])")
+# 키처럼 보이는 값(영문과 숫자가 섞인 20자 이상, 주소 경로의 일부가 아닌 것. `api_key=`·`?key=` 뒤의 값도 포함). 양식 값은 공개 저장소의 이슈·AGENTS.md에 들어가므로 지운다
+_SECRET = re.compile(r"(?<![\w/.-])(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{20,}(?![\w/.-])")
 SECRET_REMOVED = "[키 삭제됨]"
 
 
 def _apis(value: Any) -> List[str]:
     """외부 API 칸: 이름·문서 주소만 남기고 키처럼 보이는 값은 지운다"""
-    return [_SECRET.sub(SECRET_REMOVED, v) for v in _lines(value)]
+    items = value if isinstance(value, list) else str(value or "").splitlines()
+    # 길이를 자르기 전에 지운다 (먼저 자르면 경계에 걸린 키의 앞부분이 남는다)
+    return _lines([_SECRET.sub(SECRET_REMOVED, str(v)) for v in items])
 
 
 @dataclass
