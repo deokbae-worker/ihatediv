@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.52.1 - 2026-12-15
+
+### 수정
+- 새 pnpm(11+)이 설치 스크립트가 있는 의존성(`esbuild`, `@swc/core` 등)을 허용 목록에 없다며 설치를 실패시키고(`ERR_PNPM_IGNORED_BUILDS`), 모델은 없어진 옛 설정(`onlyBuiltDependencies`)만 써서 못 고치던 문제: 푸시 전 검사에서 이 오류가 나오면 서버가 `pnpm-workspace.yaml`의 `allowBuilds`에 적고 옛 설정을 지운 뒤 모델 없이 다시 검사한다(모델 수정 횟수에 넣지 않음). 널리 쓰이는 빌드 도구만 `true`, 모르는 패키지는 `false`(스크립트를 돌리지 않음)
+
 ## 0.52.0 - 2026-12-15
 
 ### 추가

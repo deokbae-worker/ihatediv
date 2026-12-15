@@ -8,6 +8,7 @@ Docker가 없거나 LOCAL_CHECK=0이면 건너뛴다(그때는 지금처럼 CI�
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -117,3 +118,67 @@ def run(repo_path: Path) -> Tuple[bool, str]:
         logger.warning(f"Docker를 쓸 수 없어 푸시 전 검사를 건너뜁니다: {output.strip()[:200]}")
         return True, ""
     return False, output[-REPORT_CHARS:]
+
+
+# pnpm 11+는 설치 스크립트가 있는 의존성을 allowBuilds에 적지 않으면 설치를 실패시킨다(ERR_PNPM_IGNORED_BUILDS).
+# 널리 쓰이는 빌드 도구만 허용하고, 그 밖은 false로 적어 스크립트 없이 건너뛰게 한다 (모르는 패키지의 스크립트를 돌리지 않게)
+TRUSTED_BUILDS = {
+    "esbuild", "@swc/core", "sharp", "@tailwindcss/oxide", "lightningcss", "unrs-resolver", "@parcel/watcher", "fsevents",
+}
+# pnpm 11에서 없어지고 allowBuilds로 바뀐 옛 설정 (모델이 옛 문서대로 쓰는 일이 많다)
+_OBSOLETE_BUILD_KEYS = ("onlyBuiltDependencies", "onlyBuiltDependenciesFile", "neverBuiltDependencies",
+                        "ignoredBuiltDependencies", "ignoreDepScripts")
+_IGNORED_BUILDS = re.compile(r"Ignored build scripts:\s*(.+)")
+
+
+def ignored_builds(report: str) -> List[str]:
+    """검사 출력의 "Ignored build scripts: a@1.0, @s/b@2.0"에서 패키지 이름만 뽑는다"""
+    m = _IGNORED_BUILDS.search(report)
+    if not m:
+        return []
+    names = []
+    for item in (x.strip() for x in m.group(1).split(",")):
+        # 버전을 뗀다: "@scope/name@1.2.3" → "@scope/name", "esbuild@0.1" → "esbuild"
+        name = item.rsplit("@", 1)[0] if item.count("@") > (1 if item.startswith("@") else 0) else item
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def allow_builds(repo_path: Path, names: List[str]) -> bool:
+    """pnpm-workspace.yaml의 allowBuilds에 패키지를 적는다(믿을 만한 빌드 도구는 true, 나머지는 false).
+    옛 설정은 지운다. 바꾼 것이 있으면 True"""
+    path = repo_path / "pnpm-workspace.yaml"
+    original = path.read_text(encoding="utf-8") if path.exists() else ""
+    kept, skipping = [], False
+    for line in original.splitlines():
+        if any(line.startswith(f"{key}:") for key in _OBSOLETE_BUILD_KEYS):
+            skipping = True
+            continue
+        # 옛 설정의 하위 줄(들여쓴 줄, 목록 항목)은 함께 지운다
+        if skipping and (line.startswith((" ", "\t", "-")) or not line.strip()):
+            continue
+        skipping = False
+        kept.append(line)
+    if not any(line.startswith("allowBuilds:") for line in kept):
+        kept += ["allowBuilds:"]
+    at = next(i for i, line in enumerate(kept) if line.startswith("allowBuilds:"))
+    existing = "\n".join(kept)
+    for name in names:
+        if f"'{name}':" in existing or f'"{name}":' in existing or f"\n  {name}:" in existing:
+            continue
+        kept.insert(at + 1, f"  '{name}': {'true' if name in TRUSTED_BUILDS else 'false'}")
+    text = "\n".join(kept).strip() + "\n"
+    if text == original:
+        return False
+    path.write_text(text, encoding="utf-8")
+    return True
+
+
+def fix_known_failure(repo_path: Path, report: str) -> str:
+    """모델 없이 고칠 수 있는 검사 실패면 고치고 무엇을 했는지 돌려준다 (고칠 것이 없으면 빈 문자열)"""
+    if "ERR_PNPM_IGNORED_BUILDS" in report:
+        names = ignored_builds(report)
+        if names and allow_builds(repo_path, names):
+            return f"pnpm-workspace.yaml의 allowBuilds에 {', '.join(names)}를 적었습니다"
+    return ""

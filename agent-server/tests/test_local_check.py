@@ -93,3 +93,36 @@ async def test_failed_check_is_fixed_by_model_then_pushed(tmp_path):
     assert changed == ["a.ts", "package.json"]
     assert "noop.mjs" in agent._ask.await_args.args[0][1]["content"]
     agent.workspace.push_branch.assert_called_once()
+
+
+def test_ignored_builds_parses_names_without_versions():
+    report = "Error: ERR_PNPM_IGNORED_BUILDS\n  ╰─▶ Ignored build scripts: @swc/core@1.16.30, esbuild@0.11.23, esbuild@0.14.54, evil-pkg@1.0.0\n"
+    assert local_check.ignored_builds(report) == ["@swc/core", "esbuild", "evil-pkg"]
+
+
+def test_allow_builds_replaces_obsolete_keys_and_only_trusts_known_tools(tmp_path):
+    """옛 onlyBuiltDependencies는 지우고, 알려진 빌드 도구만 true, 모르는 패키지는 false(스크립트를 돌리지 않음)"""
+    (tmp_path / "pnpm-workspace.yaml").write_text("# 설명\nonlyBuiltDependencies:\n  - '@swc/core'\n  - esbuild\npackages:\n  - '.'\n")
+    assert local_check.allow_builds(tmp_path, ["@swc/core", "esbuild", "evil-pkg"]) is True
+    text = (tmp_path / "pnpm-workspace.yaml").read_text()
+    assert "onlyBuiltDependencies" not in text and "packages:\n  - '.'" in text
+    assert "'@swc/core': true" in text and "'esbuild': true" in text and "'evil-pkg': false" in text
+    # 다시 해도 바뀌는 것이 없다
+    assert local_check.allow_builds(tmp_path, ["esbuild"]) is False
+
+
+@pytest.mark.asyncio
+async def test_mechanical_fix_does_not_use_model_rounds(tmp_path):
+    """서버가 기계적으로 고칠 수 있는 실패(allowBuilds)는 모델을 부르지 않고 고쳐 다시 검사한다"""
+    from agents.development import DevelopmentAgent
+    agent = DevelopmentAgent(Mock(), Mock())
+    agent.workspace = Mock()
+    agent._ask = AsyncMock()
+    checks = iter([(False, "ERR_PNPM_IGNORED_BUILDS\nIgnored build scripts: esbuild@0.1.0"), (True, "")])
+    with patch.object(agent, "_prepare_branch", return_value=tmp_path), \
+         patch("agents.development.local_check.enabled", return_value=True), \
+         patch("agents.development.local_check.run", side_effect=lambda _p: next(checks)), \
+         patch("agents.development.refresh_lockfile", return_value=None):
+        changed = await agent._publish("o", "r", "", "b", [{"path": "a.ts", "content": "x"}], "feat: x", False, "역할")
+    agent._ask.assert_not_awaited()
+    assert "pnpm-workspace.yaml" in changed and "'esbuild': true" in (tmp_path / "pnpm-workspace.yaml").read_text()
