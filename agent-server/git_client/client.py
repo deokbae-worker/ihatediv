@@ -347,7 +347,7 @@ class GitHubClient:
         except Exception:
             return ""
 
-    def get_ci_status(self, repo: str, sha: str) -> Dict[str, Any]:
+    def get_ci_status(self, repo: str, sha: str, with_logs: bool = True) -> Dict[str, Any]:
         """커밋의 CI 결과 요약.
 
         - ci: 일반 검사(테스트·빌드 등) 상태 success / failure / pending / none(검사 없음)
@@ -375,7 +375,7 @@ class GitHubClient:
                         summary = ((run.output.title or "") + " " + (run.output.summary or "")).strip() if run.output else ""
                         failure = f"{name}: {summary[:300]}" if summary else name
                         # GitHub Actions 검사는 요약이 거의 비어 있어 원인을 알 수 없으므로 잡 로그 끝부분을 붙인다
-                        if getattr(getattr(run, "app", None), "slug", "") == "github-actions":
+                        if with_logs and getattr(getattr(run, "app", None), "slug", "") == "github-actions":
                             tail = self.actions_log_tail(repo, run.id)
                             if tail:
                                 failure += f"\n  로그 끝부분:\n```\n{tail}\n```"
@@ -443,6 +443,81 @@ class GitHubClient:
         except GithubException as e:
             self._handle_github_error(e, "PR 병합")
             raise
+
+    def repo_snapshot(self, repo: str) -> Dict[str, Any]:
+        """점검 화면용 원자료: 버전(최신 릴리스·CHANGELOG), 열린 PR, 최신 PR, 기본 브랜치 CI, 의존성 점검 설정·경고
+
+        판정(심각·경고·주의·정상)은 repo_health.assess가 한다. 여기서는 GitHub에서 읽기만 한다.
+        """
+        try:
+            self._check_rate_limit()
+            r = self.client.get_repo(repo)
+            branch = r.default_branch
+
+            def optional(fn):
+                """없으면(404) None, 그 밖의 오류는 그대로 올린다"""
+                try:
+                    return fn()
+                except GithubException as e:
+                    if e.status == 404:
+                        return None
+                    raise
+
+            release = optional(r.get_latest_release)
+            changelog = optional(lambda: r.get_contents("CHANGELOG.md", ref=branch))
+            head = self._CHANGELOG_HEAD.search(changelog.decoded_content.decode("utf-8", "replace")) if changelog else None
+            dependabot_config = optional(lambda: r.get_contents(".github/dependabot.yml", ref=branch))
+
+            pulls = list(r.get_pulls(state="all", sort="created", direction="desc")[:30])
+            open_pulls = [p for p in pulls if p.state == "open"]
+            latest = pulls[0] if pulls else None
+
+            sha = r.get_branch(branch).commit.sha
+            ci = self.get_ci_status(repo, sha, with_logs=False)
+
+            return {
+                "repo": repo,
+                "url": r.html_url,
+                "default_branch": branch,
+                "pushed_at": r.pushed_at.isoformat() if r.pushed_at else None,
+                "release": release.tag_name if release else None,
+                "changelog_version": head.group(1) if head else None,
+                "open_pulls": [
+                    {"number": p.number, "title": p.title, "url": p.html_url, "created_at": p.created_at.isoformat(),
+                     "author": p.user.login if p.user else ""}
+                    for p in open_pulls
+                ],
+                "latest_pull": {
+                    "number": latest.number, "title": latest.title, "url": latest.html_url,
+                    "state": "merged" if latest.merged_at else latest.state, "created_at": latest.created_at.isoformat(),
+                } if latest else None,
+                "ci": ci["ci"],
+                "ci_failures": [f.split(":")[0] for f in ci["failures"]],
+                "dependabot_config": dependabot_config is not None,
+                "dependabot_alerts": self._dependabot_alerts(repo),
+            }
+        except GithubException as e:
+            self._handle_github_error(e, "저장소 점검")
+            raise
+
+    def _dependabot_alerts(self, repo: str) -> Optional[Dict[str, int]]:
+        """열린 Dependabot 경고 수(심각도별). 저장소에서 경고 기능이 꺼져 있거나 조회할 수 없으면 None"""
+        counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+        try:
+            res = requests.get(
+                f"https://api.github.com/repos/{repo}/dependabot/alerts",
+                params={"state": "open", "per_page": 100},
+                headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json"},
+                timeout=30,
+            )
+            if res.status_code != 200:
+                return None
+            for alert in res.json():
+                level = (alert.get("security_advisory") or {}).get("severity", "low")
+                counts[level] = counts.get(level, 0) + 1
+            return counts
+        except Exception:
+            return None
 
     # CHANGELOG 버전 제목: "## [1.2.3] - 날짜" 또는 "## 1.2.3 - 날짜"
     _CHANGELOG_HEAD = re.compile(r"^## \[?(\d+\.\d+\.\d+)\]?.*$", re.M)
