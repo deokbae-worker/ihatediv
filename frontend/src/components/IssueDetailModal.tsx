@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useModalFocus } from '../hooks/useModalFocus';
 import { api, PRIORITIES, type ApiIssue, type IssueActivity, type IssuePriority } from '../services/api';
-import { displayRepo, issueRef } from '../services/format';
+import { displayRepo, formatKst, issueRef } from '../services/format';
 
 // PR 상태 표기
 const PR_STATE: Record<string, string> = { open: '진행 중', closed: '닫힘', merged: '병합됨' };
@@ -123,7 +123,7 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
               {activity && activity.comments.length === 0 && <p className="text-crt-dim">코멘트가 없습니다.</p>}
               {activity?.comments.map(c => (
                 <div key={c.created_at + c.user} className="px-3 py-2 border border-crt-line whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
-                  <span className="block text-xs text-crt-dim mb-1">{c.user} · {c.created_at.slice(0, 16).replace('T', ' ')}</span>
+                  <span className="block text-xs text-crt-dim mb-1">{c.user} · {formatKst(c.created_at)}</span>
                   {c.body}
                 </div>
               ))}

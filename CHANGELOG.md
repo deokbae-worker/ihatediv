@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.44.1 - 2026-12-15
+
+### 수정
+- 이슈 상세 창의 진행 기록 시각이 GitHub의 UTC 그대로 보여 한국 시간보다 9시간 늦게 보이던 문제: 한국 시간(KST)으로 바꿔 보여 준다
+
 ## 0.44.0 - 2026-12-15
 
 ### 추가
