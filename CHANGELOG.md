@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.39.0 - 2026-12-15
+
+### 추가
+- 자동 시작·재시작 감시: `scripts/watchdog.sh`를 launchd가 로그인할 때와 2분마다 실행해, 백엔드·대시보드가 응답하지 않으면 다시 켜고 LM Studio 서버가 꺼져 있으면 켠다. `scripts/install-autostart.sh`로 등록·해제한다(`/bin/bash`에 전체 디스크 접근 권한 필요)
+- `start-servers.sh start`가 LM Studio 서버도 켠다(지금까지는 `setup.sh`만 켜서, LM Studio가 꺼져 있으면 복구 순찰이 LLM 작업을 계속 미뤘다)
+
 ## 0.38.3 - 2026-12-15
 
 ### 수정

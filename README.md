@@ -51,7 +51,7 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ git_client/, llm/       GitHub·LLM 클라이언트
 └─ tests/                  pytest
 
-scripts/                   setup.sh, start-servers.sh(start·stop·restart·status), ship.sh(병합·릴리스), Caddyfile
+scripts/                   setup.sh, start-servers.sh(start·stop·restart·status), watchdog.sh·install-autostart.sh(자동 시작·재시작), ship.sh(병합·릴리스), Caddyfile
 templates/                 AGENTS.md·온보딩 틀 문서
 docs/                      설계·운영 문서
 ```

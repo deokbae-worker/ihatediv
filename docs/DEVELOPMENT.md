@@ -100,12 +100,16 @@ https://ryushin0-macbookpro.tail82a564.ts.net/
 
 개발 서버(`npm run dev`)는 `/api`, `/ws`를 백엔드로 프록시하며, API 인증용으로 `IHATEDIV_API_KEY` 환경변수를 읽는다.
 
-### 자동 시작 (쓰지 않음)
-launchd 자동 시작은 프로젝트가 `~/Documents` 아래에 있어 macOS 폴더 접근 제한(`Operation not permitted`)에 막혀 동작하지 않으므로 쓰지 않는다. 부팅 뒤 `./scripts/start-servers.sh start`를 직접 실행한다. 예전에 등록한 `com.ihatediv.servers`가 남아 있으면 아래 명령으로 지운다.
+### 자동 시작·재시작 감시 (2026-12-15)
+launchd가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 실행한다. 백엔드(8000)나 대시보드(8080)가 응답하지 않으면 `start-servers.sh restart --force`로 다시 켜고, LM Studio 서버가 꺼져 있으면 켠다. 재부팅 뒤 자동 시작과 서버가 죽었을 때의 재시작을 함께 맡으며, 기록은 `logs/watchdog.log`에 남는다.
+
+프로젝트가 `~/Documents` 아래라 macOS 폴더 접근 제한이 있으므로 먼저 **시스템 설정 > 개인정보 보호 및 보안 > 전체 디스크 접근 권한**에 `/bin/bash`를 추가한다(`+` 버튼, `Cmd+Shift+G`로 `/bin/bash` 입력). 그다음:
 ```bash
-launchctl bootout gui/$(id -u)/com.ihatediv.servers
-rm ~/Library/LaunchAgents/com.ihatediv.servers.plist
+./scripts/install-autostart.sh          # 등록 (예전 com.ihatediv.servers가 있으면 함께 지움)
+./scripts/install-autostart.sh --remove # 해제
+tail -f logs/watchdog.log               # 확인
 ```
+`logs/watchdog.launchd.log`에 `Operation not permitted`가 보이면 권한이 아직 없는 것이다.
 
 ### API 인증
 `/api/*`는 `X-API-Key` 헤더가 필요하다(서버 `.env`의 `IHATEDIV_API_KEY`). 운영에서는 Caddy가 붙이므로 브라우저는 키를 모른다.
