@@ -20,7 +20,7 @@ logger = get_logger("orchestrator")
 class AfterMergeMixin:
     """병합 뒤 처리 (self.github, self._move_to_qa 등 Orchestrator의 속성을 쓴다)"""
 
-    async def fix_bot_pull(self, repo: str, pr_number: int, branch: str) -> bool:
+    async def fix_bot_pull(self, repo: str, pr_number: int, branch: str, reason: str = "ci") -> bool:
         """CI가 실패한 봇 PR(Dependabot 등)을 개발 에이전트가 고치고 CI 통과 뒤 병합하게 한다 (시작했으면 True)
 
         이슈가 없으므로 PR 번호를 이슈 번호로 쓴다 (GitHub에서 PR도 이슈라 코멘트·본문을 그대로 읽고 쓴다).
@@ -32,18 +32,22 @@ class AfterMergeMixin:
         comments = await asyncio.to_thread(self.github.get_comments, repo, pr_number)
         if any((c.get("body") or "").startswith(BOT_FIX_STOPPED_HEADER) for c in comments):
             return False
-        job = asyncio.create_task(self._fix_bot_pull(repo, pr_number, branch))
+        job = asyncio.create_task(self._fix_bot_pull(repo, pr_number, branch, reason))
         self._deliveries[key] = job
         job.add_done_callback(lambda _j: self._deliveries.pop(key, None))
         return True
 
-    async def _fix_bot_pull(self, repo: str, pr_number: int, branch: str):
+    async def _fix_bot_pull(self, repo: str, pr_number: int, branch: str, reason: str = "ci"):
         from delivery import DeliveryPipeline, DeliveryResult
 
         async def progress(message: str):
             await asyncio.to_thread(self.github.add_comment, repo, pr_number, f"🤖 **봇 PR 자동 수정**: {message}")
 
-        await progress("CI가 실패해 개발 에이전트가 고칩니다. CI가 통과하면 병합합니다.")
+        # 원인에 맞게 안내한다 (충돌이면 먼저 기본 브랜치를 합쳐 넣고, 그 뒤 CI가 실패하면 개발 에이전트가 고친다)
+        if reason == "conflict":
+            await progress("기본 브랜치와 충돌해 CI가 돌지 않습니다. 기본 브랜치를 합쳐 넣고, CI가 실패하면 개발 에이전트가 고칩니다. CI가 통과하면 병합합니다.")
+        else:
+            await progress("CI가 실패해 개발 에이전트가 고칩니다. CI가 통과하면 병합합니다.")
         agent = self.get_agent(Stage.DEVELOPMENT)
         try:
             result = await DeliveryPipeline(self.github, agent.fix_pull_request, progress, None).run(repo, pr_number, pr_number, branch)
