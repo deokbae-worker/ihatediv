@@ -18,7 +18,7 @@ import onboarding
 import subprocess
 from pathlib import Path
 from delivery import NO_CI_MARKER
-from workspace import WorkspaceManager
+from workspace import WorkspaceManager, refresh_lockfile
 from task_types import has_header
 from logger import get_logger
 
@@ -221,6 +221,12 @@ class DevelopmentAgent(BaseAgent):
         # 지적된 파일의 현재 내용을 프롬프트에 넣는다 (파일 전체를 다시 쓰게 하므로 원문이 필요)
         paths = sorted({f["path"] for f in feedback if f.get("path")})
         repo_path = await asyncio.to_thread(self._checkout_for_fix, owner, name, token, branch)
+        # 지름길: CI 실패가 잠금 파일 때문이면 모델 없이 잠금 파일만 맞춰 푸시한다 (모델 수정 한 바퀴 약 10분 → 몇 초)
+        if failures and await asyncio.to_thread(refresh_lockfile, repo_path):
+            await asyncio.to_thread(self.workspace.commit_changes, repo_path, "fix: 잠금 파일을 package.json에 맞춤")
+            await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
+            logger.info(f"PR 수정: 잠금 파일만 맞춰 모델 없이 푸시했습니다 ({repo}, {branch})")
+            return True
         file_context = self._read_files(repo_path, paths)
         # CI를 새로 만들어야 하는 요청이면, 모델이 명령을 지어내지 않도록 저장소 구조와 설정 파일을 보여 준다
         if any(f.startswith(NO_CI_MARKER) for f in failures):

@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.49.1 - 2026-12-15
+
+### 수정
+- 모델이 `package.json`에 패키지를 추가해도 잠금 파일을 못 만들어 CI가 `ERR_PNPM_OUTDATED_LOCKFILE`로 계속 실패하던 문제(CineHouse #7이 3번 고쳐도 실패): 커밋할 때마다 저장소의 잠금 파일(pnpm·npm·yarn)을 `package.json`에 맞추고(설치 스크립트는 돌리지 않음), PR의 CI가 실패하면 모델을 부르기 전에 잠금 파일만 맞춰 바로 푸시한다(모델 수정 한 바퀴 약 10분 → 몇 초)
+
 ## 0.49.0 - 2026-12-15
 
 ### 변경

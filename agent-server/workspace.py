@@ -9,6 +9,10 @@ import subprocess
 from pathlib import Path
 from typing import Optional, List
 
+from logger import get_logger
+
+logger = get_logger("workspace")
+
 # deokbae-worker(사용자 번호 366827634)의 GitHub noreply 주소. 실제 이메일을 드러내지 않고도 커밋이 계정에 연결된다
 AGENT_NOREPLY_EMAIL = "366827634+deokbae-worker@users.noreply.github.com"
 
@@ -31,6 +35,32 @@ def _run(cmd: list, cwd: Path) -> str:
         detail = (result.stderr or result.stdout).strip()[:500]
         raise WorkspaceError(f"명령 실패: {' '.join(cmd)}\n{detail}")
     return result.stdout
+
+
+# 잠금 파일 → 그 잠금 파일만 다시 만드는 명령. 모델은 package.json은 고쳐도 잠금 파일은 못 만들어,
+# CI의 frozen-lockfile 설치가 실패한다(ERR_PNPM_OUTDATED_LOCKFILE). 설치 스크립트는 돌리지 않는다(모델이 고른 패키지)
+LOCKFILE_COMMANDS = [
+    ("pnpm-lock.yaml", ["pnpm", "install", "--lockfile-only", "--ignore-scripts"]),
+    ("package-lock.json", ["npm", "install", "--package-lock-only", "--ignore-scripts"]),
+    ("yarn.lock", ["yarn", "install", "--ignore-scripts"]),
+]
+
+
+def refresh_lockfile(repo_path: Path) -> Optional[str]:
+    """잠금 파일을 package.json에 맞춘다 (잠금 파일이 실제로 바뀌었으면 그 이름, 아니면 None).
+    이번 커밋이 아니라 앞 커밋에서 package.json이 바뀐 PR도 맞추도록 매번 돈다(맞으면 바뀌는 것이 없다).
+    실패해도 커밋은 막지 않는다: CI가 실패하면 PR 감시가 고치게 한다"""
+    if not (repo_path / "package.json").exists():
+        return None
+    for lockfile, cmd in LOCKFILE_COMMANDS:
+        if (repo_path / lockfile).exists():
+            try:
+                _run(cmd, repo_path)
+            except (WorkspaceError, OSError, subprocess.TimeoutExpired) as e:
+                logger.warning(f"잠금 파일을 다시 만들지 못했습니다 ({lockfile}): {e}")
+                return None
+            return lockfile if _run(["git", "status", "--porcelain", "--", lockfile], repo_path).strip() else None
+    return None
 
 
 class WorkspaceManager:
@@ -131,6 +161,8 @@ class WorkspaceManager:
 
     def commit_changes(self, repo_path: Path, message: str) -> str:
         """모든 변경을 스테이징·커밋 (커밋 해시 반환)"""
+        # package.json이 바뀌었으면 잠금 파일도 맞춰 함께 커밋한다
+        refresh_lockfile(repo_path)
         _run(["git", "add", "-A"], repo_path)
         # 이 맥에는 전역 git 작성자 설정이 없어 커밋이 실패하므로 명령에 직접 지정한다
         # 기본값은 deokbae-worker 계정의 GitHub noreply 주소: 계정에 등록되지 않은 이메일이면 커밋이 계정에 연결되지 않는다
