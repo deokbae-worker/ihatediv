@@ -332,8 +332,9 @@ class ProjectMixin:
         if not item:
             return
         opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
+        # 방금 닫은 이슈가 목록에 잠깐 남아 있을 수 있어(GitHub 목록 지연) 끝난 작업보다 뒤 차례만 고른다
         same = sorted(
-            ((it[1], i) for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0]),
+            ((it[1], i) for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0] and it[1] > item[1]),
             key=lambda pair: pair[0],
         )
         if same and not self._is_active(repo, same[0][1]["number"]):
@@ -363,7 +364,13 @@ class ProjectMixin:
         if not item:
             return True
         opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
-        return not any((it := item_of(i.get("body"))) and it[0] == item[0] and it[1] < item[1] for i in opened)
+        earlier = [i for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0] and it[1] < item[1]]
+        for issue in earlier:
+            # 목록에는 방금 닫힌 이슈가 잠깐 남을 수 있어, 이슈 하나를 다시 조회해 정말 열려 있는지 본다
+            fresh = await asyncio.to_thread(self.github.get_issue, repo, issue["number"])
+            if fresh.get("state", "open") == "open":
+                return False
+        return True
 
 
 async def commit_base_docs(github: Any, repo: str, form: ProjectForm) -> str:

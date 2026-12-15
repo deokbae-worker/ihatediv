@@ -376,3 +376,28 @@ async def test_development_waits_when_earlier_plan_item_is_open():
          patch.object(orch, "get_agent") as get_agent:
         await orch._execute_task(task)
     get_agent.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_next_item_skips_just_closed_issue_still_in_open_list():
+    """방금 닫은 작업이 열린 목록에 잠깐 남아 있어도(GitHub 목록 지연) 다음 차례를 바로 시작한다"""
+    orch = Orchestrator()
+    just_closed = {"number": 8, "body": "<!-- plan-item: parent=1 order=2 -->", "labels": ["stage/closed"]}
+    nxt = {"number": 9, "body": "<!-- plan-item: parent=1 order=3 -->", "labels": ["stage/development"]}
+    gh = Mock(get_issues=Mock(return_value=[just_closed, nxt]))
+    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch.start_next_plan_item("o/r", just_closed["body"])
+    process.assert_awaited_once_with("development", 9, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_turn_check_rechecks_earlier_issue_that_is_actually_closed():
+    """앞 차례가 목록에는 열려 있어도 이슈를 다시 조회해 닫혔으면 지금 차례로 본다"""
+    orch = Orchestrator()
+    earlier = {"number": 8, "body": "<!-- plan-item: parent=1 order=2 -->"}
+    gh = Mock(get_issues=Mock(return_value=[earlier]), get_issue=Mock(return_value={"number": 8, "state": "closed"}))
+    with patch.object(orch, "github", gh):
+        assert await orch.is_plan_item_turn("o/r", "<!-- plan-item: parent=1 order=3 -->") is True
+    gh.get_issue.return_value = {"number": 8, "state": "open"}
+    with patch.object(orch, "github", gh):
+        assert await orch.is_plan_item_turn("o/r", "<!-- plan-item: parent=1 order=3 -->") is False
