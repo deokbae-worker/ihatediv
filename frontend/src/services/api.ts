@@ -33,7 +33,9 @@ const issueSchema = z.object({
 const createdIssueSchema = z.object({
   number: z.number(),
   title: z.string(),
-  body: z.string()
+  body: z.string(),
+  // 점검 이슈가 이미 열려 있어 새로 만들지 않고 기존 이슈를 돌려준 경우
+  existing: z.boolean().optional()
 });
 
 const pendingApprovalSchema = z.object({

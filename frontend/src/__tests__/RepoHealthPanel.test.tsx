@@ -45,6 +45,9 @@ describe('RepoHealthPanel 이슈 등록', () => {
     expect(body).toContain('<!-- inspection: main 브랜치 CI 실패 -->');
     expect(await screen.findByRole('status')).toHaveTextContent('movie#12을(를) 등록했습니다');
     expect(listener).toHaveBeenCalled();
+    // 목록이 새로 읽히기 전에도 바로 '등록됨'으로 바뀌어 다시 누를 수 없다
+    expect(screen.getByRole('button', { name: /main 브랜치 CI 실패 \(frontend\): 등록된 이슈 movie#12로 이동/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'main 브랜치 CI 실패 (frontend): 이슈 등록' })).not.toBeInTheDocument();
     window.removeEventListener('issues-changed', listener);
   });
 
