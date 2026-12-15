@@ -17,6 +17,7 @@ from repo_health import LEVELS, assess
 from websocket import manager
 import common
 import inspection_fix
+import project_flow
 
 router = APIRouter()
 
@@ -103,6 +104,10 @@ async def _taken_keys(repo: str) -> set:
         asyncio.to_thread(orchestrator.github.get_issues, repo, "open"),
         asyncio.to_thread(orchestrator.github.get_issues, repo, "closed", None, 50),
     )
+    # 새 프로젝트 준비 중(계획 이슈가 열려 있음)이면 아직 만들어지는 중인 것들(CI·문서·릴리스)을 이슈로 만들지 않는다.
+    # 만들면 개발 에이전트가 뼈대 PR과 겹치는 CI를 따로 올려 충돌한다
+    if any(project_flow.is_plan(i.get("body")) for i in opened):
+        return {"*"}
     keys = {k for k in (inspection_fix.marker_key(i.get("body")) for i in opened) if k}
     now = datetime.now(timezone.utc)
     for issue in closed:
@@ -155,7 +160,7 @@ async def auto_inspect() -> list:
                 async with issues_router._finding_lock:
                     # 화면에서 방금 등록한 이슈(목록에 아직 안 보일 수 있음)도 확인한다
                     recent = issues_router._recent_findings.get((repo, key))
-                    if key in taken or (recent and time.time() - recent[0] < issues_router.RECENT_FINDING_SECONDS):
+                    if "*" in taken or key in taken or (recent and time.time() - recent[0] < issues_router.RECENT_FINDING_SECONDS):
                         continue
                     response = await issues_router._create_issue(
                         repo, f"[점검] {f['text']}"[:120], _finding_body(repo, f["level"], f["text"], _cache["body"]["checked_at"]),
