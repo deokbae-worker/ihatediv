@@ -71,7 +71,7 @@ describe('StageBoard', () => {
     const user = userEvent.setup();
     render(<Harness initial={baseIssues} />);
     await user.click(screen.getByRole('button', { name: '이슈 a#2 상세 열기' }));
-    expect(screen.getByRole('dialog', { name: '이슈 a#2' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '이슈: a#2' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '낮음' }));
     expect(api.updatePriority).toHaveBeenCalledWith('deokbae-worker/a', 2, '낮음');
     // 선택하면 창이 닫힌다

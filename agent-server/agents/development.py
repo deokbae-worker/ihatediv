@@ -19,6 +19,7 @@ import subprocess
 from pathlib import Path
 from delivery import NO_CI_MARKER
 from workspace import WorkspaceManager
+from task_types import has_header
 from logger import get_logger
 
 # print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
@@ -265,7 +266,7 @@ class DevelopmentAgent(BaseAgent):
     # 이슈 코멘트 머리말: 기획·디자인 문서, 대표의 재작업 사유
     PLAN_HEADER = "## 📋 설계 문서"
     DESIGN_HEADER = "## 🎨 디자인 문서"
-    REWORK_HEADER = "## ↩️ 대기로 이동"
+    REWORK_HEADER = "## ↩️ 대기로 돌려보냈어요"
     # 문서 하나를 프롬프트에 넣는 최대 글자 수 (모델 문맥을 넘지 않게)
     DOC_LIMIT = 8000
 
@@ -280,7 +281,7 @@ class DevelopmentAgent(BaseAgent):
             parts.append(f"## 기획(설계) 문서\n{plan[:cls.DOC_LIMIT]}")
         if design:
             parts.append(f"## 디자인 문서\n{design[:cls.DOC_LIMIT]}")
-        reasons = [b.split("**사유:**", 1)[1].strip() for b in bodies if b.startswith(cls.REWORK_HEADER) and "**사유:**" in b]
+        reasons = [b.split("**사유:**", 1)[1].strip() for b in bodies if has_header(b, cls.REWORK_HEADER) and "**사유:**" in b]
         if reasons:
             # 대표가 QA에서 돌려보낸 이유: 이번 작업에서 반드시 고쳐야 한다
             parts.append("## 대표의 재작업 요청 (반드시 반영)\n" + "\n".join(f"- {r}" for r in reasons))

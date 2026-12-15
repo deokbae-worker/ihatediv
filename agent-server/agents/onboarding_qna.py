@@ -32,7 +32,7 @@ class OnboardingQnAAgent(BaseAgent):
         if rounds < MAX_QUESTION_ROUNDS:
             rules = await self.project_rules(repo)
             if not rules.strip():
-                return {"status": "error", "message": "저장소 루트에 AGENTS.md가 없습니다. 먼저 올려 주세요.", "data": None}
+                return {"status": "error", "message": "저장소 루트에 AGENTS.md가 없어요. 먼저 올려 주세요.", "data": None}
             qna = build_qna_record(comments) or "(아직 문답 없음)"
             response = await self.llm.chat(
                 [
@@ -45,14 +45,14 @@ class OnboardingQnAAgent(BaseAgent):
 
         if questions:
             body = f"{QUESTION_HEADER} ({rounds + 1}차)\n\n" + "\n".join(questions) + (
-                "\n\nQA 대기 패널의 답변 칸에 답을 적고 **대기**를 누르세요. 질문이 더 필요 없으면 비워 두고 **대기**를 눌러도 됩니다."
+                "\n\nQA 대기 패널의 답변 칸에 답을 적고 **대기**를 누르세요. 질문이 더 필요 없으면 비워 두고 **대기**를 눌러도 돼요."
             )
             await self.gh("add_comment", repo, issue_number, body)
             await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/qa")
-            return {"status": "success", "message": f"질문 {len(questions)}개를 남기고 답변을 기다립니다.", "data": {"questions": questions}}
+            return {"status": "success", "message": f"질문 {len(questions)}개를 남기고 답변을 기다리고 있어요.", "data": {"questions": questions}}
 
         # 더 물을 것이 없으면 문답을 AGENTS.md에 반영하는 개발 및 배포 단계로 넘긴다
-        await self.gh("add_comment", repo, issue_number, "## ✅ 문답 완료\n\n문답을 `AGENTS.md`의 `## 문답 기록`에 반영하는 PR을 만듭니다.")
+        await self.gh("add_comment", repo, issue_number, "## ✅ 문답을 마쳤어요\n\n문답을 `AGENTS.md`의 `## 문답 기록`에 반영하는 PR을 만들고 있어요.")
         await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/development")
         return {"status": "success", "message": "문답 완료, 개발 및 배포 단계로 이동", "data": None}
 

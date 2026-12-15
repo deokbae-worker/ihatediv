@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import onboarding
 from logger import get_logger
-from task_types import Stage
+from task_types import Stage, normalize_header
 from project_setup import ProjectForm, render_agents_md
 
 logger = get_logger("orchestrator")
@@ -29,12 +29,12 @@ FORM_RE = re.compile(r"<!--\s*project-form:\s*(\{.*?\})\s*-->", re.S)
 ITEM_RE = re.compile(r"<!--\s*plan-item:\s*parent=(\d+)\s+order=(\d+)\s*-->")
 
 # 단계별 완료 코멘트 머리말 (이어 갈 때 끝난 단계를 알아보는 표식)
-SETUP_DONE = "## 🏗️ 저장소 설정 완료"
-SCAFFOLD_DONE = "## 🏗️ 개발 뼈대 병합"
-AGENTS_DONE = "## 🏗️ AGENTS.md 준비"
-BASE_DOCS_DONE = "## 🏗️ 기본 문서 준비"
-DOCS_STARTED = "## 🏗️ 문서 작성 시작"
-PLAN_DONE = "## 🗺️ 로드맵 작업 등록"
+SETUP_DONE = "## 🏗️ 저장소 설정을 마쳤어요"
+SCAFFOLD_DONE = "## 🏗️ 개발 뼈대를 병합했어요"
+AGENTS_DONE = "## 🏗️ AGENTS.md를 준비했어요"
+BASE_DOCS_DONE = "## 🏗️ 기본 문서를 준비했어요"
+DOCS_STARTED = "## 🏗️ 프로젝트 문서를 작성하고 있어요"
+PLAN_DONE = "## 🗺️ 로드맵 작업을 등록했어요"
 SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
 
 # 한 번에 만드는 작업 이슈 최대 수 (너무 큰 ROADMAP은 앞부분부터)
@@ -205,7 +205,7 @@ class ProjectMixin:
             logger.warning(f"새 프로젝트 진행 실패 ({repo}#{issue_number}): {e}")
             await asyncio.to_thread(
                 self.github.add_comment, repo, issue_number,
-                f"## ⚠️ 새 프로젝트 진행 중단\n\n{e}\n\n복구 순찰이 끊긴 단계부터 다시 시도합니다(3번까지).",
+                f"## ⚠️ 새 프로젝트 진행이 멈췄어요\n\n{e}\n\n복구 순찰이 끊긴 단계부터 다시 시도해요(3번까지).",
             )
 
     async def _say(self, repo: str, issue_number: int, header: str, note: str):
@@ -216,16 +216,17 @@ class ProjectMixin:
         github = self.github
         issue = await asyncio.to_thread(github.get_issue, repo, issue_number)
         form = form_of(issue.get("body")) or ProjectForm.parse({})
-        done = {c.get("body", "").split("\n", 1)[0] for c in await asyncio.to_thread(github.get_comments, repo, issue_number)}
+        # 옛 제목으로 달린 단계 코멘트도 끝난 단계로 본다
+        done = {normalize_header(c.get("body", "").split("\n", 1)[0]) for c in await asyncio.to_thread(github.get_comments, repo, issue_number)}
 
         if SETUP_DONE not in done:
             notes = []
             for label, fn in (("Dependabot 보안 경고", github.enable_vulnerability_alerts), ("Dependabot 보안 업데이트", github.enable_security_updates)):
                 try:
                     await asyncio.to_thread(fn, repo)
-                    notes.append(f"- {label}를 켰습니다.")
+                    notes.append(f"- {label}를 켰어요.")
                 except Exception as e:
-                    notes.append(f"- {label}를 켜지 못했습니다: {e} (자동 점검이 다시 시도합니다)")
+                    notes.append(f"- {label}를 켜지 못했어요: {e} (자동 점검이 다시 시도해요)")
             await self._say(repo, issue_number, SETUP_DONE, "\n".join(notes))
 
         if SCAFFOLD_DONE not in done:
@@ -244,7 +245,7 @@ class ProjectMixin:
             # 문답(1단계)은 양식이, 기본 문서(3단계)는 위 단계가 대신하므로 ROADMAP(2단계)만 모델이 쓴다.
             # 끝나면 이 이슈를 대기로 다시 시작한다 (finish_onboarding_step이 3단계를 건너뜀)
             step = await self.create_onboarding_issue(repo, 2, issue_number)
-            await self._say(repo, issue_number, DOCS_STARTED, f"#{step.get('number')}에서 전체 작업 계획(`docs/ROADMAP.md`)을 만듭니다.")
+            await self._say(repo, issue_number, DOCS_STARTED, f"#{step.get('number')}에서 전체 작업 계획(`docs/ROADMAP.md`)을 만들고 있어요.")
             return
 
         if PLAN_DONE not in done:
@@ -260,7 +261,7 @@ class ProjectMixin:
 
         github = self.github
         if scaffold.has_scaffold(await asyncio.to_thread(github.read_file, repo, "package.json")):
-            await self._say(repo, issue_number, SCAFFOLD_DONE, "기본 브랜치에 이미 개발 뼈대(package.json)가 있어 그대로 씁니다.")
+            await self._say(repo, issue_number, SCAFFOLD_DONE, "기본 브랜치에 이미 개발 뼈대(package.json)가 있어 그대로 써요.")
             return
         pulls = await asyncio.to_thread(github.repo_snapshot, repo)
         existing = next((p for p in pulls.get("open_pulls", []) if p["title"].startswith("chore: 개발 뼈대")), None)
@@ -293,13 +294,13 @@ class ProjectMixin:
         async def progress(message: str):
             await asyncio.to_thread(github.add_comment, repo, issue_number, f"🏗️ **개발 뼈대**: {message}")
 
-        await progress(f"PR #{pr_number}의 CI를 기다립니다(리뷰는 기다리지 않음). 실패하면 개발 에이전트가 고칩니다.")
+        await progress(f"PR #{pr_number}의 CI를 기다리고 있어요(리뷰는 기다리지 않아요). 실패하면 개발 에이전트가 고쳐요.")
         # 서버가 정해진 방식으로 만든 뼈대라 CodeRabbit 리뷰는 기다리지 않고 CI만 본다
         fixer = self.tracked_fixer(repo, issue_number, self.get_agent(Stage.DEVELOPMENT).fix_pull_request)
         result = await DeliveryPipeline(github, fixer, progress, None, use_review=False).run(repo, issue_number, pr_number, branch)
         if not result.merged:
-            raise RuntimeError(f"개발 뼈대 PR #{pr_number}을 병합하지 못했습니다: {result.message}")
-        await self._say(repo, issue_number, SCAFFOLD_DONE, f"PR #{pr_number}을 병합했습니다. {result.message}")
+            raise RuntimeError(f"개발 뼈대 PR #{pr_number}을 병합하지 못했어요: {result.message}")
+        await self._say(repo, issue_number, SCAFFOLD_DONE, f"PR #{pr_number}을 병합했어요. {result.message}")
 
     async def _create_plan_items(self, repo: str, issue_number: int):
         """ROADMAP을 작업 이슈로 쪼개고 첫 작업을 시작한 뒤, 계획 이슈를 닫는다"""
@@ -315,10 +316,10 @@ class ProjectMixin:
             )
             issue = await asyncio.to_thread(self.github.create_issue, repo, title, body, ["priority/보통", "stage/pending"])
             created.append(issue["number"])
-        listing = "\n".join(f"{n}. #{num}" for n, num in enumerate(created, 1)) or "(ROADMAP에서 남은 작업을 찾지 못했습니다)"
+        listing = "\n".join(f"{n}. #{num}" for n, num in enumerate(created, 1)) or "(ROADMAP에서 남은 작업을 찾지 못했어요)"
         await self._close_without_qa(
             repo, issue_number, PLAN_DONE,
-            f"`docs/ROADMAP.md`에서 작업 {len(created)}개를 이슈로 만들었습니다. 한 번에 하나씩 차례로 진행합니다.\n\n{listing}",
+            f"`docs/ROADMAP.md`에서 작업 {len(created)}개를 이슈로 만들었어요. 한 번에 하나씩 차례로 진행하고 있어요.\n\n{listing}",
         )
         if created:
             await self.process_stage("pending", created[0], repo)
@@ -369,7 +370,7 @@ async def commit_base_docs(github: Any, repo: str, form: ProjectForm) -> str:
 
     # 이미 기본 문서가 있으면(옛 흐름이나 사람이 만든 저장소) 덮어쓰지 않는다. CHANGELOG로 알아본다
     if (await asyncio.to_thread(github.read_file, repo, "CHANGELOG.md")).strip():
-        return "저장소에 기본 문서(CHANGELOG.md)가 이미 있어 그대로 씁니다."
+        return "저장소에 기본 문서(CHANGELOG.md)가 이미 있어 그대로 써요."
     package_json = await asyncio.to_thread(github.read_file, repo, "package.json")
     files = project_docs.base_docs(repo, form, package_json)
     base = await asyncio.to_thread(github.default_branch, repo)
@@ -383,17 +384,17 @@ async def commit_base_docs(github: Any, repo: str, form: ProjectForm) -> str:
     )
     merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
     if not merged.get("merged"):
-        raise RuntimeError(f"기본 문서 PR #{pr['number']}을 병합하지 못했습니다: {merged.get('message')}")
-    return f"기본 문서 {len(files)}종({', '.join(files)})을 PR #{pr['number']}로 올려 병합했습니다."
+        raise RuntimeError(f"기본 문서 PR #{pr['number']}을 병합하지 못했어요: {merged.get('message')}")
+    return f"기본 문서 {len(files)}종({', '.join(files)})을 PR #{pr['number']}로 올려 병합했어요."
 
 
 async def commit_agents_md(github: Any, repo: str, form: ProjectForm) -> str:
     """양식으로 만든 AGENTS.md를 PR로 올려 병합한다. 이미 있으면 덮어쓰지 않는다 (결과 안내 문구 반환)"""
     if (await asyncio.to_thread(github.get_agents_md, repo)).strip():
-        return "저장소에 있던 `AGENTS.md`를 그대로 씁니다(양식 내용으로 덮어쓰지 않음)."
+        return "저장소에 있던 `AGENTS.md`를 그대로 써요(양식 내용으로 덮어쓰지 않음)."
     content = render_agents_md(repo, form)
     if not content:
-        raise RuntimeError("templates/AGENTS.md 틀을 읽지 못했습니다")
+        raise RuntimeError("templates/AGENTS.md 틀을 읽지 못했어요")
     base = await asyncio.to_thread(github.default_branch, repo)
     # 다시 시도해도 이름이 겹치지 않도록 시각을 붙인다
     branch = f"chore/agents-md-{int(time.time())}"
@@ -405,5 +406,5 @@ async def commit_agents_md(github: Any, repo: str, form: ProjectForm) -> str:
     )
     merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
     if not merged.get("merged"):
-        raise RuntimeError(f"AGENTS.md PR #{pr['number']}을 병합하지 못했습니다: {merged.get('message')}")
-    return f"양식으로 만든 `AGENTS.md`를 PR #{pr['number']}로 올려 병합했습니다."
+        raise RuntimeError(f"AGENTS.md PR #{pr['number']}을 병합하지 못했어요: {merged.get('message')}")
+    return f"양식으로 만든 `AGENTS.md`를 PR #{pr['number']}로 올려 병합했어요."

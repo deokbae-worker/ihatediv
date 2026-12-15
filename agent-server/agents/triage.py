@@ -44,23 +44,23 @@ class TriageAgent(BaseAgent):
 
         # 1. 기획 및 디자인 담당자가 먼저 본다
         planner_claim, planner_reason = await self._judge(self.system_with_rules(self.PLANNER_PROMPT, rules), user_text, self.model, default_claim=True)
-        lines = [f"- 기획 및 디자인 담당자: {'맡겠습니다' if planner_claim else '맡지 않겠습니다'} — {planner_reason}"]
+        lines = [f"- 기획 및 디자인 담당자: {'맡을게요' if planner_claim else '맡지 않을게요'} — {planner_reason}"]
 
         if planner_claim:
             next_stage = "planning"
         else:
             # 2. 맡지 않으면 풀스택 개발자가 본다
             dev_claim, dev_reason = await self._judge(self.system_with_rules(self.DEVELOPER_PROMPT, rules), user_text, self.developer_model, default_claim=False)
-            lines.append(f"- 풀스택 개발자: {'맡겠습니다' if dev_claim else '맡지 않겠습니다'} — {dev_reason}")
+            lines.append(f"- 풀스택 개발자: {'맡을게요' if dev_claim else '맡지 않을게요'} — {dev_reason}")
             # 3. 둘 다 맡지 않으면 안전하게 기획부터
             next_stage = "development" if dev_claim else "planning"
             if not dev_claim:
-                lines.append("- 둘 다 바로 맡지 않아 기획 및 디자인부터 진행합니다.")
+                lines.append("- 둘 다 바로 맡지 않아 기획 및 디자인부터 진행할게요.")
 
         stage_name = "기획 및 디자인" if next_stage == "planning" else "개발 및 배포"
         await self.gh(
             "add_comment", repo, issue_number,
-            "## 🧭 대기 검토\n\n" + "\n".join(lines) + f"\n\n➡️ **{stage_name}** 단계로 이동합니다."
+            "## 🧭 대기 검토를 마쳤어요\n\n" + "\n".join(lines) + f"\n\n➡️ **{stage_name}** 단계로 옮길게요."
         )
         await self.gh("replace_label_group", repo, issue_number, "stage/", f"stage/{next_stage}")
 

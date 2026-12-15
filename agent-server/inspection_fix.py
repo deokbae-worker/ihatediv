@@ -33,9 +33,9 @@ PROCEED = "proceed"        # 코드로 고친다 → 대기 검토부터 평소�
 RECHECK_WAITS = (0, 5, 15)
 
 # 해결·조치 필요 코멘트 머리말
-RESOLVED_HEADER = "## ✅ 점검 해결 확인"
-MANUAL_HEADER = "## 🙋 대표 조치 필요"
-HANDED_OFF_HEADER = "## ✅ 자동 조치"
+RESOLVED_HEADER = "## ✅ 점검 항목이 해결됐어요"
+MANUAL_HEADER = "## 🙋 대표 조치가 필요해요"
+HANDED_OFF_HEADER = "## ✅ 자동으로 조치했어요"
 
 # 서버가 Dependabot 보안 업데이트를 켠 시각 (저장소 → time.time()).
 # 켠 직후에는 GitHub가 아직 PR을 만들기 전이라, 이 시간 동안은 "PR 없음"을 대표 조치로 보지 않는다
@@ -106,16 +106,16 @@ async def _apply(github: Any, repo: str, kind: str) -> str:
     """설정 항목을 API로 고친다 (무엇을 했는지 한 줄)"""
     if kind == "dependabot_alerts":
         await asyncio.to_thread(github.enable_vulnerability_alerts, repo)
-        return "Dependabot 보안 경고를 켰습니다."
+        return "Dependabot 보안 경고를 켰어요."
     tag = await asyncio.to_thread(github.release_from_changelog, repo)
-    return f"릴리스 `{tag}`를 발행했습니다." if tag else "발행할 릴리스가 없었습니다."
+    return f"릴리스 `{tag}`를 발행했어요." if tag else "발행할 릴리스가 없었어요."
 
 
 async def handle_start(github: Any, repo: str, key: str) -> tuple:
     """점검 이슈를 시작할 때의 처리 → (결과, 이슈에 남길 설명)"""
     try:
         if not await still_present(github, repo, key):
-            return RESOLVED, "다시 점검해 보니 이 항목이 더 이상 나오지 않습니다."
+            return RESOLVED, "다시 점검해 보니 이 항목이 더 이상 나오지 않아요."
     except Exception as e:
         # 점검 자체가 안 되면 판단하지 않고 평소 흐름으로 보낸다
         logger.warning(f"점검 이슈 재점검 실패 ({repo}): {e}")
@@ -128,28 +128,28 @@ async def handle_start(github: Any, repo: str, key: str) -> tuple:
         try:
             return await _handle_dependency_alerts(github, repo)
         except Exception as e:
-            return MANUAL, f"의존성 보안 경고를 처리하지 못했습니다: {e}"
+            return MANUAL, f"의존성 보안 경고를 처리하지 못했어요: {e}"
     if kind == "stale_prs":
         try:
             return await _handle_stale_prs(github, repo)
         except Exception as e:
-            return MANUAL, f"오래 열린 PR을 정리하지 못했습니다: {e}"
+            return MANUAL, f"오래 열린 PR을 정리하지 못했어요: {e}"
     if kind == "manual":
-        return MANUAL, "코드나 설정으로 자동 처리할 수 없는 항목입니다. 저장소에서 직접 확인한 뒤 QA에서 종료해 주세요."
+        return MANUAL, "코드나 설정으로 자동 처리할 수 없는 항목이에요. 저장소에서 직접 확인한 뒤 QA에서 종료해 주세요."
     try:
         done = await _apply(github, repo, kind)
     except Exception as e:
         # 토큰 권한 부족 등: 사람이 저장소 설정에서 해야 한다
-        return MANUAL, f"서버가 직접 고치지 못했습니다: {e}\n\n저장소 설정에서 직접 고친 뒤 QA에서 종료해 주세요."
+        return MANUAL, f"서버가 직접 고치지 못했어요: {e}\n\n저장소 설정에서 직접 고친 뒤 QA에서 종료해 주세요."
     # GitHub에 설정이 반영되기까지 몇 초 걸릴 수 있어 잠깐씩 기다리며 몇 번 다시 본다
     for wait in RECHECK_WAITS:
         await asyncio.sleep(wait)
         try:
             if not await still_present(github, repo, key):
-                return RESOLVED, f"{done} 다시 점검해 해결을 확인했습니다."
+                return RESOLVED, f"{done} 다시 점검해 해결을 확인했어요."
         except Exception as e:
             logger.warning(f"조치 뒤 재점검 실패 ({repo}): {e}")
-    return MANUAL, f"{done} 그런데 다시 점검해도 항목이 남아 있습니다. 저장소에서 확인해 주세요."
+    return MANUAL, f"{done} 그런데 다시 점검해도 항목이 남아 있어요. 저장소에서 확인해 주세요."
 
 
 async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
@@ -168,7 +168,7 @@ async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
             agent.append(p["number"])
             continue
         if not (p.get("author") or "").endswith("[bot]"):
-            left.append(f"#{p['number']} (사람이 연 PR이라 병합·닫기를 대표가 정해야 합니다)")
+            left.append(f"#{p['number']} (사람이 연 PR이라 병합·닫기를 대표가 정해야 해요)")
             continue
         # 기본 브랜치와 충돌하면 CI가 돌지 않아 결과가 없다: 고치는 쪽(PR 감시)이 먼저 기본 브랜치를 합쳐 넣는다
         if info.get("mergeable") is False:
@@ -177,7 +177,7 @@ async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
             continue
         ci = (await asyncio.to_thread(github.get_ci_status, repo, info["head_sha"], False)).get("ci")
         if ci != "success":
-            left.append(f"#{p['number']} (봇 PR인데 CI가 {ci}라 병합하지 않았습니다)")
+            left.append(f"#{p['number']} (봇 PR인데 CI가 {ci}라 병합하지 않았어요)")
             if ci == "failure":
                 failing.append((p["number"], info["branch"], "ci"))
             continue
@@ -194,12 +194,12 @@ async def _handle_stale_prs(github: Any, repo: str) -> tuple:
     merged, agent, left, _failing = await tidy_pulls(github, repo, min_days=STALE_PR_DAYS)
     lines = []
     if merged:
-        lines.append("CI가 통과한 봇 PR을 병합했습니다: " + ", ".join(f"#{n}" for n in merged))
+        lines.append("CI가 통과한 봇 PR을 병합했어요: " + ", ".join(f"#{n}" for n in merged))
     if agent:
-        lines.append("에이전트 PR은 복구 순찰이 이어서 처리합니다: " + ", ".join(f"#{n}" for n in agent))
+        lines.append("에이전트 PR은 복구 순찰이 이어서 처리해요: " + ", ".join(f"#{n}" for n in agent))
     if left:
         return MANUAL, "\n".join(lines + ["대표 확인이 필요한 PR:"] + [f"- {x}" for x in left])
-    return RESOLVED, "\n".join(lines) or "오래 열린 PR이 더 이상 없습니다."
+    return RESOLVED, "\n".join(lines) or "오래 열린 PR이 더 이상 없어요."
 
 
 async def _handle_dependency_alerts(github: Any, repo: str) -> tuple:
@@ -208,22 +208,22 @@ async def _handle_dependency_alerts(github: Any, repo: str) -> tuple:
         await asyncio.to_thread(github.enable_security_updates, repo)
         _mark_enabled(repo)
         return HANDED_OFF, (
-            "Dependabot 보안 업데이트를 켰습니다. GitHub가 취약한 의존성을 고치는 PR을 올리면, "
-            "자동 점검이 CI 통과를 확인하고 병합합니다. 경고가 남아 있으면 자동 점검이 이슈를 다시 등록합니다."
+            "Dependabot 보안 업데이트를 켰어요. GitHub가 취약한 의존성을 고치는 PR을 올리면, "
+            "자동 점검이 CI 통과를 확인하고 병합할게요. 경고가 남아 있으면 자동 점검이 이슈를 다시 등록해요."
         )
     snap = await asyncio.to_thread(github.repo_snapshot, repo)
     bot_prs = [p for p in snap.get("open_pulls", []) if (p.get("author") or "").startswith("dependabot")]
     if bot_prs:
         return HANDED_OFF, (
-            "Dependabot이 올린 수정 PR이 있습니다: " + ", ".join(f"#{p['number']}" for p in bot_prs)
-            + ". 자동 점검이 CI 통과를 확인하고 병합합니다."
+            "Dependabot이 올린 수정 PR이 있어요: " + ", ".join(f"#{p['number']}" for p in bot_prs)
+            + ". 자동 점검이 CI 통과를 확인하고 병합할게요."
         )
     if time.time() - _security_enabled_at.get(repo, 0) < SECURITY_UPDATE_GRACE_SECONDS:
         return HANDED_OFF, (
-            "Dependabot 보안 업데이트를 최근에 켰습니다. GitHub가 수정 PR을 만드는 중이며, "
-            "자동 점검이 CI 통과를 확인하고 병합합니다. 경고가 남아 있으면 자동 점검이 이슈를 다시 등록합니다."
+            "Dependabot 보안 업데이트를 최근에 켰어요. GitHub가 수정 PR을 만드는 중이며, "
+            "자동 점검이 CI 통과를 확인하고 병합할게요. 경고가 남아 있으면 자동 점검이 이슈를 다시 등록해요."
         )
     return MANUAL, (
-        "Dependabot 보안 업데이트가 켜져 있지만 고치는 PR이 없습니다. 고친 버전이 아직 없거나, "
-        "주 버전 업그레이드처럼 자동으로 올릴 수 없는 경고입니다. GitHub의 Security 탭에서 경고를 확인해 주세요."
+        "Dependabot 보안 업데이트가 켜져 있지만 고치는 PR이 없어요. 고친 버전이 아직 없거나, "
+        "주 버전 업그레이드처럼 자동으로 올릴 수 없는 경고예요. GitHub의 Security 탭에서 경고를 확인해 주세요."
     )

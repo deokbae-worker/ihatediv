@@ -53,7 +53,7 @@ test('보드에 5단계 칸과 이슈 카드가 보이고, 상세 창에서 진�
     await expect(board.getByText(name, { exact: true }).first()).toBeVisible();
   }
   await page.getByRole('button', { name: '이슈 movie#1 상세 열기' }).click();
-  const dialog = page.getByRole('dialog', { name: '이슈 movie#1' });
+  const dialog = page.getByRole('dialog', { name: '이슈: movie#1' });
   await expect(dialog.getByRole('link', { name: 'PR #9' })).toBeVisible();
   await expect(dialog.getByText('PR #9을 올렸습니다.')).toBeVisible();
   await page.keyboard.press('Escape');
