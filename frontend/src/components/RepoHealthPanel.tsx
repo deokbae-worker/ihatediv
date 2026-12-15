@@ -36,10 +36,15 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
   // 이슈를 등록 중인 항목 (저장소|항목 이름)과 결과 안내
   const [creating, setCreating] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  // 이 화면에서 방금 등록한 이슈 (저장소|항목 → 번호). 이슈 목록이 새로 읽히기 전에도 버튼을 '등록됨'으로 바꿔 두 번 누르지 못하게 한다
+  const [registered, setRegistered] = useState<Record<string, number>>({});
 
   // 같은 저장소에 같은 점검 항목 표식을 가진 열린 이슈
-  const existingIssue = (repo: string, text: string) =>
-    issues.find(i => i.repo === repo && i.stage !== 'closed' && (i.body ?? '').includes(findingMarker(text)));
+  const existingIssue = (repo: string, text: string): { repo: string; id: number } | undefined => {
+    const local = registered[`${repo}|${findingKey(text)}`];
+    if (local) return { repo, id: local };
+    return issues.find(i => i.repo === repo && i.stage !== 'closed' && (i.body ?? '').includes(findingMarker(text)));
+  };
 
   // 점검 항목으로 이슈를 만든다. 등록하면 대기 검토부터 에이전트가 이어서 처리한다
   const createIssue = async (repo: string, level: HealthLevel, text: string) => {
@@ -58,7 +63,13 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
         '원인을 확인해 고쳐 주세요. 저장소 설정(예: Dependabot 경고 켜기)처럼 코드로 고칠 수 없는 항목이면 이유와 대표가 할 일을 코멘트로 남겨 주세요.'
       ].join('\n');
       const created = await api.createIssue(repo, `[점검] ${text}`.slice(0, 120), body, LEVEL_PRIORITY[level]);
-      setMessage({ type: 'success', text: `${issueRef(repo, created.number)}을(를) 등록했습니다. 대기 검토부터 진행합니다.` });
+      setRegistered(prev => ({ ...prev, [key]: created.number }));
+      setMessage({
+        type: 'success',
+        text: created.existing
+          ? `이미 열려 있는 ${issueRef(repo, created.number)}이(가) 있어 새로 만들지 않았습니다.`
+          : `${issueRef(repo, created.number)}을(를) 등록했습니다. 대기 검토부터 진행합니다.`
+      });
       // 현황 탭의 보드가 새 이슈를 바로 읽도록 알린다
       window.dispatchEvent(new Event('issues-changed'));
     } catch (error) {

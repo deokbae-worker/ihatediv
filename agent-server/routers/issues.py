@@ -3,8 +3,11 @@
 """
 
 import asyncio
+import json
 import os
+import re
 import time
+from contextlib import nullcontext
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -107,6 +110,28 @@ async def get_repos(api_key: str = Depends(verify_api_key)):
         raise HTTPException(status_code=500, detail=f"저장소 목록 조회 실패: {str(e)}")
 
 
+# 점검 탭에서 만든 이슈의 본문 표식 (같은 종류의 열린 이슈를 다시 만들지 않는 데 쓴다)
+_FINDING_MARKER = re.compile(r"<!--\s*inspection:\s*(.+?)\s*-->")
+# 점검 이슈를 만드는 요청은 하나씩 처리한다 (빠르게 두 번 눌러도 두 번째는 첫 번째 결과를 찾는다)
+_finding_lock = asyncio.Lock()
+# 방금 만든 점검 이슈 ((저장소, 항목) → (시각, 번호)). GitHub 목록에 바로 안 보일 때를 대비해 10분간 기억한다
+_recent_findings: dict = {}
+RECENT_FINDING_SECONDS = 600
+
+
+async def _existing_finding_issue(repo: str, key: str):
+    """같은 점검 항목 표식을 가진 열린 이슈 번호 (없으면 None)"""
+    recent = _recent_findings.get((repo, key))
+    if recent and time.time() - recent[0] < RECENT_FINDING_SECONDS:
+        return recent[1]
+    opened = await asyncio.to_thread(orchestrator.github.get_issues, repo, "open")
+    for issue in opened:
+        m = _FINDING_MARKER.search(issue.get("body") or "")
+        if m and m.group(1) == key:
+            return issue["number"]
+    return None
+
+
 @router.post("/api/issues")
 async def create_issue(request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 생성 (저장소별 동적 호출)"""
@@ -128,6 +153,27 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
 
     logger.info("이슈 생성 요청", repo=repo, title=title, priority=priority)
 
+    finding = _FINDING_MARKER.search(description or "")
+    async with (_finding_lock if finding else nullcontext()):
+        if finding:
+            try:
+                number = await _existing_finding_issue(repo, finding.group(1))
+            except Exception as e:
+                logger.warning("점검 이슈 중복 확인 실패 (그대로 등록)", repo=repo, error=str(e))
+                number = None
+            if number:
+                # 이미 같은 항목의 열린 이슈가 있으면 새로 만들지 않고 그 번호를 돌려준다
+                logger.info("점검 이슈 중복 요청: 기존 이슈 사용", repo=repo, number=number)
+                return JSONResponse({"status": "exists", "issue": {"number": number, "title": title, "body": description, "existing": True}})
+        response = await _create_issue(repo, title, description, priority, body)
+        if finding and response.status_code == 200:
+            created = json.loads(response.body)["issue"]["number"]
+            _recent_findings[(repo, finding.group(1))] = (time.time(), created)
+        return response
+
+
+async def _create_issue(repo: str, title: str, description: str, priority: str, body: dict):
+    """이슈를 만들고 대기 검토(또는 새 프로젝트 준비)를 시작한다"""
     try:
         # 선택한 중요도를 priority/* 라벨로 함께 저장 (동기 호출은 스레드로 실행)
         issue = await asyncio.to_thread(
