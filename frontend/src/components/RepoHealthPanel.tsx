@@ -16,6 +16,8 @@ const LEVEL_PRIORITY: Record<HealthLevel, IssuePriority> = { 심각: '높음', �
 // 같은 항목의 이슈를 다시 만들지 않도록 본문에 남기는 표식.
 // 바뀌는 부분(: 또는 ( 뒤의 PR 번호·검사 이름)은 빼고, 건수·일수 같은 숫자는 N으로 바꿔 항목 종류만 남긴다
 const findingKey = (text: string) => text.split(/[:(]/)[0].replace(/\d+(\.\d+)*/g, 'N').trim();
+// 처리돼 닫힌 점검 이슈를 "처리됨"으로 보이는 기간 (서버의 재등록 대기 24시간과 같다)
+const HANDLED_WINDOW_MS = 24 * 60 * 60 * 1000;
 const findingMarker = (text: string) => `<!-- inspection: ${findingKey(text)} -->`;
 
 const PR_STATE: Record<string, string> = { open: '진행 중', closed: '닫힘', merged: '병합됨' };
@@ -38,6 +40,17 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   // 이 화면에서 방금 등록한 이슈 (저장소|항목 → 번호). 이슈 목록이 새로 읽히기 전에도 버튼을 '등록됨'으로 바꿔 두 번 누르지 못하게 한다
   const [registered, setRegistered] = useState<Record<string, number>>({});
+
+  // 같은 항목이 최근에 처리돼 닫힌 점검 이슈 (서버 자동 점검도 이 시간 안에는 다시 등록하지 않는다)
+  const handledIssue = (repo: string, text: string) =>
+    issues.find(
+      i =>
+        i.repo === repo &&
+        i.stage === 'closed' &&
+        (i.body ?? '').includes(findingMarker(text)) &&
+        !!i.closed_at &&
+        Date.now() - Date.parse(i.closed_at) < HANDLED_WINDOW_MS
+    );
 
   // 같은 저장소에 같은 점검 항목 표식을 가진 열린 이슈
   const existingIssue = (repo: string, text: string): { repo: string; id: number } | undefined => {
@@ -201,6 +214,7 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
               <ul className="space-y-1 text-sm" aria-label={`${displayRepo(r.repo)} 점검 결과`}>
                 {r.findings.map(f => {
                   const existing = existingIssue(r.repo, f.text);
+                  const handled = existing ? undefined : handledIssue(r.repo, f.text);
                   const busy = creating === `${r.repo}|${findingKey(f.text)}`;
                   return (
                     <li key={f.text} className="flex items-center justify-between gap-3">
@@ -218,6 +232,17 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
                         >
                           등록됨 {issueRef(existing.repo, existing.id)}
                         </button>
+                      ) : handled ? (
+                        // 자동으로 처리돼 닫힌 지 얼마 안 된 항목: 다시 등록하지 않고 처리 내용을 볼 수 있게 한다 (닫힌 카드는 접혀 있어 GitHub로 연다)
+                        <a
+                          href={`https://github.com/${handled.repo}/issues/${handled.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="shrink-0 inline-flex items-center min-h-[32px] px-2 text-xs border border-crt-line text-crt-dim hover:text-crt-fg"
+                          aria-label={`${f.text}: 처리된 이슈 ${issueRef(handled.repo, handled.id)} 보기 (다음 점검에서 다시 확인)`}
+                        >
+                          처리됨 {issueRef(handled.repo, handled.id)}
+                        </a>
                       ) : (
                         <button
                           type="button"

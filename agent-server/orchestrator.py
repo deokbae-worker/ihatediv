@@ -54,6 +54,8 @@ BOT_FIX_STOPPED_HEADER = "## ⚠️ 봇 PR 자동 수정 중단"
 # 대표 확인(QA)을 받는 중요도 라벨과, 그 밖의 이슈를 병합 뒤 자동 종료할 때의 코멘트 머리말
 QA_PRIORITY_LABEL = "priority/높음"
 AUTO_CLOSED_HEADER = "## ✅ 자동 종료"
+# 자동 QA 시작 코멘트 머리말 (복구 순찰이 "자동 QA를 기다리다 끊긴 이슈"를 알아보는 표식)
+AUTO_QA_STARTED = "🔎 **자동 QA**"
 
 # 같은 이슈가 같은 단계를 연쇄로 다시 도는 최대 횟수 (QA FAIL → 개발 → QA 무한 반복 방지)
 MAX_CHAIN_PER_STAGE = 3
@@ -360,9 +362,11 @@ class Orchestrator:
                             restarted.append(f"{repo}#{number}:delivery")
                         continue
                     comments = await asyncio.to_thread(self.github.get_comments, repo, issue["number"])
-                    if comments and comments[-1].get("body", "").startswith(DEPLOYED_HEADER):
-                        # 병합·배포는 끝났는데 다음 칸으로 넘기기 전에 끊겼다: 개발을 다시 하지 않고 다음 단계로
-                        await self._finish_after_merge(repo, number, issue.get("body"))
+                    last = comments[-1].get("body", "") if comments else ""
+                    if last.startswith(DEPLOYED_HEADER) or last.startswith(AUTO_QA_STARTED):
+                        # 병합·배포는 끝났는데 다음 칸으로 넘기기 전에(또는 자동 QA를 기다리다) 끊겼다: 개발을 다시 하지 않고 다음 단계로.
+                        # 자동 QA는 최대 20분 걸리므로 순찰을 붙잡지 않게 따로 돌리고, 도는 동안은 작업 중으로 표시한다
+                        self._start_after_merge(repo, number, issue.get("body"))
                         restarted.append(f"{repo}#{number}:after-merge")
                         continue
                 if stage not in ("pending", "planning", "development") or not llm_ok:
@@ -444,6 +448,19 @@ class Orchestrator:
             self.github.add_comment, repo, pr_number,
             f"{BOT_FIX_STOPPED_HEADER}\n\n{result.message}\n\n자동으로 다시 고치지 않습니다. 업그레이드를 계획해서 직접 진행하거나 PR을 닫아 주세요.",
         )
+
+    def _start_after_merge(self, repo: str, issue_number: int, body: Optional[str]):
+        """병합 뒤 처리를 백그라운드로 시작한다 (PR 감시와 같은 목록에 올려 순찰·비서가 작업 중으로 본다)"""
+        key = self.issue_key(repo, issue_number)
+        job = asyncio.create_task(self._finish_after_merge(repo, issue_number, body))
+        self._deliveries[key] = job
+        self._delivery_since[key] = time.time()
+
+        def _done(_j, k=key):
+            self._deliveries.pop(k, None)
+            self._delivery_since.pop(k, None)
+
+        job.add_done_callback(_done)
 
     def _resume_delivery(self, repo: str, issue_number: int, pr: Dict[str, Any]):
         """열린 에이전트 PR의 감시를 다시 붙인다 (서버 재시작·감시 중단 뒤)"""
@@ -585,7 +602,7 @@ class Orchestrator:
 
     async def _run_auto_qa(self, repo: str, issue_number: int):
         """중요도 높음 이슈의 자동 QA: 통과면 종료, 실패면 사유를 남기고 대기로(재작업), 판단할 수 없으면 대표에게"""
-        await asyncio.to_thread(self.github.add_comment, repo, issue_number, "🔎 **자동 QA**: 병합된 기본 브랜치의 CI를 확인합니다.")
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{AUTO_QA_STARTED}: 병합된 기본 브랜치의 CI를 확인합니다.")
         try:
             passed, detail = await auto_qa.verify(self.github, repo)
         except Exception as e:

@@ -92,4 +92,15 @@ describe('RepoHealthPanel 이슈 등록', () => {
     expect(summary).toHaveTextContent('주의1');
     expect(summary).toHaveTextContent('정상-');
   });
+
+  it('24시간 안에 자동으로 처리돼 닫힌 점검 이슈가 있으면 이슈 등록 대신 처리됨 링크를 보인다', async () => {
+    const handled: ApiIssue = {
+      id: 15, title: '', stage: 'closed', repo: 'deokbae-worker/movie', labels: [], priority: '높음',
+      body: '<!-- inspection: main 브랜치 CI 실패 -->', closed_at: new Date(Date.now() - 3600_000).toISOString()
+    };
+    render(<RepoHealthPanel issues={[handled]} onOpenIssue={vi.fn()} />);
+    const link = await screen.findByRole('link', { name: /main 브랜치 CI 실패 \(frontend\): 처리된 이슈 movie#15/ });
+    expect(link).toHaveAttribute('href', 'https://github.com/deokbae-worker/movie/issues/15');
+    expect(screen.queryByRole('button', { name: 'main 브랜치 CI 실패 (frontend): 이슈 등록' })).not.toBeInTheDocument();
+  });
 });

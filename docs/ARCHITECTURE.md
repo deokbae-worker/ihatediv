@@ -35,8 +35,10 @@ agent-server/
 ├── common.py            # 공용 설정: 저장소 목록, 에이전트 시작, 단계·중요도 상수 (라우터는 common.이름으로 씀)
 ├── routers/             # issues(이슈·목록 캐시·진행 기록·새 프로젝트·온보딩), approvals(QA 대기·응답), inspection(저장소 점검), system(헬스·/api/status·/ws), github_webhook
 ├── repo_health.py       # 저장소 점검 판정 (원자료는 git_client.repo_snapshot)
-├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, QA 확인 요청, 온보딩 진행, 비서용 현황
+├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, 병합 뒤 처리, 복구 순찰, 봇 PR 수정, 온보딩 진행, 비서용 현황
 ├── delivery.py          # 개발 및 배포: PR의 CI·CodeRabbit 감시, 수정 요청, 병합 (CI가 없으면 병합 대신 CI 추가 요청)
+├── auto_qa.py           # 자동 QA: 중요도 높음 이슈 병합 뒤 기본 브랜치 CI 확인
+├── inspection_fix.py    # 점검 이슈 자동 처리: 재점검, 설정 API 조치, Dependabot 보안 업데이트, 봇 PR 정리
 ├── repos.py             # 처음 이슈를 등록한 저장소 기억 (known_repos.json)
 ├── onboarding.py        # 온보딩 이슈 3단계 (표식에 기다리는 첫 이슈 번호 포함)
 ├── project_setup.py     # 새 프로젝트 양식 → AGENTS.md (templates/AGENTS.md를 채움)
@@ -101,11 +103,13 @@ frontend/e2e/                # Playwright E2E
    ▼
 개발 및 배포: 코드 생성 → 브랜치·PR → 서버가 PR 감시(delivery.py): CI·CodeRabbit 반영(최대 3회) → CI 통과 시 squash 병합
    ▼ 서버가 바뀐 단계 라벨을 읽어 이어서 실행 (같은 단계 연쇄 최대 3회)
+병합 뒤: 보통·낮음은 바로 종료, 높음은 자동 QA(기본 브랜치 CI) 통과 시 종료·실패 시 사유를 남겨 대기로(재작업, 2번까지)
+   ▼ 자동으로 판단할 수 없을 때만
 QA: 대표에게 이슈 코멘트·알림, 대시보드 "QA 대기" 패널
    ├─ 종료 → stage/closed, GitHub 이슈 닫힘
    └─ 대기 → stage/pending, 사유 코멘트, 대기 검토 재시작 (재작업)
 ```
-카드를 직접 끌어 옮기면(`POST /api/update-stage`) 해당 단계의 에이전트가 실행됩니다(대기로 옮기는 것은 자동 검토하지 않음). 종료로 옮기면 이슈가 닫히고 다른 단계로 옮기면 다시 열립니다.
+카드를 직접 끌어 옮기면(`POST /api/update-stage`) 해당 단계의 에이전트가 실행됩니다(대기로 옮기면 대기 검토가 다시 돕니다). 끊긴 작업은 복구 순찰이 10분마다 다시 시작합니다. 종료로 옮기면 이슈가 닫히고 다른 단계로 옮기면 다시 열립니다.
 
 ### 2. 실시간 갱신
 - 서버가 `issue_created`, `issue_updated`, `priority_updated`, `approval_updated`, `agent_started`·`agent_finished`·`agent_failed` 등을 방송합니다([API.md](API.md) 참고).
@@ -113,7 +117,7 @@ QA: 대표에게 이슈 코멘트·알림, 대시보드 "QA 대기" 패널
 - 연결이 끊기면 지수 백오프로 재연결하고, 25초마다 ping을 보내 죽은 연결을 감지합니다.
 
 ### 3. 에이전트 간 데이터 흐름
-오케스트레이터가 이슈별 이전 단계 결과(`issue_results`)를 메모리와 SQLite 캐시에 보관하고, 다음 에이전트의 `previous_results`로 넘깁니다. 에이전트는 `BaseAgent._build_prompt()`로 이를 프롬프트에 포함합니다.
+오케스트레이터가 이슈별 이전 단계 결과(`issue_results`)를 메모리와 SQLite 캐시에 보관하고, 다음 에이전트의 `previous_results`로 넘깁니다. 다만 개발 에이전트는 이 결과 대신 **이슈 코멘트**에서 최신 설계·디자인 문서 전문과 모든 재작업 사유("↩️ 대기로 이동"의 **사유:**)를 읽습니다(결과 객체에는 "완료" 한 줄만 있고, 코멘트는 서버를 다시 켜도 남기 때문).
 
 ## 에이전트 구조
 
@@ -131,7 +135,7 @@ class PlanningAgent(BaseAgent):
 - 모델은 단계 전용(`PLANNING_MODEL`: 대기 검토·기획 및 디자인, `DEVELOPMENT_MODEL`: 개발 및 배포) → `AGENT_MODEL` → `DEFAULT_MODEL` → 코드 기본값 순으로 정합니다.
 - 모든 에이전트는 실행할 때 대상 저장소의 `AGENTS.md`를 읽어 system 프롬프트에 프로젝트 규칙으로 덧붙입니다(`BaseAgent.project_rules`, `GitHubClient.get_agents_md`).
 - 기획 및 디자인은 `PlanDesignAgent`가 기획과 디자인을 순서대로 실행하고 라벨을 마지막에 한 번만 개발 및 배포로 옮깁니다.
-- QA 에이전트와 배포 에이전트는 없습니다. QA는 대표가 하고(서버는 요청만 만듦), 배포는 개발 및 배포 단계가 맡습니다.
+- QA 에이전트와 배포 에이전트는 없습니다. QA는 병합 뒤 서버가 자동으로 하고(`auto_qa.py`, 판단할 수 없을 때만 대표에게 요청), 배포는 개발 및 배포 단계가 맡습니다.
 
 ## 기술 스택
 

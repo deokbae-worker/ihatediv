@@ -224,6 +224,8 @@ def _to_dashboard_issue(issue: dict, repo: str) -> dict:
         "priority": priority,
         "body": issue.get("body", ""),
         "labels": labels,
+        # 종료된 이슈의 닫힌 시각 (점검 탭이 최근에 처리된 항목을 구별하는 데 쓴다)
+        "closed_at": issue.get("closed_at"),
     }
 
 

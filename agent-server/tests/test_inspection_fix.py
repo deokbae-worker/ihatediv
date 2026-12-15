@@ -294,3 +294,13 @@ async def test_bot_pr_fix_failure_leaves_stop_marker_on_pr():
         await orch._fix_bot_pull("o/r", 4, "dependabot/npm/vite")
     assert comment.call_args.args[1] == 4
     assert comment.call_args.args[2].startswith(orch_module.BOT_FIX_STOPPED_HEADER)
+
+
+@pytest.mark.asyncio
+async def test_auto_inspect_reads_issue_lists_once_per_repo(monkeypatch):
+    """항목이 여러 개여도 열린·닫힌 이슈 목록은 저장소마다 한 번씩만 읽는다 (GitHub 요청 절약)"""
+    from routers import inspection
+    findings = [{"level": "주의", "text": f"항목{c} 문제"} for c in "가나다라마"]
+    created, _, _ = await _auto(monkeypatch, _health("o/r", findings))
+    assert len(created) == 5
+    assert inspection.orchestrator.github.get_issues.call_count == 2

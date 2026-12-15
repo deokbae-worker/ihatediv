@@ -27,7 +27,9 @@ const issueSchema = z.object({
   // 이슈 상세 내용 (상세 창에 표시)
   body: z.string().optional(),
   // 라벨이 오타이거나 없으면 '보통'으로 취급
-  priority: z.enum(PRIORITIES).catch('보통')
+  priority: z.enum(PRIORITIES).catch('보통'),
+  // 닫힌 시각 (종료된 이슈만). 점검 탭이 최근에 자동 처리된 항목을 알아보는 데 쓴다
+  closed_at: z.string().nullish()
 });
 
 const createdIssueSchema = z.object({
