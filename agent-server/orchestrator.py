@@ -228,7 +228,8 @@ class Orchestrator:
             return
 
         # 점검 이슈는 대기 검토 전에 다시 점검해, 이미 해결됐거나 API로 고칠 수 있으면 개발 없이 끝낸다
-        if task.stage == Stage.PENDING and await self._handle_inspection_start(task, repo):
+        # (기획·개발 단계에서 다시 시작된 점검 이슈도 같은 처리를 받는다: 모델이 고칠 수 없는 항목을 개발로 넘기지 않게)
+        if task.stage in (Stage.PENDING, Stage.PLANNING, Stage.DEVELOPMENT) and await self._handle_inspection_start(task, repo):
             return
 
         agent = await self._agent_for(task, repo)
@@ -584,6 +585,9 @@ class Orchestrator:
         outcome, note = await inspection_fix.handle_start(self.github, repo, key)
         if outcome == inspection_fix.RESOLVED:
             await self._close_resolved(repo, task.issue_number, note)
+            return True
+        if outcome == inspection_fix.HANDED_OFF:
+            await self._close_without_qa(repo, task.issue_number, inspection_fix.HANDED_OFF_HEADER, note)
             return True
         if outcome == inspection_fix.MANUAL:
             await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, f"{inspection_fix.MANUAL_HEADER}\n\n{note}")
