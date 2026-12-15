@@ -64,7 +64,7 @@ const serverStatusSchema = z.object({
 
 // 상세 창용 진행 기록: 최근 코멘트와 이 이슈의 에이전트 PR
 const issueActivitySchema = z.object({
-  comments: z.array(z.object({ user: z.string(), body: z.string(), created_at: z.string() })),
+  comments: z.array(z.object({ user: z.string(), body: z.string(), created_at: z.string(), url: z.string().optional() })),
   pulls: z.array(z.object({ number: z.number(), url: z.string(), state: z.string() }))
 });
 

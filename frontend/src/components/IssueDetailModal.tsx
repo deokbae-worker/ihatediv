@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useModalFocus } from '../hooks/useModalFocus';
 import { api, PRIORITIES, type ApiIssue, type IssueActivity, type IssuePriority } from '../services/api';
-import { displayRepo, formatKst, issueRef, stripMarkers } from '../services/format';
+import { displayRepo, formatKst, issueRef, stripMarkers, summaryLine } from '../services/format';
 
 // PR 상태 표기
 const PR_STATE: Record<string, string> = { open: '진행 중', closed: '닫힘', merged: '병합됨' };
@@ -124,9 +124,18 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
               )}
               {activity && activity.comments.length === 0 && <p className="text-crt-dim">코멘트가 없습니다.</p>}
               {activity?.comments.map(c => (
-                <div key={c.created_at + c.user} className="px-3 py-2 border border-crt-line whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
+                // 첫 줄(제목)만 간략히 보이고, 자세한 내용은 GitHub 코멘트로 연다
+                <div key={c.created_at + c.user} className="px-3 py-2 border border-crt-line break-words">
                   <span className="block text-xs text-crt-dim mb-1">{c.user} · {formatKst(c.created_at)}</span>
-                  {stripMarkers(c.body)}
+                  {summaryLine(c.body)}
+                  {c.url && (
+                    <>
+                      {' '}
+                      <a href={c.url} target="_blank" rel="noreferrer" className="underline text-crt-fg">
+                        GitHub에서 보기<span className="sr-only"> (새 창)</span>
+                      </a>
+                    </>
+                  )}
                 </div>
               ))}
             </div>

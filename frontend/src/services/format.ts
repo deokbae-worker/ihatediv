@@ -20,3 +20,9 @@ export const formatKst = (iso: string) => {
 
 // 서버가 이슈·코멘트에 넣는 숨은 표식(<!-- ... -->)은 GitHub처럼 화면에서도 감춘다
 export const stripMarkers = (text: string) => text.replace(/<!--[\s\S]*?-->/g, '').trim();
+
+// 코멘트의 첫 줄만 제목처럼 보인다 (마크다운 머리 기호 #·굵게 ** 는 뺀다)
+export const summaryLine = (text: string) => {
+  const first = stripMarkers(text).split('\n').find(line => line.trim()) ?? '';
+  return first.replace(/^#+\s*/, '').replace(/\*\*/g, '').trim();
+};
