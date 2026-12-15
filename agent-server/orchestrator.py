@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 from typing import Dict, Any, List, Optional, Set
 from dataclasses import dataclass
 from enum import Enum
+import auto_qa
 import inspection_fix
 import onboarding
 from llm.client import LLMClient
@@ -531,14 +532,42 @@ class Orchestrator:
             # 고쳤는데도 항목이 남았으면 중요도와 관계없이 대표가 본다
             await self._move_to_qa(repo, issue_number)
             return
-        # 대표 확인(QA)은 중요도 높음만 받는다. 보통·낮음은 CI 통과·병합으로 끝낸다 (2026-12-15 대표 결정)
+        # 보통·낮음은 CI 통과·병합으로 끝낸다. 높음은 자동 QA(병합 뒤 기본 브랜치 CI)로 확인한다 (2026-12-15 대표 결정)
         issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
         if QA_PRIORITY_LABEL not in issue.get("labels", []):
             await self._close_without_qa(
                 repo, issue_number, AUTO_CLOSED_HEADER,
-                "중요도가 높음이 아니라 대표 확인 없이 종료합니다. 문제가 있으면 이슈를 다시 열거나 카드를 대기로 옮겨 주세요.",
+                "중요도가 높음이 아니라 추가 확인 없이 종료합니다. 문제가 있으면 이슈를 다시 열거나 카드를 대기로 옮겨 주세요.",
             )
             return
+        await self._run_auto_qa(repo, issue_number)
+
+    async def _run_auto_qa(self, repo: str, issue_number: int):
+        """중요도 높음 이슈의 자동 QA: 통과면 종료, 실패면 사유를 남기고 대기로(재작업), 판단할 수 없으면 대표에게"""
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, "🔎 **자동 QA**: 병합된 기본 브랜치의 CI를 확인합니다.")
+        try:
+            passed, detail = await auto_qa.verify(self.github, repo)
+        except Exception as e:
+            passed, detail = None, f"자동 QA를 하지 못했습니다: {e}"
+        if passed:
+            await self._close_without_qa(repo, issue_number, auto_qa.PASSED_HEADER, f"{detail}\n\n대표 확인 없이 종료합니다.")
+            return
+        if passed is False:
+            comments = await asyncio.to_thread(self.github.get_comments, repo, issue_number)
+            if auto_qa.rework_count(comments) < auto_qa.MAX_REWORKS:
+                # 개발 에이전트가 읽는 재작업 사유 형식(↩️ 대기로 이동 / **사유:**)으로 남겨 다음 개발에 반영되게 한다
+                await asyncio.to_thread(
+                    self.github.add_comment, repo, issue_number,
+                    f"## ↩️ 대기로 이동\n\n{auto_qa.FAILED_NOTE}. 자동으로 대기로 돌려보내 다시 작업합니다.\n\n**사유:** 병합 뒤 기본 브랜치 CI 실패를 고쳐 주세요.\n{detail}",
+                )
+                await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/pending")
+                await self._broadcast_stage(issue_number, repo, "pending")
+                await self.process_stage("pending", issue_number, repo, chained=True)
+                return
+            detail = f"자동 QA 실패로 {auto_qa.MAX_REWORKS}번 재작업했지만 기본 브랜치 CI가 여전히 실패합니다.\n{detail}"
+        # 시간 초과·반복 실패: 대표가 본다
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{inspection_fix.MANUAL_HEADER}\n\n{detail}")
+        self._manual_qa.add(self.issue_key(repo, issue_number))
         await self._move_to_qa(repo, issue_number)
 
     async def _handle_inspection_start(self, task: Task, repo: str) -> bool:

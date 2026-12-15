@@ -68,7 +68,7 @@ DEFAULT_MODEL=qwen2.5-coder-32b        # 기본 모델. 단계별 지정이 없�
 ### 3. 개발 및 배포
 ![풀스택 개발자](../frontend/public/images/developer.png)
 
-풀스택 개발자(qwen 계열 모델, `DEVELOPMENT_MODEL`)가 코드를 만들고 PR을 올립니다. 서버가 PR을 감시해 **CI 실패와 CodeRabbit 지적이 있으면 모델이 고쳐 다시 푸시(최대 3번)** 하고, CI가 통과하고 새 지적이 없으면 **자동으로 병합(배포)** 합니다. 중요도가 **높음**인 이슈만 QA로 넘겨 대표가 확인하고, 보통·낮음은 병합으로 바로 종료됩니다(다시 열거나 대기로 옮기면 재작업). 자세한 규칙과 중단 조건은 [WORKFLOW.md](WORKFLOW.md)를 보세요.
+풀스택 개발자(qwen 계열 모델, `DEVELOPMENT_MODEL`)가 코드를 만들고 PR을 올립니다. 서버가 PR을 감시해 **CI 실패와 CodeRabbit 지적이 있으면 모델이 고쳐 다시 푸시(최대 3번)** 하고, CI가 통과하고 새 지적이 없으면 **자동으로 병합(배포)** 합니다. 보통·낮음은 병합으로 바로 종료되고, 중요도 **높음**은 자동 QA가 병합된 기본 브랜치 CI를 확인해 통과하면 종료, 실패하면 사유와 함께 대기로 돌아가 다시 작업합니다. 자동으로 판단할 수 없을 때만 QA 대기에 올라옵니다(다시 열거나 대기로 옮기면 재작업). 자세한 규칙과 중단 조건은 [WORKFLOW.md](WORKFLOW.md)를 보세요.
 
 ### 4. QA (대표)
 ![대표](../frontend/public/images/representative.png)
