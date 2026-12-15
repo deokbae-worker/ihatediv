@@ -256,3 +256,31 @@ def test_base_docs_content_uses_form_and_scripts():
     assert "## 0.1.0 - 2026-12-15" in docs["CHANGELOG.md"]
     assert "# movie" in docs["README.md"] and "영화 앱" in docs["README.md"] and "- 검색" in docs["README.md"]
     assert "`pnpm test`" in docs["docs/DEVELOPMENT.md"] and "Vue, TypeScript" in docs["README.md"]
+
+
+def test_put_file_updates_an_existing_file():
+    """이미 있는 파일(뼈대가 만든 README 등)은 sha를 넣어 고친다 (없으면 새로 만든다)"""
+    from github import GithubException
+    from git_client.client import GitHubClient
+    gh = GitHubClient()
+    gh._check_rate_limit = lambda: None
+    repo = Mock()
+    repo.get_contents = Mock(return_value=Mock(sha="abc"))
+    gh.client = Mock(get_repo=Mock(return_value=repo))
+    gh.put_file("o/r", "README.md", "새 내용", "docs: x", "b")
+    repo.update_file.assert_called_once_with("README.md", "docs: x", "새 내용", "abc", branch="b")
+    repo.create_file.assert_not_called()
+
+    repo.get_contents = Mock(side_effect=GithubException(404, {}, None))
+    gh.put_file("o/r", "NEW.md", "내용", "docs: y", "b")
+    repo.create_file.assert_called_once_with("NEW.md", "docs: y", "내용", branch="b")
+
+
+@pytest.mark.asyncio
+async def test_base_docs_step_skips_when_docs_already_exist():
+    """기본 문서(CHANGELOG)가 이미 있으면 덮어쓰지 않고 건너뛴다 (옛 흐름으로 문서를 만든 저장소)"""
+    gh = _github([], package_json="{}")
+    gh.read_file = Mock(side_effect=lambda repo, path: "# Changelog" if path == "CHANGELOG.md" else "{}")
+    note = await pf.commit_base_docs(gh, "o/r", pf.ProjectForm.parse({}))
+    assert "그대로" in note
+    gh.create_pr.assert_not_called()

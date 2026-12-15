@@ -306,10 +306,20 @@ class GitHubClient:
             raise
 
     def put_file(self, repo: str, path: str, content: str, message: str, branch: str) -> None:
-        """브랜치에 새 파일을 커밋한다 (작업 공간 없이 API로 올린다)"""
+        """브랜치에 파일을 커밋한다 (작업 공간 없이 API로 올린다). 이미 있으면 고치고(sha 필요), 없으면 새로 만든다"""
         try:
             self._check_rate_limit()
-            self.client.get_repo(repo).create_file(path, message, content, branch=branch)
+            r = self.client.get_repo(repo)
+            try:
+                existing = r.get_contents(path, ref=branch)
+            except GithubException as e:
+                if e.status != 404:
+                    raise
+                existing = None
+            if existing is not None and not isinstance(existing, list):
+                r.update_file(path, message, content, existing.sha, branch=branch)
+            else:
+                r.create_file(path, message, content, branch=branch)
             # 방금 올린 AGENTS.md를 바로 읽을 수 있도록 캐시를 비운다
             self._agents_md_cache.pop(repo, None)
         except GithubException as e:

@@ -312,6 +312,9 @@ async def commit_base_docs(github: Any, repo: str, form: ProjectForm) -> str:
     """기본 문서 5종을 한 PR로 올려 바로 병합한다 (서버가 만든 문서라 리뷰를 기다리지 않는다)"""
     import project_docs
 
+    # 이미 기본 문서가 있으면(옛 흐름이나 사람이 만든 저장소) 덮어쓰지 않는다. CHANGELOG로 알아본다
+    if (await asyncio.to_thread(github.read_file, repo, "CHANGELOG.md")).strip():
+        return "저장소에 기본 문서(CHANGELOG.md)가 이미 있어 그대로 씁니다."
     package_json = await asyncio.to_thread(github.read_file, repo, "package.json")
     files = project_docs.base_docs(repo, form, package_json)
     base = await asyncio.to_thread(github.default_branch, repo)
