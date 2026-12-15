@@ -33,9 +33,9 @@ ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동
 agent-server/
 ├── main.py              # FastAPI 앱 생성, 시작·종료(오케스트레이터), 라우터 연결
 ├── common.py            # 공용 설정: 저장소 목록, 에이전트 시작, 단계·중요도 상수 (라우터는 common.이름으로 씀)
-├── routers/             # issues(이슈·목록 캐시·진행 기록·새 프로젝트·온보딩), approvals(QA 대기·응답), inspection(저장소 점검), system(헬스·/api/status·/ws), github_webhook
+├── routers/             # issues(이슈·목록 캐시·진행 기록·새 프로젝트(POST /api/projects)·프로젝트 문서 작성), approvals(QA 대기·응답), inspection(저장소 점검), system(헬스·/api/status·/ws), github_webhook
 ├── repo_health.py       # 저장소 점검 판정 (원자료는 git_client.repo_snapshot)
-├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, QA 요청, 온보딩 진행, 비서용 현황
+├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, QA 요청, 프로젝트 문서 작성 진행, 비서용 현황
 ├── recovery.py          # 복구 순찰 (Orchestrator가 물려받음)
 ├── after_merge.py       # 병합 뒤 처리: 자동 종료·자동 QA, 점검 이슈 사전 처리, 봇 PR 수정 (Orchestrator가 물려받음)
 ├── task_types.py        # Stage·Task와 코멘트 머리말 상수
@@ -45,7 +45,7 @@ agent-server/
 ├── auto_qa.py           # 자동 QA: 중요도 높음 이슈 병합 뒤 기본 브랜치 CI 확인
 ├── inspection_fix.py    # 점검 이슈 자동 처리: 재점검, 설정 API 조치, Dependabot 보안 업데이트, 봇 PR 정리
 ├── repos.py             # 처음 이슈를 등록한 저장소 기억 (known_repos.json)
-├── onboarding.py        # 온보딩 이슈 3단계 (표식에 기다리는 첫 이슈 번호 포함)
+├── onboarding.py        # 프로젝트 문서 작성 이슈 3단계([프로젝트 설정], 표식에 기다리는 이슈 번호 포함)
 ├── project_setup.py     # 새 프로젝트 양식 → AGENTS.md (templates/AGENTS.md를 채움)
 ├── approval.py          # QA 확인 요청 저장소 (SQLite)
 ├── websocket.py         # WebSocket 연결 관리·방송
@@ -57,7 +57,7 @@ agent-server/
 │   ├── triage.py        # 대기 검토 (순차 맡기: 기획 및 디자인 → 개발자)
 │   ├── plan_design.py   # 기획 및 디자인 (planning.py → design.py 순서 실행)
 │   ├── planning.py, design.py, development.py
-│   ├── onboarding_qna.py # 온보딩 1/3 문답 (대기 단계에서 분류 대신 실행)
+│   ├── onboarding_qna.py # 규칙 문답 (대기 단계에서 분류 대신 실행, 새 프로젝트 흐름은 건너뜀)
 │
 ├── skills/<에이전트>/SKILL.md # 에이전트별 역할 지침 (`## 지침` 절이 system 프롬프트, load_skill로 읽음)
 ├── llm/client.py        # AsyncOpenAI 기반 클라이언트 (재시도 포함)

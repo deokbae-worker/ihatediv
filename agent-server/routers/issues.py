@@ -32,7 +32,7 @@ async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None")
         note = await project_flow.commit_agents_md(orchestrator.github, repo, form) if form else ""
         issue = await orchestrator.create_onboarding_issue(repo, 1, parent)
         message = (
-            "## ⏳ 온보딩 뒤에 시작\n\n"
+            "## ⏳ 프로젝트 문서 작성 뒤에 시작\n\n"
             f"처음 보는 저장소라 프로젝트 문서 작성(#{issue.get('number')} 규칙 문답 → 전체 작업 계획 → 기본 문서)을 먼저 진행합니다. "
             "끝나면 이 이슈의 대기 검토를 자동으로 시작합니다."
         )
