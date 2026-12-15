@@ -13,6 +13,7 @@ from auth import verify_api_key
 from common import logger
 from orchestrator import orchestrator
 from repo_health import LEVELS, assess
+from websocket import manager
 
 router = APIRouter()
 
@@ -22,6 +23,15 @@ REPO_HEALTH_CACHE_SECONDS = float(os.getenv("REPO_HEALTH_CACHE_SECONDS", "300"))
 INSPECTION_EXCLUDE = {n.strip() for n in os.getenv("INSPECTION_EXCLUDE", "ihatediv").split(",") if n.strip()}
 _cache: dict = {"at": 0.0, "body": None}
 _lock = asyncio.Lock()
+
+
+def _on_broadcast(message: dict):
+    """이슈가 종료되면(점검 이슈 자동 종료 등) 점검 결과도 바뀌었을 수 있어 캐시를 비운다"""
+    if message.get("type") == "issue_updated" and message.get("new_stage") == "closed":
+        _cache["at"] = 0.0
+
+
+manager.listeners.append(_on_broadcast)
 
 
 async def _inspect(full_name: str) -> dict:

@@ -3,6 +3,15 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.32.0 - 2026-12-15
+
+### 추가
+- 점검 이슈 자동 처리(`inspection_fix.py`): 시작할 때 다시 점검해 이미 해결됐으면 QA 없이 닫는다. Dependabot 보안 경고 꺼짐은 API로 켜고, 빠진 릴리스는 CHANGELOG로 발행한 뒤 해결을 확인하면 닫는다. 코드로 고치는 항목은 병합 뒤 다시 점검해 해결이면 QA 없이 닫는다. 오래 열린 PR·권한 부족처럼 사람만 할 수 있는 일은 "대표 조치 필요"로 QA에 올린다
+- 이슈가 종료되면 점검 탭 캐시를 비운다
+
+### 수정
+- 대기열 작업(기획 모델)과 PR 수정(개발 모델)이 동시에 다른 모델을 불러 LM Studio 모델 적재가 중단되던 문제(`Engine protocol startup was aborted`, CineHouse #11). LLM 호출을 한 번에 하나씩 보내고, 적재 실패는 잠시 뒤 다시 시도한다(`LLM_LOAD_RETRY_SECONDS`)
+
 ## 0.31.0 - 2026-12-15
 
 ### 추가

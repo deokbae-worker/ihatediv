@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 from typing import Dict, Any, List, Optional, Set
 from dataclasses import dataclass
 from enum import Enum
+import inspection_fix
 import onboarding
 from llm.client import LLMClient
 from git_client.client import GitHubClient
@@ -218,6 +219,10 @@ class Orchestrator:
         # QA 단계: 에이전트 없이 대표에게 화면 확인(종료/대기)을 요청만 한다
         if task.stage == Stage.QA:
             await self._request_qa_check(task, repo)
+            return
+
+        # 점검 이슈는 대기 검토 전에 다시 점검해, 이미 해결됐거나 API로 고칠 수 있으면 개발 없이 끝낸다
+        if task.stage == Stage.PENDING and await self._handle_inspection_start(task, repo):
             return
 
         agent = await self._agent_for(task, repo)
@@ -504,11 +509,49 @@ class Orchestrator:
             logger.info(f"병합 뒤 다음 단계로 넘기지 못했습니다 (이슈 #{issue_number}, 복구 순찰이 이어서 넘긴다): {e}")
 
     async def _finish_after_merge(self, repo: str, issue_number: int, body: Optional[str]):
-        """배포가 끝난 이슈를 다음 칸으로: 온보딩이면 닫고 다음 차례, 아니면 QA"""
+        """배포가 끝난 이슈를 다음 칸으로: 온보딩이면 닫고 다음 차례, 점검 이슈는 해결이 확인되면 닫고, 아니면 QA"""
         if onboarding.step_of(body):
             await self._close_onboarding_issue(repo, issue_number, body)
-        else:
-            await self._move_to_qa(repo, issue_number)
+            return
+        key = inspection_fix.marker_key(body)
+        if key:
+            try:
+                resolved = not await inspection_fix.still_present(self.github, repo, key)
+            except Exception as e:
+                logger.warning(f"병합 뒤 재점검 실패 (QA로 넘김): {e}")
+                resolved = False
+            if resolved:
+                await self._close_resolved(repo, issue_number, "병합 뒤 다시 점검해 이 항목이 해결된 것을 확인했습니다.")
+                return
+        await self._move_to_qa(repo, issue_number)
+
+    async def _handle_inspection_start(self, task: Task, repo: str) -> bool:
+        """점검 이슈의 대기 검토 전 처리 (처리를 끝냈으면 True, 평소처럼 대기 검토로 보낼 것이면 False)"""
+        try:
+            issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
+        except Exception as e:
+            # 이슈를 못 읽으면 판단하지 않고 평소 대기 검토로 보낸다
+            logger.warning(f"점검 이슈 확인 실패 (대기 검토로 진행): {e}")
+            return False
+        key = inspection_fix.marker_key(issue.get("body"))
+        if not key:
+            return False
+        outcome, note = await inspection_fix.handle_start(self.github, repo, key)
+        if outcome == inspection_fix.RESOLVED:
+            await self._close_resolved(repo, task.issue_number, note)
+            return True
+        if outcome == inspection_fix.MANUAL:
+            await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, f"{inspection_fix.MANUAL_HEADER}\n\n{note}")
+            await self._move_to_qa(repo, task.issue_number)
+            return True
+        return False
+
+    async def _close_resolved(self, repo: str, issue_number: int, note: str):
+        """해결이 확인된 점검 이슈를 QA 없이 닫는다"""
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{inspection_fix.RESOLVED_HEADER}\n\n{note}\n\n대표 확인 없이 종료합니다.")
+        await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/closed")
+        await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "closed")
+        await self._broadcast_stage(issue_number, repo, "closed")
 
     async def _release_after_merge(self, repo: str) -> str:
         """병합으로 CHANGELOG 버전이 올라갔으면 그 버전의 태그·릴리스를 만든다 (코멘트에 붙일 안내, 없으면 빈 문자열)"""

@@ -37,3 +37,51 @@ async def test_chat_sends_configured_max_tokens(monkeypatch):
     assert LLMClient().max_tokens == 16384
     monkeypatch.setenv("LLM_MAX_TOKENS", "2000")
     assert LLMClient().max_tokens == 2000
+
+
+def _api_error(message):
+    from openai import APIError
+    return APIError(message, request=Mock(), body=None)
+
+
+@pytest.mark.asyncio
+async def test_model_load_failure_is_retried(monkeypatch):
+    """모델 전환이 겹쳐 적재가 중단되면 잠시 뒤 다시 해서 성공한다 (CineHouse #11 대기 검토 실패)"""
+    llm, create = _client_with_response(monkeypatch)
+    llm.load_retry_delay = 0
+    ok = Mock(choices=[Mock(message=Mock(content="ok"))])
+    create.side_effect = [_api_error('Failed to load model "g". Error: Engine protocol startup was aborted.'), ok]
+    assert await llm.chat([{"role": "user", "content": "hi"}], model="g") == "ok"
+    assert create.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_other_api_errors_fail_immediately(monkeypatch):
+    llm, create = _client_with_response(monkeypatch)
+    create.side_effect = [_api_error("invalid messages")]
+    with pytest.raises(Exception, match="LLM API 오류"):
+        await llm.chat([{"role": "user", "content": "hi"}], model="g")
+    assert create.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_calls_run_one_at_a_time(monkeypatch):
+    """다른 모델을 부르는 두 작업이 동시에 와도 LM Studio에는 하나씩 보낸다"""
+    import asyncio
+    running, peak = 0, 0
+
+    async def slow(**kwargs):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return Mock(choices=[Mock(message=Mock(content=kwargs["model"]))])
+
+    a, _ = _client_with_response(monkeypatch)
+    b, _ = _client_with_response(monkeypatch)
+    for llm in (a, b):
+        llm.client = Mock(chat=Mock(completions=Mock(create=slow)))
+    results = await asyncio.gather(a.chat([{"role": "user", "content": "1"}], model="qwen"),
+                                   b.chat([{"role": "user", "content": "2"}], model="gemma"))
+    assert results == ["qwen", "gemma"] and peak == 1
