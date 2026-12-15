@@ -7,6 +7,7 @@ from typing import Any, Dict, List
 
 import onboarding
 import project_flow
+import mac_notify
 from logger import get_logger
 from task_types import (
     has_header,
@@ -134,6 +135,8 @@ class RecoveryMixin:
                 f"{RECOVERY_GIVE_UP_HEADER}\n\n{stage} 단계를 자동으로 {MAX_RECOVERY_ATTEMPTS}번 다시 시도했지만 끝나지 않았어요. "
                 "위 실패 코멘트를 확인해 주세요. 원인을 해결한 뒤 카드를 옮기면 다시 시작해요."
             )
+            mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]}#{issue_number}", f"{stage} 단계를 {MAX_RECOVERY_ATTEMPTS}번 다시 시도했지만 끝나지 않았어요.",
+                              key=f"stop:{repo}#{issue_number}")
         except Exception as e:
             logger.warning(f"자동 재시도 중단 코멘트 실패 (무시): {e}")
 

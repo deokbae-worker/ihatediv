@@ -116,6 +116,7 @@
 - **서버 실행**: `./scripts/start-servers.sh {start|stop|restart|status}`. stop·restart는 에이전트 작업 중이면 멈춘다(`--force`). 백엔드는 `uvicorn main:app`으로 뜬다.
 - **모델 설정**: 단계 전용(`PLANNING_MODEL`, `DEVELOPMENT_MODEL`) → `AGENT_MODEL` → `DEFAULT_MODEL` 순으로 쓴다.
 - **QA 응답**: QA 단계에서 대표가 응답한다. **종료**는 `stage/closed`로 옮기고 GitHub 이슈를 닫으며, **대기**는 `stage/pending`으로 되돌리고 사유를 이슈 코멘트로 남긴 뒤 대기 검토를 다시 시작한다. 요청은 저장소(`repo`)와 함께 저장된다(`agent-server/approval.py`).
+- **맥 알림**: 점검 심각 항목 새 등록, 작업 멈춤, QA 확인 필요는 맥 알림 센터로 대표에게 알린다(`mac_notify.py`, `MAC_NOTIFY=0`이면 끔, 같은 알림은 10분에 한 번). 처음에는 시스템 설정 → 알림에서 "스크립트 편집기"를 허용해야 보인다.
 - **자동 시작·재시작**: launchd가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 실행해 서버·LM Studio가 꺼져 있으면 켠다(`scripts/install-autostart.sh`로 등록, `/bin/bash`에 전체 디스크 접근 권한 필요, `docs/DEVELOPMENT.md`). `start-servers.sh start`도 LM Studio 서버를 함께 켠다.
 - **프로젝트 규칙 전달**: 에이전트가 실행될 때마다 **대상 저장소 루트의 `AGENTS.md`**를 읽어 모든 에이전트(대기 검토의 두 판단, 기획, 디자인, 개발, PR 수정 라운드)의 system 프롬프트에 규칙으로 넣는다. 저장소마다 규칙이 다르므로 이 파일이 그 프로젝트의 규칙이다. 파일이 없거나 읽지 못하면 규칙 없이 진행하고, `AGENTS_MD_MAX_CHARS`(기본 12000자)를 넘으면 앞부분만 쓴다. LM Studio의 모델 문맥 길이를 이보다 넉넉하게 설정해야 규칙이 잘리지 않는다.
 - **새 프로젝트 자동 진행**: 등록 창은 **이슈 / 프로젝트** 탭으로 나뉜다. 프로젝트 탭(저장소 이름·공개 여부·기술 스택(백엔드 포함)·디자인 레퍼런스·외부 API 등, API 키는 받지 않음)은 저장소 생성 → 설정 → 개발 뼈대(`scaffold.py`, 공식 생성 도구) → AGENTS.md → 프로젝트 문서 작성 → ROADMAP 작업 이슈를 한 번에 하나씩까지 자동으로 진행한다(`project_flow.py`, `POST /api/projects`). 기본 공개, 실제 웹 배포는 아직 없음.

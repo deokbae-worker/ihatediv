@@ -19,6 +19,7 @@ import onboarding
 from llm.client import LLMClient
 from git_client.client import GitHubClient
 from cache.sqlite_cache import SQLiteCache, AgentResult
+import mac_notify
 from logger import get_logger
 
 # print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
@@ -439,6 +440,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
                 )
             except Exception as e:
                 logger.warning(f"배포 중단 코멘트 실패 (무시): {e}")
+            mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]}#{issue_number}", f"자동 배포를 멈췄어요. {result.message}", key=f"stop:{repo}#{issue_number}")
             await self._notify("agent_failed", task, repo, error=result.message)
             return
 
@@ -533,6 +535,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
 
         manual = self.issue_key(repo, task.issue_number) in self._manual_qa
         self._manual_qa.discard(self.issue_key(repo, task.issue_number))
+        mac_notify.notify(f"QA 확인 필요: {repo.split('/')[-1]}#{task.issue_number}",
+                          "대표 조치가 필요해요." if manual else "화면을 확인하고 종료 또는 대기를 눌러 주세요.", key=f"qa:{repo}#{task.issue_number}")
         what = (
             "서버가 자동으로 처리할 수 없는 항목이에요. 위 \"대표 조치가 필요해요\" 코멘트대로 조치한 뒤 **종료**를 눌러 주세요."
             if manual else "개발 및 배포가 끝났어요. 화면을 확인해 주세요."

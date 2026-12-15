@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.52.0 - 2026-12-15
+
+### 추가
+- **맥 알림 센터 알림**: 점검 "심각" 항목이 새로 등록될 때, 작업이 멈췄을 때(자동 재시도·자동 배포·새 프로젝트 진행·봇 PR 자동 수정 중단), QA 확인이 필요할 때 대표에게 알린다(`mac_notify.py`, osascript). 같은 알림은 10분 안에 한 번만 보내고 `MAC_NOTIFY=0`이면 끈다
+
 ## 0.51.0 - 2026-12-15
 
 ### 추가

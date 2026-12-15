@@ -16,6 +16,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import onboarding
+import mac_notify
 from logger import get_logger
 from task_types import Stage, normalize_header
 from project_setup import ProjectForm, render_agents_md
@@ -207,6 +208,7 @@ class ProjectMixin:
                 self.github.add_comment, repo, issue_number,
                 f"## ⚠️ 새 프로젝트 진행이 멈췄어요\n\n{e}\n\n복구 순찰이 끊긴 단계부터 다시 시도해요(3번까지).",
             )
+            mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]} 새 프로젝트", str(e), key=f"project:{repo}")
 
     async def _say(self, repo: str, issue_number: int, header: str, note: str):
         await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{header}\n\n{note}")
