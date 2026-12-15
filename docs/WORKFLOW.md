@@ -64,7 +64,7 @@
 첫 이슈 #N 대기 검토 자동 시작 (코멘트: "온보딩 완료")
 ```
 
-- **양식**: 서비스 개요, 기술 스택 체크박스(프레임워크 React·Next.js·Vue / 언어 TypeScript / 스타일 Tailwind CSS·Sass·vanilla-extract / 상태 Zustand·Pinia·TanStack Query / 테스트 Vitest·Playwright / 배포 Vercel·Netlify·Cloudflare Pages·GitHub Pages), 기타 스택, 패키지 매니저, 주요 기능, 디자인 레퍼런스. 틀은 `templates/AGENTS.md`이며 모델 없이 값만 채운다(역할은 프론트엔드 개발자, 백엔드가 필요하면 기타 스택이나 문답에서 정한다. 검사 명령은 패키지 매니저와 고른 도구로 정함). 빈 칸은 "온보딩 문답에서 정합니다"로 들어가 1/3 문답에서 채운다.
+- **양식**: 서비스 개요, 기술 스택 체크박스(프레임워크 React·Next.js·Vue / 스타일 Tailwind CSS·Sass·vanilla-extract / 테스트 Vitest·Playwright / 배포 Vercel·Netlify·Cloudflare Pages·GitHub Pages), 기타 스택, 패키지 매니저, 주요 기능, 디자인 레퍼런스. 틀은 `templates/AGENTS.md`이며 모델 없이 값만 채운다(역할은 프론트엔드 개발자, 백엔드가 필요하면 기타 스택이나 문답에서 정한다. 검사 명령은 패키지 매니저와 고른 도구로 정함). 언어는 TypeScript로 고정이라 고르지 않아도 서버가 넣고, 상태·데이터 라이브러리는 작업하면서 정한다. 빈 칸은 "작업하면서 정합니다"로 들어간다(기존 저장소는 규칙 문답에서 채운다).
 - **온보딩 이슈**: 본문 맨 위 표식 `<!-- onboarding:n parent:N -->`로 단계와 기다리는 첫 이슈를 기억한다. 문서만 만드는 단계라 PR이 병합되면 **QA 없이 닫고** 다음 단계로 넘어간다. QA 대기 패널에서 직접 종료해도 같은 순서로 이어진다.
   1. **문답**: 기획 및 디자인 담당자가 AGENTS.md를 읽고 질문(최대 3차, 이슈 코멘트) → QA 대기 패널 답변 칸에 적고 **대기** → 더 물을 것이 없으면 개발 및 배포 단계가 문답을 AGENTS.md `## 문답 기록`에 덧붙이는 PR을 만든다(모델 없이 그대로 옮김).
   2. **ROADMAP**: `templates/ROADMAP.md` 틀로 `docs/ROADMAP.md` 작성.
