@@ -111,6 +111,9 @@ tail -f logs/watchdog.log               # 확인
 ```
 `logs/watchdog.launchd.log`에 `Operation not permitted`가 보이면 권한이 아직 없는 것이다. 감시 스크립트는 서버를 띄우고 바로 끝나므로 launchd 설정에 `AbandonProcessGroup`을 켜 둔다(끄면 launchd가 띄운 서버까지 함께 종료한다). `start-servers.sh`의 시작·중지는 `/tmp/ihatediv-servers.lock`으로 한 번에 하나만 하며, 감시는 이 잠금이 있으면 그 회차를 건너뛴다.
 
+### 모델 상시 적재 (선택)
+LM Studio는 자동(JIT) 적재 때 앞 모델을 내리므로 기획(gemma)↔개발(qwen) 단계가 바뀔 때마다 모델을 다시 올린다(30초~1분). `agent-server/.env`에 `KEEP_MODELS_LOADED=1`을 적으면 `scripts/ensure-models.sh`가 서버를 켤 때와 감시가 2분마다 돌 때 두 모델을 `lms load`로 명시해 올려 둔다(명시 적재는 자동 내림 규칙을 받지 않음). 두 모델 메모리를 계속 쓰므로 기본은 꺼짐이다(2026-12-15 측정: qwen만 올린 상태에서 여유 메모리 26%).
+
 ### API 인증
 `/api/*`는 `X-API-Key` 헤더가 필요하다(서버 `.env`의 `IHATEDIV_API_KEY`). 운영에서는 Caddy가 붙이므로 브라우저는 키를 모른다.
 ```bash

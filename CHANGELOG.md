@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.44.0 - 2026-12-15
+
+### 추가
+- 모델 상시 적재 설정 `KEEP_MODELS_LOADED`(기본 0=끔): 1이면 서버를 켤 때와 감시가 2분마다 돌 때 기획·개발 모델을 `lms load`로 둘 다 올려 두어, 단계가 바뀔 때마다 모델을 다시 올리는 시간을 없앤다(`scripts/ensure-models.sh`). 두 모델 메모리를 계속 쓰므로 여유가 충분할 때만 켠다
+
 ## 0.43.0 - 2026-12-15
 
 ### 추가

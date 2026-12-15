@@ -33,6 +33,10 @@ if [ -x "$LMS" ] && ! "$LMS" server status 2>&1 | grep -q "running"; then
   if "$LMS" server start --port 1234 >/dev/null 2>&1; then log "LM Studio 서버를 켰습니다"; else log "LM Studio 서버를 켜지 못했습니다"; fi
 fi
 
+# 모델 상시 적재(KEEP_MODELS_LOADED=1일 때만): 내려간 모델이 있으면 다시 올린다
+models_note=$("$PROJECT_DIR/scripts/ensure-models.sh" 2>&1)
+[ -n "$models_note" ] && log "$models_note"
+
 backend=$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/health)
 dashboard=$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/)
 if [ "$backend" = "200" ] && [ "$dashboard" = "200" ]; then

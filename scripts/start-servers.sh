@@ -77,6 +77,9 @@ case "${1:-start}" in
       "$LMS" server start --port 1234 >/dev/null 2>&1 || echo "  ⚠️  LM Studio 서버를 켜지 못했습니다 (앱에서 Model Server를 켜 주세요)"
     fi
 
+    # 모델 상시 적재(KEEP_MODELS_LOADED=1일 때만): 기획·개발 모델을 둘 다 올려 모델 전환 시간을 없앤다
+    "$PROJECT_DIR/scripts/ensure-models.sh" || true
+
     # 1. 백엔드 (FastAPI, 포트 8000)
     echo "  → 백엔드 시작 (포트 8000)..."
     cd "$PROJECT_DIR/agent-server"
