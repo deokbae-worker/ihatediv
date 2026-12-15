@@ -102,6 +102,7 @@ export interface ProjectForm {
   package_manager: 'npm' | 'pnpm' | 'yarn';
   features: string;
   design_refs: string;
+  apis: string;
 }
 export type ApiIssue = z.infer<typeof issueSchema>;
 export type CreatedIssue = z.infer<typeof createdIssueSchema>;

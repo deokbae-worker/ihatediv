@@ -112,6 +112,23 @@ export function NewProjectFields({ value, onChange, extraStack, onExtraStackChan
           placeholder="예: https://example.com"
         />
       </div>
+
+      <div>
+        <label htmlFor="project-apis" className="block text-sm text-crt-dim mb-1">외부 API (한 줄에 하나, 이름과 문서 주소)</label>
+        <textarea
+          id="project-apis"
+          rows={2}
+          value={value.apis}
+          onChange={e => set('apis', e.target.value)}
+          aria-describedby="project-apis-hint"
+          className={inputClass}
+          placeholder="예: TMDB https://developer.themoviedb.org"
+        />
+        {/* 양식 값은 공개 저장소의 이슈·AGENTS.md에 남으므로 키는 받지 않는다 (서버도 키처럼 보이는 값을 지운다) */}
+        <p id="project-apis-hint" className="mt-1 text-xs text-crt-dim">
+          API 키는 적지 마세요. 코드는 환경변수로 읽고, 실제 키는 배포처나 GitHub Secrets에 직접 넣습니다.
+        </p>
+      </div>
     </fieldset>
   );
 }

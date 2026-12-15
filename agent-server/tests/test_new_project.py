@@ -207,3 +207,43 @@ def test_onboarding_titles_have_no_step_numbers_or_onboarding_word():
         assert "/3" not in title and "온보딩" not in title
         # 초기 세팅 이슈는 모두 같은 접두사를 쓴다
         assert title.startswith("[프로젝트 설정] ")
+
+
+def test_backend_choice_makes_fullstack_role_and_backend_line():
+    """백엔드를 고르면 풀스택 역할과 백엔드 줄이 들어가고, 안 고르면 목 데이터로 만든다고 적는다"""
+    text = render_agents_md("o/r", ProjectForm.parse({"stack": ["Next.js", "Supabase", "Prisma"]}))
+    assert "10년 차 시니어 풀스택 개발자(Next.js, TypeScript 전문가)" in text
+    assert "**백엔드**: Supabase, Prisma" in text
+    plain = render_agents_md("o/r", ProjectForm.parse({"stack": ["Next.js"]}))
+    assert "프론트엔드 개발자" in plain and "**백엔드**: 없음 (서버가 필요한 기능은 목 데이터로 만듭니다)" in plain
+
+
+def test_api_field_keeps_names_and_links_but_drops_keys():
+    """외부 API 칸은 이름·문서 주소만 남긴다. 키처럼 보이는 값은 공개 저장소에 남지 않게 지운다"""
+    form = ProjectForm.parse({"apis": "TMDB https://developer.themoviedb.org/docs/getting-started\n"
+                                      "OpenAI sk-proj-AbC123dEf456GhI789jKl0"})
+    assert form.apis[0] == "TMDB https://developer.themoviedb.org/docs/getting-started"
+    assert form.apis[1] == "OpenAI [키 삭제됨]"
+    text = render_agents_md("o/r", form)
+    assert "  - TMDB https://developer.themoviedb.org/docs/getting-started" in text and "sk-proj" not in text
+
+
+def test_project_api_stores_cleaned_form_without_keys():
+    """계획 이슈 본문에는 정리한 양식만 저장한다 (원본에 키나 모르는 값이 있어도 남지 않음)"""
+    from fastapi.testclient import TestClient
+    import main
+    import common
+    from auth import verify_api_key
+    main.app.dependency_overrides[verify_api_key] = lambda: True
+    try:
+        with patch.object(main.orchestrator.github, "create_repo", return_value="me/new"), \
+             patch.object(main.orchestrator.github, "create_issue", return_value={"number": 1}) as issue, \
+             patch.object(common, "start_agent"):
+            res = TestClient(main.app).post("/api/projects", json={
+                "name": "new", "project": {"apis": "X ghp_A1b2C3d4E5f6G7h8I9j0K1", "evil": 1},
+            })
+        assert res.status_code == 200, res.text
+        body = issue.call_args.args[2]
+        assert "ghp_" not in body and "evil" not in body and "[키 삭제됨]" in body
+    finally:
+        main.app.dependency_overrides.clear()

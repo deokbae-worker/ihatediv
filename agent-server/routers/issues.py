@@ -3,6 +3,7 @@
 """
 
 import asyncio
+import dataclasses
 import json
 import os
 import re
@@ -66,7 +67,8 @@ async def create_project(request: Request, api_key: str = Depends(verify_api_key
     private = bool(body.get("private", False))
     form_data = body.get("project") if isinstance(body.get("project"), dict) else {}
     form_data = {**form_data, "overview": form_data.get("overview") or description}
-    ProjectForm.parse(form_data)  # 형식 검사 (모르는 값은 기본값으로 바뀐다)
+    # 정리한 값만 저장한다 (모르는 값은 기본값, 키처럼 보이는 값은 삭제: 계획 이슈 본문은 공개 저장소에 남는다)
+    form_data = dataclasses.asdict(ProjectForm.parse(form_data))
 
     try:
         repo = await asyncio.to_thread(orchestrator.github.create_repo, name, description, private)

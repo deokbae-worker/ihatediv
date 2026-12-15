@@ -3,6 +3,7 @@
 틀은 templates/AGENTS.md이며, 모델 없이 양식 값을 그대로 채운다(같은 입력이면 같은 결과).
 """
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
@@ -19,6 +20,8 @@ PACKAGE_MANAGERS = {"npm": "npm run", "pnpm": "pnpm", "yarn": "yarn"}
 # 컴포저블을 쓰는 프레임워크 (나머지는 커스텀 훅)
 VUE_STACK = {"Vue"}
 DEPLOY_TARGETS = {"Vercel", "Netlify", "Cloudflare Pages", "GitHub Pages"}
+# 양식의 백엔드 묶음 (고르면 역할이 풀스택이 되고 ROADMAP에 API·DB 작업이 들어간다)
+BACKEND_STACK = {"Next.js Route Handlers", "Supabase", "PostgreSQL", "Prisma"}
 
 
 def _clean(value: Any, limit: int) -> str:
@@ -33,6 +36,16 @@ def _lines(value: Any) -> List[str]:
     return [v for v in cleaned if v][:MAX_ITEMS]
 
 
+# 키처럼 보이는 값(영문과 숫자가 섞인 20자 이상, 주소의 일부가 아닌 것). 양식 값은 공개 저장소의 이슈·AGENTS.md에 들어가므로 지운다
+_SECRET = re.compile(r"(?<![\w/.=-])(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{20,}(?![\w/.-])")
+SECRET_REMOVED = "[키 삭제됨]"
+
+
+def _apis(value: Any) -> List[str]:
+    """외부 API 칸: 이름·문서 주소만 남기고 키처럼 보이는 값은 지운다"""
+    return [_SECRET.sub(SECRET_REMOVED, v) for v in _lines(value)]
+
+
 @dataclass
 class ProjectForm:
     """새 프로젝트 양식 값"""
@@ -41,6 +54,8 @@ class ProjectForm:
     package_manager: str = "npm"
     features: List[str] = field(default_factory=list)
     design_refs: List[str] = field(default_factory=list)
+    # 쓸 외부 API(이름·문서 주소). 키는 받지 않는다: 코드는 환경변수로 읽고 실제 키는 대표가 배포처·Secrets에 넣는다
+    apis: List[str] = field(default_factory=list)
 
     @classmethod
     def parse(cls, data: Any) -> "ProjectForm":
@@ -59,6 +74,7 @@ class ProjectForm:
             package_manager=pm if pm in PACKAGE_MANAGERS else "npm",
             features=_lines(data.get("features")),
             design_refs=_lines(data.get("design_refs")),
+            apis=_apis(data.get("apis")),
         )
 
 
@@ -90,15 +106,18 @@ def render_agents_md(repo: str, form: ProjectForm) -> str:
     stack = form.stack
     deploy = [s for s in stack if s in DEPLOY_TARGETS]
     tools = [s for s in stack if s in {"Vitest", "Playwright"}]
-    main_stack = [s for s in stack if s not in DEPLOY_TARGETS and s not in {"Vitest", "Playwright"}]
+    backend = [s for s in stack if s in BACKEND_STACK]
+    main_stack = [s for s in stack if s not in DEPLOY_TARGETS and s not in BACKEND_STACK and s not in {"Vitest", "Playwright"}]
 
     values: Dict[str, str] = {
-        # 양식은 프론트엔드 스택만 받는다 (백엔드가 필요하면 작업하면서 정한다)
-        "ROLE": "프론트엔드 개발자",
+        # 백엔드를 골랐으면 서버·DB까지 맡는 풀스택, 아니면 프론트엔드 개발자
+        "ROLE": "풀스택 개발자" if backend else "프론트엔드 개발자",
         "ROLE_STACK": ", ".join(main_stack[:4]) or "웹 프론트엔드",
         "GIT_EMAIL": AGENT_NOREPLY_EMAIL,
         "REPO": repo,
         "STACK": ", ".join(main_stack) or "작업하면서 정합니다",
+        # 백엔드가 없으면 서버가 필요한 기능을 목 데이터로 만든다고 분명히 적는다 (ROADMAP이 이 줄을 보고 작업을 나눈다)
+        "BACKEND": ", ".join(backend) or "없음 (서버가 필요한 기능은 목 데이터로 만듭니다)",
         "PACKAGE_MANAGER": form.package_manager,
         # 린트·포맷은 어느 스택이든 두고, 고른 테스트 도구를 덧붙인다
         "QUALITY_TOOLS": ", ".join([*tools, "ESLint", "Prettier"]),
@@ -110,6 +129,7 @@ def render_agents_md(repo: str, form: ProjectForm) -> str:
         "OVERVIEW": form.overview or "작업하면서 정합니다",
         "FEATURES": _bullets(form.features, "작업하면서 정합니다"),
         "DESIGN_REFS": _bullets(form.design_refs, "없음"),
+        "APIS": _bullets(form.apis, "없음"),
         "DEPLOY": ", ".join(deploy) or "미정",
         "TEST_COMMANDS": _test_commands(form),
     }
