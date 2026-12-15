@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.38.1 - 2026-12-15
+
+### 변경
+- `orchestrator.py`(826줄)를 나눴다: 복구 순찰은 `recovery.py`, 병합 뒤 처리(자동 종료·자동 QA·점검 이슈·봇 PR 수정)는 `after_merge.py`, `Stage`·`Task`와 코멘트 머리말 상수는 `task_types.py`. 오케스트레이터가 물려받아 동작은 같다(옮긴 메서드 본문을 구문 트리로 비교해 같음을 확인, 테스트 수정 없이 통과)
+- 점검 탭(`RepoHealthPanel`)을 처음 열 때 불러온다. 첫 화면 번들이 조금 가벼워진다(14.91KB → 14.26KB, gzip)
+
 ## 0.38.0 - 2026-12-15
 
 ### 추가

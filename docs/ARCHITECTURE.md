@@ -35,7 +35,10 @@ agent-server/
 ├── common.py            # 공용 설정: 저장소 목록, 에이전트 시작, 단계·중요도 상수 (라우터는 common.이름으로 씀)
 ├── routers/             # issues(이슈·목록 캐시·진행 기록·새 프로젝트·온보딩), approvals(QA 대기·응답), inspection(저장소 점검), system(헬스·/api/status·/ws), github_webhook
 ├── repo_health.py       # 저장소 점검 판정 (원자료는 git_client.repo_snapshot)
-├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, 병합 뒤 처리, 복구 순찰, 봇 PR 수정, 온보딩 진행, 비서용 현황
+├── orchestrator.py      # 작업 큐, 단계→에이전트 매핑, 연쇄 실행, PR 감시 시작, QA 요청, 온보딩 진행, 비서용 현황
+├── recovery.py          # 복구 순찰 (Orchestrator가 물려받음)
+├── after_merge.py       # 병합 뒤 처리: 자동 종료·자동 QA, 점검 이슈 사전 처리, 봇 PR 수정 (Orchestrator가 물려받음)
+├── task_types.py        # Stage·Task와 코멘트 머리말 상수
 ├── delivery.py          # 개발 및 배포: PR의 CI·CodeRabbit 감시, 수정 요청, 병합 (CI가 없으면 병합 대신 CI 추가 요청)
 ├── auto_qa.py           # 자동 QA: 중요도 높음 이슈 병합 뒤 기본 브랜치 CI 확인
 ├── inspection_fix.py    # 점검 이슈 자동 처리: 재점검, 설정 API 조치, Dependabot 보안 업데이트, 봇 PR 정리
@@ -71,7 +74,7 @@ frontend/src/
 │   ├── IssueModal.tsx       # 이슈 등록 창 (처음 보는 저장소면 새 프로젝트 양식 포함)
 │   ├── NewProjectFields.tsx # 새 프로젝트 양식 (기술 스택·디자인 레퍼런스 등)
 │   ├── Secretary.tsx        # 좌측 하단 비서 (이상·긴급·병목 알림)
-│   ├── RepoHealthPanel.tsx  # 점검 탭: 저장소별 버전·PR·이상 등급
+│   ├── RepoHealthPanel.tsx  # 점검 탭: 저장소별 버전·PR·이상 등급 (처음 열 때 불러옴, React.lazy)
 │   ├── ApprovalPanel.tsx    # QA 대기 패널 (종료·대기)
 │   ├── AgentSummary.tsx     # 현황판 (대기 / 작업 / 종료)
 │   ├── ConnectionStatus.tsx # 실시간 연결 상태 표시
