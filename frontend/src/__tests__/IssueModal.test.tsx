@@ -124,7 +124,8 @@ describe('IssueModal', () => {
       stack: ['TypeScript', 'Vitest', 'React', 'Three.js', 'GSAP'],
       package_manager: 'pnpm',
       features: '',
-      design_refs: 'https://example.com'
+      design_refs: 'https://example.com',
+      apis: ''
     });
   });
 
@@ -256,6 +257,25 @@ describe('IssueModal', () => {
     expect(project.overview).toBe('영화 앱');
     expect(project.design_refs).toBe('https://ref.example');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('프로젝트 탭에서 백엔드와 외부 API(키 없이)를 함께 보낸다', async () => {
+    const user = userEvent.setup();
+    mockCreateProject.mockReset().mockResolvedValue({ repo: 'deokbae-worker/movie', issue: { number: 1, title: '', body: '' } });
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('tab', { name: '프로젝트' }));
+
+    await user.type(screen.getByLabelText('저장소 이름'), 'movie');
+    await user.click(screen.getByRole('checkbox', { name: 'Supabase' }));
+    const apis = screen.getByRole('textbox', { name: /외부 API/ });
+    // 키를 적지 말라는 안내가 입력칸 설명으로 연결된다
+    expect(apis).toHaveAccessibleDescription(/API 키는 적지 마세요/);
+    await user.type(apis, 'TMDB https://developer.themoviedb.org');
+    await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
+
+    const project = mockCreateProject.mock.calls[0][2];
+    expect(project.stack).toContain('Supabase');
+    expect(project.apis).toBe('TMDB https://developer.themoviedb.org');
   });
 
   it('등록 종류 탭은 좌우 화살표로 옮긴다', async () => {

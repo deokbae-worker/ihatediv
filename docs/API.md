@@ -216,7 +216,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `DEFAULT_MODEL`: 기본 모델명 (default: qwen2.5-coder-32b)
 - `AGENT_RESULTS_DB`, `APPROVAL_DB_PATH`, `AGENT_WORKSPACE_ROOT`: 에이전트 결과 DB·QA 승인 DB·작업 폴더 경로 (테스트는 임시 경로)
 - `LOG_FILE`: 구조화 로그(JSON 줄) 파일 (default: `agent-server/logs/agent_server.log`. 화면 출력은 `logs/backend.log`)
-- `LLM_MAX_TOKENS`, `LLM_TEMPERATURE`: 모델 한 번 답변의 최대 토큰과 온도 (default: 16384, 0.7)
+- `LLM_MAX_TOKENS`, `LLM_TEMPERATURE`: 모델 한 번 답변의 최대 토큰(생각 토큰 포함)과 온도 (default: 32768, 0.7). 생각하기를 끌 수 없는 개발 모델이 생각에만 한도를 다 써 본문이 비지 않게 넉넉히 둔다
 - `ONBOARDING_AUTO`: 새 저장소 첫 이슈 때 AGENTS.md 준비·프로젝트 문서 작성을 먼저 진행 (default: 1, 0이면 끔)
 - `TEMPLATES_DIR`: 틀 문서 위치(AGENTS.md·ROADMAP·기본 문서) (default: 저장소의 `templates/`)
 - `AGENT_GIT_NAME`, `AGENT_GIT_EMAIL`: 에이전트 커밋 작성자 (default: `deokbae-worker`, 그 계정의 GitHub noreply 주소)
@@ -225,7 +225,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `INSPECTION_EXCLUDE`: 점검에서 뺄 저장소 이름, 쉼표 구분 (default: `ihatediv`. 프로필 저장소는 항상 뺌)
 - `KNOWN_REPOS_FILE`: 처음 이슈를 등록한 저장소를 기억하는 파일 (default: `agent-server/known_repos.json`)
 - `AGENTS_MD_MAX_CHARS`: 대상 저장소의 `AGENTS.md`를 에이전트 프롬프트에 넣을 최대 글자 수 (default: 12000, 넘으면 앞부분만)
-- `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 600, JIT 모델 로드와 긴 답변을 기다릴 수 있게)
+- `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 1200, JIT 모델 로드와 긴 답변(32768토큰은 초당 약 58토큰으로 9분 반)을 기다릴 수 있게)
 - `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)
 - `PLANNING_MODEL`: 대기 검토와 기획 및 디자인 모델명 (예: gemma-4-26b-a4b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
 - `DEVELOPMENT_MODEL`: 개발 및 배포 모델명 (예: qwen4-35b-a3b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
@@ -277,9 +277,10 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 ```json
 {"repo": "owner/new", "title": "프로젝트 시작", "description": "", "priority": "보통",
  "project": {"overview": "영화 OTT", "stack": ["React", "TypeScript", "Vitest"], "package_manager": "pnpm",
-             "features": "작품 탐색\n검색", "design_refs": "https://example.com"}}
+             "features": "작품 탐색\n검색", "design_refs": "https://example.com",
+             "apis": "TMDB https://developer.themoviedb.org"}}
 ```
-`package_manager`는 `npm|pnpm|yarn`(그 밖이면 `npm`), `features`·`design_refs`는 여러 줄 글이나 목록, 값은 길이·개수를 제한해 한 줄로 정리한다.
+`package_manager`는 `npm|pnpm|yarn`(그 밖이면 `npm`), `features`·`design_refs`·`apis`는 여러 줄 글이나 목록, 값은 길이·개수를 제한해 한 줄로 정리한다. `apis`에서 키처럼 보이는 값은 `[키 삭제됨]`으로 바뀌고, 계획 이슈 본문에는 이렇게 정리한 양식만 저장한다(모르는 키는 버림).
 
 ### 새 프로젝트 (`POST /api/projects`)
 저장소를 새로 만들고 끝까지 자동으로 진행한다. 본문 `{name, private?, description?, project?}`.

@@ -3,6 +3,18 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.46.0 - 2026-12-15
+
+### 추가
+- 새 프로젝트 양식에 **백엔드** 묶음(Next.js Route Handlers·Supabase·PostgreSQL)을 넣었다. 고르면 AGENTS.md 역할이 풀스택 개발자가 되고 `백엔드` 줄이 들어가며, ROADMAP에 API·DB·인증 작업이 들어간다. 안 고르면 서버가 필요한 기능은 목 데이터로 만든다고 적는다
+- 새 프로젝트 양식에 **외부 API** 칸(이름·문서 주소)을 넣었다. AGENTS.md에 키는 환경변수로 읽고 `.env.example`에는 이름만 적으라는 규칙과 함께 들어간다
+
+### 보안
+- 양식 값은 공개 저장소의 계획 이슈·AGENTS.md에 남으므로 외부 API 칸에서 키처럼 보이는 값(`api_key=`·주소 쿼리 뒤의 값 포함, 길이 제한 전에 검사)은 `[키 삭제됨]`으로 바꾸고, 계획 이슈에는 요청 원본 대신 정리한 양식만 저장한다
+
+### 문서
+- v0.45.0~v0.46.0 변경(ROADMAP 작업 단계 규칙, 출력·대기 한도, 오늘 날짜, 양식 백엔드·외부 API)을 AGENTS.md·README·docs(GUIDE·WORKFLOW·API·ARCHITECTURE·WBS)에 반영
+
 ## 0.45.1 - 2026-12-15
 
 ### 수정

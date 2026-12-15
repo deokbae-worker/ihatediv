@@ -76,7 +76,7 @@ frontend/src/
 │   ├── IssueDetailModal.tsx # 이슈 상세 창 (상세 내용, 중요도 변경)
 │   ├── IssueModal.tsx       # 등록 창: 이슈 / 프로젝트 탭 (이슈 탭은 처음 보는 저장소면 새 프로젝트 양식 포함)
 │   ├── ProjectRegisterForm.tsx # 프로젝트 탭: 저장소 이름·공개 여부·양식 → POST /api/projects
-│   ├── NewProjectFields.tsx # 새 프로젝트 양식 (기술 스택·디자인 레퍼런스 등)
+│   ├── NewProjectFields.tsx # 새 프로젝트 양식 (기술 스택·백엔드·디자인 레퍼런스·외부 API 등)
 │   ├── Secretary.tsx        # 좌측 하단 비서 (이상·긴급·병목 알림)
 │   ├── RepoHealthPanel.tsx  # 점검 탭: 저장소별 버전·PR·이상 등급 (처음 열 때 불러옴, React.lazy)
 │   ├── ApprovalPanel.tsx    # QA 대기 패널 (종료·대기)
