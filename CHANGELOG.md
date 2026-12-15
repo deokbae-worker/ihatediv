@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.41.8 - 2026-12-15
+
+### 수정
+- 기존 저장소 첫 이슈에 남던 "## ⏳ 온보딩 뒤에 시작" 코멘트를 "## ⏳ 프로젝트 문서 작성 뒤에 시작"으로 바꿨다(화면에 보이는 "온보딩" 문구 정리에서 빠졌던 곳)
+- 문서(README·AGENTS·GUIDE·WORKFLOW·API·ARCHITECTURE·에이전트 SKILL.md)의 "온보딩 1/3" 같은 옛 용어를 "프로젝트 문서 작성"과 `[프로젝트 설정]` 제목에 맞췄다. 코드 이름(`onboarding.py`, `ONBOARDING_AUTO`, `/api/onboarding`)은 그대로다
+
 ## 0.41.7 - 2026-12-15
 
 ### 수정

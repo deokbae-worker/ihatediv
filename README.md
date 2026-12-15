@@ -47,14 +47,14 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ inspection_fix.py       점검 이슈 자동 처리(재점검·API 조치·봇 PR 정리)
 ├─ project_flow.py         새 프로젝트 자동 진행(설정·뼈대·문서·ROADMAP 작업 이슈)
 ├─ scaffold.py             개발 뼈대(공식 생성 도구 + CI + dependabot.yml)
-├─ onboarding.py, project_setup.py  온보딩 이슈, 새 프로젝트 양식 → AGENTS.md
+├─ onboarding.py, project_setup.py  프로젝트 문서 작성 이슈([프로젝트 설정]), 양식 → AGENTS.md
 ├─ agents/                 triage, plan_design, development, onboarding_qna
 ├─ skills/                 에이전트별 역할 지침 SKILL.md (system 프롬프트로 사용)
 ├─ git_client/, llm/       GitHub·LLM 클라이언트
 └─ tests/                  pytest
 
 scripts/                   setup.sh, start-servers.sh(start·stop·restart·status), watchdog.sh·install-autostart.sh(자동 시작·재시작), ship.sh(병합·릴리스), Caddyfile
-templates/                 AGENTS.md·온보딩 틀 문서
+templates/                 AGENTS.md(10년 차 시니어 지침)·ROADMAP·기본 문서 틀
 docs/                      설계·운영 문서
 ```
 

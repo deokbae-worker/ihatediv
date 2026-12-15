@@ -989,3 +989,4 @@ https://ryushin0-macbookpro.tail82a564.ts.net/
 - [x] 검수 3차 10~11(v0.38.1): 오케스트레이터 분리(recovery·after_merge·task_types), 점검 탭 지연 로딩
 - [x] 자동 시작·재시작 감시(launchd + watchdog.sh), start-servers가 LM Studio도 켬(v0.39.0)
 - [x] 새 프로젝트 자동 진행(v0.41.0): 등록 창 이슈/프로젝트 탭, 저장소 생성·설정·개발 뼈대·AGENTS.md·문서·ROADMAP 작업 이슈 차례 실행
+- [x] 새 프로젝트 실전 시험(test-repo)에서 나온 수정(v0.41.1~v0.41.8): 준비 중 자동 점검 등록 중지, PR 없는 새 저장소 상태 조회 오류, 이슈 제목 접두사 정리([프로젝트 설정]·[점검]만 유지, 번호·"온보딩" 문구 제거), PR 제목 종류(docs·feat), 양식에서 언어·상태 데이터 제거(TypeScript 고정), 문서 용어 통일

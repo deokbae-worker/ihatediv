@@ -217,8 +217,8 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `AGENT_RESULTS_DB`, `APPROVAL_DB_PATH`, `AGENT_WORKSPACE_ROOT`: 에이전트 결과 DB·QA 승인 DB·작업 폴더 경로 (테스트는 임시 경로)
 - `LOG_FILE`: 구조화 로그(JSON 줄) 파일 (default: `agent-server/logs/agent_server.log`. 화면 출력은 `logs/backend.log`)
 - `LLM_MAX_TOKENS`, `LLM_TEMPERATURE`: 모델 한 번 답변의 최대 토큰과 온도 (default: 16384, 0.7)
-- `ONBOARDING_AUTO`: 새 저장소 첫 이슈 때 AGENTS.md 준비·온보딩을 먼저 진행 (default: 1, 0이면 끔)
-- `TEMPLATES_DIR`: 틀 문서 위치(AGENTS.md·온보딩) (default: 저장소의 `templates/`)
+- `ONBOARDING_AUTO`: 새 저장소 첫 이슈 때 AGENTS.md 준비·프로젝트 문서 작성을 먼저 진행 (default: 1, 0이면 끔)
+- `TEMPLATES_DIR`: 틀 문서 위치(AGENTS.md·ROADMAP·기본 문서) (default: 저장소의 `templates/`)
 - `AGENT_GIT_NAME`, `AGENT_GIT_EMAIL`: 에이전트 커밋 작성자 (default: `deokbae-worker`, 그 계정의 GitHub noreply 주소)
 - `ISSUES_CACHE_SECONDS`: `/api/issues` 캐시 시간 (default: 5, 0이면 끔)
 - `REPO_HEALTH_CACHE_SECONDS`: `/api/repo-health` 캐시 시간 (default: 300)
@@ -273,7 +273,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 ### 이슈 등록 (`POST /api/issues`)
 본문 `{repo, title, description, priority?}`. `priority`는 `높음|보통|낮음`(기본 `보통`)이며 `priority/<값>` 라벨로 저장된다. 그 외 값은 400.
 
-처음 보는 저장소면 첫 이슈를 바로 대기 검토하지 않고, `project`(선택) 양식으로 AGENTS.md를 만든 뒤 온보딩을 시작한다(응답은 이슈 생성 직후 바로 돌아오고 준비는 뒤에서 진행). 온보딩이 끝나면 이 이슈의 대기 검토가 자동으로 시작된다.
+처음 보는 저장소면 첫 이슈를 바로 대기 검토하지 않고, `project`(선택) 양식으로 AGENTS.md를 만든 뒤 프로젝트 문서 작성을 시작한다(응답은 이슈 생성 직후 바로 돌아오고 준비는 뒤에서 진행). 문서 작성이 끝나면 이 이슈의 대기 검토가 자동으로 시작된다.
 ```json
 {"repo": "owner/new", "title": "프로젝트 시작", "description": "", "priority": "보통",
  "project": {"overview": "영화 OTT", "stack": ["React", "TypeScript", "Vitest"], "package_manager": "pnpm",
@@ -288,7 +288,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - 응답 `{status, repo: "owner/name", issue}`. `issue`는 진행을 맡는 "[프로젝트 설정] 준비와 계획" 이슈이며, 서버가 설정 → 개발 뼈대 → AGENTS.md → 프로젝트 문서(ROADMAP·기본 문서) → ROADMAP 작업 이슈 순으로 진행한다([WORKFLOW.md](WORKFLOW.md) 참고)
 
 ### 저장소 목록 (`GET /api/repos`)
-`{repos: [{name, full_name, private, known}]}`. `known`은 대시보드가 이미 아는 저장소(`.env`의 `GITHUB_REPOS` 또는 `known_repos.json`)인지 나타내며, `false`면 이슈 등록 창이 새 프로젝트 양식을 보여 준다.
+`{repos: [{name, full_name, private, known}]}`. `known`은 대시보드가 이미 아는 저장소(`.env`의 `GITHUB_REPOS` 또는 `known_repos.json`)인지 나타내며, `false`면 등록 창의 이슈 탭이 새 프로젝트 양식을 보여 준다.
 
 ### 단계 변경 (`POST /api/update-stage`)
 본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. `planning`(기획 및 디자인), `development`(개발 및 배포)는 에이전트가 실행되고, `qa`는 대표에게 화면 확인 요청이 만들어진다. `pending`(대기)으로 옮기면 대기 검토가 다시 돌고, `closed`(종료)는 이슈를 닫는다. `qa`가 아닌 곳으로 옮기면 대기 중이던 QA 요청은 취소된다. 이슈 등록(`POST /api/issues`) 직후에는 대기 검토가 자동으로 시작된다.
