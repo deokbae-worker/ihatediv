@@ -46,7 +46,12 @@ export function Secretary({ issues, wsDown, onNavigate }: SecretaryProps) {
       }
       if (!cancelled) setNow(Date.now());
       // 점검 실패는 비서의 다른 알림을 막지 않도록 조용히 넘긴다
-      api.getRepoHealth().then(h => !cancelled && setHealth(h), () => undefined);
+      try {
+        const h = await api.getRepoHealth();
+        if (!cancelled) setHealth(h);
+      } catch {
+        // 점검 결과 없이 나머지 알림만 보인다
+      }
     };
     void load();
     const timer = setInterval(load, STATUS_POLL_MS);
