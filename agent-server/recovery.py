@@ -75,7 +75,8 @@ class RecoveryMixin:
                         await self.process_stage("qa", number, repo)
                         restarted.append(f"{repo}#{number}:qa")
                     continue
-                if stage == "pending" and number in waiting:
+                # 차례가 안 온 작업은 대기·개발 모두 건너뛴다 (개발은 앞 작업이 끝나야 시작. 기획은 미리 해도 된다)
+                if stage in ("pending", "development") and number in waiting:
                     continue
                 if stage == "development":
                     pr = await asyncio.to_thread(self.github.open_agent_pull, repo, number)
