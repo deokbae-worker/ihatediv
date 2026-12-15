@@ -191,6 +191,7 @@ def test_project_api_creates_public_repo_and_plan_issue():
         assert res.status_code == 200 and res.json()["repo"] == "me/movie"
         # 공개 여부를 안 보내면 공개로 만든다
         create.assert_called_once_with("movie", "영화 앱", False)
+        assert issue.call_args.args[1] == "[프로젝트 설정] 준비와 계획"
         body = issue.call_args.args[2]
         assert pf.is_plan(body) and pf.form_of(body).design_refs == ["https://ref.example"]
         start.assert_called_once_with("pending", 1, "me/movie")

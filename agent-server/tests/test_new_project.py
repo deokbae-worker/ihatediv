@@ -204,3 +204,5 @@ def test_onboarding_titles_have_no_step_numbers_or_onboarding_word():
     for step in (1, 2, 3):
         title = onboarding.issue_spec(step)["title"]
         assert "/3" not in title and "온보딩" not in title
+        # 초기 세팅 이슈는 모두 같은 접두사를 쓴다
+        assert title.startswith("[프로젝트 설정] ")
