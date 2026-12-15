@@ -143,7 +143,7 @@ async def test_development_success_with_pr_starts_delivery_instead_of_chaining()
 
 
 @pytest.mark.asyncio
-async def test_merged_delivery_moves_issue_to_qa():
+async def test_merged_delivery_moves_high_priority_issue_to_qa():
     orch = Orchestrator()
     task = Task(stage=Stage.DEVELOPMENT, issue_number=3, repo_owner="o", repo_name="r")
     fake_agent = Mock(fix_pull_request=AsyncMock())
@@ -155,7 +155,7 @@ async def test_merged_delivery_moves_issue_to_qa():
     with patch.object(orch, "get_agent", return_value=fake_agent), \
          patch("delivery.DeliveryPipeline.run", new=fake_run), \
          patch.object(orch.github, "add_comment"), \
-         patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development"]}), \
+         patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development", "priority/높음"]}), \
          patch.object(orch.github, "replace_label_group") as replace, \
          patch.object(orch.github, "set_issue_state") as set_state, \
          patch.object(orch, "process_stage", new=AsyncMock()) as process, \
@@ -286,3 +286,22 @@ async def test_no_ci_stops_when_workflow_could_not_be_pushed():
     result = await pipeline(gh, AsyncMock(return_value=False)).run("o/r", 1, 10, "b")
     assert not result.merged and "CI 워크플로" in result.message
     gh.squash_merge_pr.assert_not_called()
+
+
+
+@pytest.mark.asyncio
+async def test_merged_normal_priority_issue_closes_without_qa():
+    """대표 확인은 중요도 높음만: 보통·낮음은 병합(CI 통과)으로 끝낸다"""
+    orch = Orchestrator()
+    with patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development", "priority/보통"]}), \
+         patch.object(orch.github, "add_comment") as comment, \
+         patch.object(orch.github, "replace_label_group") as replace, \
+         patch.object(orch.github, "set_issue_state") as set_state, \
+         patch.object(orch, "process_stage", new=AsyncMock()) as process, \
+         patch("websocket.manager.broadcast", new=AsyncMock()):
+        await orch._finish_after_merge("o/r", 3, "일반 이슈")
+
+    replace.assert_called_once_with("o/r", 3, "stage/", "stage/closed")
+    set_state.assert_called_once_with("o/r", 3, "closed")
+    process.assert_not_awaited()
+    assert "자동 종료" in comment.call_args.args[2]

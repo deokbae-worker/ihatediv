@@ -47,6 +47,9 @@ MAX_RECOVERY_ATTEMPTS = 3
 RECOVERY_GIVE_UP_HEADER = "## ⚠️ 자동 재시도 중단"
 # PR 병합·릴리스가 끝났다는 코멘트 머리말 (복구 순찰이 "개발은 끝났고 다음 칸으로만 못 넘긴 이슈"를 알아보는 표식)
 DEPLOYED_HEADER = "## ✅ 배포 완료"
+# 대표 확인(QA)을 받는 중요도 라벨과, 그 밖의 이슈를 병합 뒤 자동 종료할 때의 코멘트 머리말
+QA_PRIORITY_LABEL = "priority/높음"
+AUTO_CLOSED_HEADER = "## ✅ 자동 종료"
 
 # 같은 이슈가 같은 단계를 연쇄로 다시 도는 최대 횟수 (QA FAIL → 개발 → QA 무한 반복 방지)
 MAX_CHAIN_PER_STAGE = 3
@@ -96,6 +99,8 @@ class Orchestrator:
         # 연쇄 실행 횟수 (저장소#이슈:단계 → 횟수). 사용자가 직접 단계를 옮기면 그 이슈의 횟수를 지운다
         self._chain_counts: Dict[str, int] = {}
 
+        # "대표 조치 필요"로 QA에 올린 이슈 (QA 요청 안내 문구를 바꾸는 데 쓴다)
+        self._manual_qa: Set[str] = set()
         # 복구 순찰이 다시 시작한 횟수 ("저장소#번호:단계" → 횟수). 단계가 바뀌면 그 이슈 기록을 지운다
         self._recovery_attempts: Dict[str, int] = {}
 
@@ -523,6 +528,17 @@ class Orchestrator:
             if resolved:
                 await self._close_resolved(repo, issue_number, "병합 뒤 다시 점검해 이 항목이 해결된 것을 확인했습니다.")
                 return
+            # 고쳤는데도 항목이 남았으면 중요도와 관계없이 대표가 본다
+            await self._move_to_qa(repo, issue_number)
+            return
+        # 대표 확인(QA)은 중요도 높음만 받는다. 보통·낮음은 CI 통과·병합으로 끝낸다 (2026-12-15 대표 결정)
+        issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+        if QA_PRIORITY_LABEL not in issue.get("labels", []):
+            await self._close_without_qa(
+                repo, issue_number, AUTO_CLOSED_HEADER,
+                "중요도가 높음이 아니라 대표 확인 없이 종료합니다. 문제가 있으면 이슈를 다시 열거나 카드를 대기로 옮겨 주세요.",
+            )
+            return
         await self._move_to_qa(repo, issue_number)
 
     async def _handle_inspection_start(self, task: Task, repo: str) -> bool:
@@ -542,13 +558,19 @@ class Orchestrator:
             return True
         if outcome == inspection_fix.MANUAL:
             await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, f"{inspection_fix.MANUAL_HEADER}\n\n{note}")
+            # QA 요청 안내를 "화면 확인" 대신 "조치 후 종료"로 남기도록 표시해 둔다
+            self._manual_qa.add(self.issue_key(repo, task.issue_number))
             await self._move_to_qa(repo, task.issue_number)
             return True
         return False
 
     async def _close_resolved(self, repo: str, issue_number: int, note: str):
         """해결이 확인된 점검 이슈를 QA 없이 닫는다"""
-        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{inspection_fix.RESOLVED_HEADER}\n\n{note}\n\n대표 확인 없이 종료합니다.")
+        await self._close_without_qa(repo, issue_number, inspection_fix.RESOLVED_HEADER, f"{note}\n\n대표 확인 없이 종료합니다.")
+
+    async def _close_without_qa(self, repo: str, issue_number: int, header: str, note: str):
+        """사유 코멘트를 남기고 QA 없이 종료한다"""
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{header}\n\n{note}")
         await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/closed")
         await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "closed")
         await self._broadcast_stage(issue_number, repo, "closed")
@@ -626,9 +648,15 @@ class Orchestrator:
         get_approval_queue().request_approval(task.issue_number, Stage.QA.value, repo)
         await manager.broadcast({"type": "approval_updated", "issue": task.issue_number, "repo": repo, "status": "pending"})
 
+        manual = self.issue_key(repo, task.issue_number) in self._manual_qa
+        self._manual_qa.discard(self.issue_key(repo, task.issue_number))
+        what = (
+            "서버가 자동으로 처리할 수 없는 항목입니다. 위 \"대표 조치 필요\" 코멘트대로 조치한 뒤 **종료**를 눌러 주세요."
+            if manual else "개발 및 배포가 끝났습니다. 화면을 확인해 주세요."
+        )
         body = (
             "## ✅ ihatediv QA 확인 요청\n\n"
-            "개발 및 배포가 끝났습니다. 화면을 확인해 주세요.\n\n"
+            f"{what}\n\n"
             "- **종료**: 이슈를 닫습니다.\n"
             "- **대기**: 대기 단계로 돌려보내 재작업합니다.\n\n"
             "대시보드의 QA 대기 패널에서 선택하세요.\n\n---\n*ihatediv 자동화 시스템*"
