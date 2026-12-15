@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.49.0 - 2026-12-15
+
+### 변경
+- "지금 하는 일"을 "지금은 개발자가 CineHouse#11을 작업 중입니다."처럼 담당자와 이슈 번호만 말하는 한 줄로 줄이고, 누르면 그 이슈 카드로 스크롤·초점 이동한다. 담당자는 설계 문서는 기획자 겸 디자이너, 디자인 문서는 UI/UX 디자이너, 개발·PR 수정은 개발자, PR의 CI·리뷰 확인은 QA 담당자("테스트 중")
+- `GET /api/status`의 `current`에 `step`(기획·디자인 단계 안에서 지금 쓰는 문서: `planning`·`design`)을 넣었다
+
 ## 0.48.0 - 2026-12-15
 
 ### 추가

@@ -186,7 +186,7 @@ function App() {
               {/* 현황판: 대기 / 작업 / 종료 이슈 수 */}
               <AgentSummary issues={issues} />
               {/* 현황판 바로 아래: 누가 무슨 작업을 하고 있는지 실시간으로 */}
-              <NowWorking issues={issues} />
+              <NowWorking onOpenIssue={(repo, id) => navigate({ tab: 'status', anchor: issueAnchor(repo, id) })} />
 
               {/* QA 대기 (대기 건이 있을 때만 표시) */}
               <ApprovalPanel />

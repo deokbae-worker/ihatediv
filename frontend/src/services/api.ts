@@ -53,7 +53,8 @@ const pendingApprovalSchema = z.object({
 const serverStatusSchema = z.object({
   llm: z.string(),
   current: z
-    .object({ repo: z.string(), issue: z.number(), stage: z.string(), started_at: z.number() })
+    // step: 기획·디자인 단계 안에서 지금 쓰는 문서(planning=설계, design=디자인). 예전 서버 응답에는 없을 수 있다
+    .object({ repo: z.string(), issue: z.number(), stage: z.string(), started_at: z.number(), step: z.string().nullish() })
     .nullable(),
   queued: z.array(z.string()),
   deliveries: z.array(z.string()),

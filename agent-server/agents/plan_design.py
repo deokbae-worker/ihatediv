@@ -19,12 +19,15 @@ class PlanDesignAgent(BaseAgent):
         super().__init__(llm_client, github_client)
         self.planner = PlanningAgent(llm_client, github_client)
         self.designer = DesignAgent(llm_client, github_client)
+        # 지금 쓰는 문서 (planning=설계, design=디자인)
+        self.step: str | None = None
 
     async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
         repo = task.get("repo", "")
         issue_number = task.get("issue_number")
 
-        # 1. 기획: 설계 문서
+        # 1. 기획: 설계 문서 (step은 대시보드의 "지금 하는 일"이 담당자 이름을 고르는 데 쓴다)
+        self.step = "planning"
         plan = await self.planner.execute(task)
         if plan.get("status") != "success":
             return plan
@@ -32,6 +35,7 @@ class PlanDesignAgent(BaseAgent):
         # 2. 디자인: 기획 결과를 이어받아 디자인 문서 (간단한 웹 퍼블리싱 소스 포함 가능)
         previous = dict(task.get("previous_results") or {})
         previous["planning"] = plan
+        self.step = "design"
         design = await self.designer.execute({**task, "previous_results": previous})
         if design.get("status") != "success":
             return design

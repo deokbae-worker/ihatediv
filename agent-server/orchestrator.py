@@ -101,13 +101,16 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
 
         # 지금 실행 중인 작업과 시작 시각 (대시보드 비서가 멈춤·지연을 판단하는 데 쓴다)
         self._current: Optional[Dict[str, Any]] = None
+        # 지금 실행 중인 에이전트 (기획·디자인 중 어느 문서를 쓰는지 현황에 보이려고 둔다)
+        self._current_agent: Any = None
 
     def status(self) -> Dict[str, Any]:
         """대시보드용 작업 현황: 실행 중인 작업, 줄 서 있는 이슈와 PR 감시 중인 이슈(둘 다 저장소#번호)"""
         # 작업 키는 "owner/repo:단계:번호" 형식이다
         queued = [f"{k.split(':')[0]}#{k.split(':')[-1]}" for k in self._queued_tasks]
         return {
-            "current": self._current,
+            # step: 기획·디자인 단계 안에서 지금 쓰는 문서(planning=설계, design=디자인). 대시보드가 담당자 이름을 고른다
+            "current": {**self._current, "step": getattr(self._current_agent, "step", None)} if self._current else None,
             "queued": sorted(queued),
             "deliveries": [k for k, job in self._deliveries.items() if not job.done()],
             # 지금 모델이 PR을 고치는 중인 이슈 (서버 재시작 보호가 이것도 작업 중으로 본다)
@@ -205,6 +208,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
                         await self._execute_task(task)
                     finally:
                         self._current = None
+                        self._current_agent = None
                         # 실패해도 대기열 표시를 지운다 (남으면 같은 작업을 다시 시작해도 "중복"으로 무시되고, 비서도 멈춤을 모른다)
                         self._queued_tasks.discard(task.key())
                         self.task_queue.task_done()
@@ -243,6 +247,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             return
 
         agent = await self._agent_for(task, repo)
+        self._current_agent = agent
 
         if not agent:
             logger.warning(f"{task.stage}에 대한 에이전트를 찾을 수 없습니다.")
