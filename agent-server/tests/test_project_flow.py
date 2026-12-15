@@ -197,3 +197,19 @@ def test_project_api_creates_public_repo_and_plan_issue():
         start.assert_called_once_with("pending", 1, "me/movie")
     finally:
         main.app.dependency_overrides.clear()
+
+
+def test_plan_item_titles_have_no_prefix():
+    """ROADMAP 작업 이슈 제목에는 절 제목 같은 접두사를 붙이지 않는다 (절은 본문에 남긴다)"""
+    for title, body in pf.plan_items(CHECK_ROADMAP):
+        assert not title.startswith("[")
+    assert "Phase 1 — 벽면" in pf.plan_items(CHECK_ROADMAP)[2][1]
+
+
+def test_pr_title_drops_issue_prefix_and_picks_type_by_files():
+    """PR 제목은 이슈의 [..] 접두사를 빼고, 문서만 바뀌면 docs:, 아니면 feat:"""
+    from agents.development import DevelopmentAgent
+    title = DevelopmentAgent._pr_title
+    assert title("[프로젝트 설정] 전체 작업 계획 작성 (ROADMAP)", ["docs/ROADMAP.md", "CHANGELOG.md"]) == "docs: 전체 작업 계획 작성 (ROADMAP)"
+    assert title("[점검] 의존성 자동 업데이트 설정이 없습니다", [".github/dependabot.yml"]) == "feat: 의존성 자동 업데이트 설정이 없습니다"
+    assert title("목록 화면", ["src/App.tsx", "README.md"]) == "feat: 목록 화면"
