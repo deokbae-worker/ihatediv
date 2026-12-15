@@ -9,6 +9,7 @@ from typing import Optional
 import auto_qa
 import inspection_fix
 import onboarding
+import mac_notify
 from logger import get_logger
 from task_types import (
     has_header,
@@ -61,6 +62,7 @@ class AfterMergeMixin:
             self.github.add_comment, repo, pr_number,
             f"{BOT_FIX_STOPPED_HEADER}\n\n{result.message}\n\n자동으로 다시 고치지 않아요. 업그레이드를 계획해서 직접 진행하거나 PR을 닫아 주세요.",
         )
+        mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]} 봇 PR #{pr_number}", result.message, key=f"bot:{repo}#{pr_number}")
 
     def _start_after_merge(self, repo: str, issue_number: int, body: Optional[str]):
         """병합 뒤 처리를 백그라운드로 시작한다 (PR 감시와 같은 목록에 올려 순찰·비서가 작업 중으로 본다)"""

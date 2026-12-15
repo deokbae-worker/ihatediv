@@ -17,6 +17,7 @@ from repo_health import LEVELS, assess
 from websocket import manager
 import common
 import inspection_fix
+import mac_notify
 import project_flow
 
 router = APIRouter()
@@ -170,6 +171,9 @@ async def auto_inspect() -> list:
                     issues_router._recent_findings[(repo, key)] = (time.time(), number)
                     taken.add(key)
                     created.append(f"{repo}#{number}")
+                    if f["level"] == "심각":
+                        # 심각 항목은 대표에게 맥 알림으로 바로 알린다
+                        mac_notify.notify(f"점검 심각: {repo.split('/')[-1]}#{number}", f["text"], key=f"finding:{repo}:{key}")
             except Exception as e:
                 logger.warning("자동 점검: 이슈 등록 실패", repo=repo, finding=f["text"], error=str(e))
     if created:
