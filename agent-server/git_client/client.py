@@ -232,7 +232,8 @@ class GitHubClient:
                     pulls.append({"number": pr.number, "url": pr.html_url, "state": "merged" if pr.merged_at else pr.state})
             return {
                 "comments": [
-                    {"user": c.user.login if c.user else "", "body": (c.body or "")[:800], "created_at": c.created_at.isoformat()}
+                    {"user": c.user.login if c.user else "", "body": c.body or "",  # 자르지 않는다: 상세 창이 칸 안에서 스크롤해 끝까지 보인다
+                     "created_at": c.created_at.isoformat()}
                     for c in comments
                 ],
                 "pulls": pulls,
