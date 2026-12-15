@@ -22,14 +22,15 @@ class WorkspaceError(Exception):
     pass
 
 
-def _run(cmd: list, cwd: Path) -> str:
-    """서브프로세스 실행 (실패 시 stderr를 포함한 오류 발생)"""
+def _run(cmd: list, cwd: Path, env: Optional[dict] = None) -> str:
+    """서브프로세스 실행 (실패 시 stderr를 포함한 오류 발생). env를 주면 현재 환경에 덧붙인다"""
     result = subprocess.run(
         cmd,
         cwd=str(cwd),
         capture_output=True,
         text=True,
         timeout=300,
+        env={**os.environ, **env} if env else None,
     )
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()[:500]
@@ -61,7 +62,8 @@ def refresh_lockfile(repo_path: Path) -> Optional[str]:
                 continue
             rel = str((pkg_dir / lockfile).relative_to(repo_path))
             try:
-                _run(cmd, pkg_dir)
+                # YARN_IGNORE_PATH: 저장소 .yarnrc의 yarn-path(저장소 안 스크립트)로 실행을 넘기지 않고 서버의 yarn을 쓴다
+                _run(cmd, pkg_dir, env={"YARN_IGNORE_PATH": "1"})
             except (WorkspaceError, OSError, subprocess.TimeoutExpired) as e:
                 logger.warning(f"잠금 파일을 다시 만들지 못했습니다 ({rel}): {e}")
                 break
