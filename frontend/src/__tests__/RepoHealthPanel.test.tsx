@@ -82,4 +82,14 @@ describe('RepoHealthPanel 이슈 등록', () => {
     expect(onOpenIssue).toHaveBeenCalledWith('deokbae-worker/movie', 9);
     expect(mockCreateIssue).not.toHaveBeenCalled();
   });
+
+  it('위 요약은 저장소 등급이 아니라 등급별 항목 수를 보인다 (정상은 이상 없는 저장소 수)', async () => {
+    render(<RepoHealthPanel issues={[]} onOpenIssue={vi.fn()} />);
+    const summary = await screen.findByRole('list', { name: '등급별 항목 수' });
+    // 심각 1건·주의 1건이 있는 저장소 하나: 저장소 등급(심각)만 세면 주의가 빠진다
+    expect(summary).toHaveTextContent('심각1');
+    expect(summary).toHaveTextContent('경고-');
+    expect(summary).toHaveTextContent('주의1');
+    expect(summary).toHaveTextContent('정상-');
+  });
 });

@@ -116,7 +116,12 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
     );
   }
 
-  const counts = HEALTH_LEVELS.map(level => [level, data.repos.filter(r => r.level === level).length] as const);
+  // 등급별 항목 수: 저장소 등급(가장 무거운 항목)만 세면 같은 저장소의 경고·주의가 요약에서 빠진다. 정상은 이상 없는 저장소 수
+  const findings = data.repos.flatMap(r => r.findings);
+  const counts = HEALTH_LEVELS.map(level => [
+    level,
+    level === '정상' ? data.repos.filter(r => r.findings.length === 0).length : findings.filter(f => f.level === level).length,
+  ] as const);
 
   return (
     <section aria-labelledby="repo-health-title" className="space-y-6">
@@ -143,8 +148,8 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
         </p>
       )}
 
-      {/* 등급별 저장소 수 요약 */}
-      <ul className="grid grid-cols-2 sm:grid-cols-4 gap-4" aria-label="등급별 저장소 수">
+      {/* 등급별 항목 수 요약 (정상은 이상 없는 저장소 수) */}
+      <ul className="grid grid-cols-2 sm:grid-cols-4 gap-4" aria-label="등급별 항목 수">
         {counts.map(([level, n]) => (
           <li key={level} className={`flex flex-col items-center justify-center border-2 p-3 text-center ${LEVEL_CLASS[level]}`}>
             <span className="block text-sm">{level}</span>
