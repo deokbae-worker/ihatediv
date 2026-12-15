@@ -11,9 +11,31 @@ def _client_with_response(monkeypatch, timeout_env=None):
     else:
         monkeypatch.setenv("LLM_TIMEOUT_SECONDS", timeout_env)
     llm = LLMClient()
-    create = AsyncMock(return_value=Mock(choices=[Mock(message=Mock(content="ok"))]))
+    create = AsyncMock(return_value=FakeStream(["o", "k"]))
     llm.client = Mock(chat=Mock(completions=Mock(create=create)))
     return llm, create
+
+
+class FakeStream:
+    """stream=True 응답 흉내: 본문 조각들(None이면 생각만 하는 조각)을 차례로 내보낸다"""
+
+    def __init__(self, parts, finish="stop"):
+        self.parts, self.finish, self.closed = parts, finish, False
+
+        self.index = 0
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.index >= len(self.parts):
+            raise StopAsyncIteration
+        part, self.index = self.parts[self.index], self.index + 1
+        last = self.index == len(self.parts)
+        return Mock(choices=[Mock(delta=Mock(content=part), finish_reason=self.finish if last else None)])
+
+    async def close(self):
+        self.closed = True
 
 
 @pytest.mark.asyncio
@@ -49,7 +71,7 @@ async def test_model_load_failure_is_retried(monkeypatch):
     """모델 전환이 겹쳐 적재가 중단되면 잠시 뒤 다시 해서 성공한다 (CineHouse #11 대기 검토 실패)"""
     llm, create = _client_with_response(monkeypatch)
     llm.load_retry_delay = 0
-    ok = Mock(choices=[Mock(message=Mock(content="ok"))])
+    ok = FakeStream(["ok"])
     create.side_effect = [_api_error('Failed to load model "g". Error: Engine protocol startup was aborted.'), ok]
     assert await llm.chat([{"role": "user", "content": "hi"}], model="g") == "ok"
     assert create.await_count == 2
@@ -76,7 +98,7 @@ async def test_calls_run_one_at_a_time(monkeypatch):
         peak = max(peak, running)
         await asyncio.sleep(0.01)
         running -= 1
-        return Mock(choices=[Mock(message=Mock(content=kwargs["model"]))])
+        return FakeStream([kwargs["model"]])
 
     a, _ = _client_with_response(monkeypatch)
     b, _ = _client_with_response(monkeypatch)
@@ -102,5 +124,27 @@ def test_today_is_added_to_system_prompt():
 async def test_chat_strips_foreign_letters_from_response(monkeypatch):
     """모델이 한국어 글에 섞은 일본 가나·키릴·한자는 응답에서 지운다 (한국어·영어·기호는 그대로)"""
     llm, _ = _client_with_response(monkeypatch)
-    llm.client.chat.completions.create.return_value.choices[0].message.content = "Hard-coded 금\u3059 · 인пут · \u4e2d\u6587 OK `vars.color` 🎨"
+    llm.client.chat.completions.create.return_value = FakeStream(["Hard-coded 금\u3059 · 인пут · ", "\u4e2d\u6587 OK `vars.color` 🎨"])
     assert await llm.chat([{"role": "user", "content": "hi"}], model="m") == "Hard-coded 금 · 인 ·  OK `vars.color` 🎨"
+
+
+
+@pytest.mark.asyncio
+async def test_endless_thinking_is_cut_after_limit(monkeypatch):
+    """본문 없이 생각만 제한 시간을 넘기면 끊고 빈 응답을 돌려준다 (호출한 쪽이 짧게 생각하라며 다시 묻는다)"""
+    monkeypatch.setenv("LLM_THINK_LIMIT_SECONDS", "100")
+    llm, create = _client_with_response(monkeypatch)
+    clock = iter([0, 50, 120, 200, 300])
+    monkeypatch.setattr("llm.client.time.monotonic", lambda: next(clock))
+    stream = FakeStream([None, None, None, "늦은 본문"])
+    create.return_value = stream
+    assert await llm.chat([{"role": "user", "content": "hi"}], model="m") == ""
+    assert stream.closed and create.call_args.kwargs["stream"] is True
+
+
+@pytest.mark.asyncio
+async def test_content_before_limit_is_returned_whole(monkeypatch):
+    monkeypatch.setenv("LLM_THINK_LIMIT_SECONDS", "100")
+    llm, create = _client_with_response(monkeypatch)
+    create.return_value = FakeStream([None, "===FILE: a===", "\nx\n===END_FILE==="])
+    assert await llm.chat([{"role": "user", "content": "hi"}], model="m") == "===FILE: a===\nx\n===END_FILE==="

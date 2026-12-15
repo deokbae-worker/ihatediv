@@ -227,6 +227,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `AGENTS_MD_MAX_CHARS`: 대상 저장소의 `AGENTS.md`를 에이전트 프롬프트에 넣을 최대 글자 수 (default: 12000, 넘으면 앞부분만)
 - `MAC_NOTIFY`(default: 1): 대표에게 맥 알림 센터로 알린다(점검 "심각" 항목 새 등록, 작업 멈춤(자동 재시도·자동 배포·새 프로젝트·봇 PR 수정 중단), QA 확인 필요). 같은 알림은 10분 안에 한 번만. 0이면 끈다(`mac_notify.py`)
 - `LOCAL_CHECK`(default: 1), `LOCAL_FIX_ROUNDS`(default: 2), `LOCAL_CHECK_IMAGE`(default: `node:22-bookworm`), `LOCAL_CHECK_TIMEOUT_SECONDS`(default: 1200): 푸시 전 검사. 개발 에이전트가 커밋하기 전에 Docker 안에서 저장소 CI 파일이 부르는 패키지 스크립트를 같은 순서로(설치 뒤, e2e 제외. CI 파일이 없으면 lint → typecheck → test → build) 돌리고, 실패하면 출력을 모델에게 보여 줘 고치게 한 뒤 다시 검사한다. 작업 폴더는 읽기 전용으로 넘긴다. 0이면 끈다
+- `LLM_THINK_LIMIT_SECONDS`(default: 150): 응답을 stream으로 받으며, 본문 없이 생각만 이 시간을 넘기면 끊고 빈 응답으로 돌려준다(개발 에이전트는 "짧게 생각하고 바로 출력하라"며 한 번 다시 묻는다). 0이면 끈다
 - `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 1200, JIT 모델 로드와 긴 답변(32768토큰은 초당 약 58토큰으로 9분 반)을 기다릴 수 있게)
 - `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)
 - `PLANNING_MODEL`: 대기 검토와 기획 및 디자인 모델명 (예: gemma-4-26b-a4b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
