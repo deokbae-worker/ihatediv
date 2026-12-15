@@ -162,7 +162,7 @@ class DevelopmentAgent(BaseAgent):
             base = await self.gh("default_branch", repo)
             pr_data = await self.gh("create_pr",
                 repo,
-                title=f"feat: {issue['title'][:50]}",
+                title=self._pr_title(issue["title"], changed_files),
                 body=self._pr_body(issue_number, changed_files),
                 head=branch_name,
                 base=base,
@@ -376,6 +376,13 @@ class DevelopmentAgent(BaseAgent):
             changed.append(change['path'])
 
         return changed
+
+    @staticmethod
+    def _pr_title(issue_title: str, changed_files: List[str]) -> str:
+        """PR 제목: 이슈 제목 앞의 [..] 접두사는 빼고(PR 종류와 겹친다), 문서(.md)만 바뀌면 docs:, 아니면 feat:"""
+        title = re.sub(r"^\s*\[[^\]]*\]\s*", "", issue_title).strip() or issue_title
+        kind = "docs" if changed_files and all(f.lower().endswith(".md") for f in changed_files) else "feat"
+        return f"{kind}: {title[:60]}"
 
     def _slug(self, title: str) -> str:
         """이슈 제목을 브랜치용 슬러그로 변환"""

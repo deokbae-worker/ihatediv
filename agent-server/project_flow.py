@@ -145,7 +145,8 @@ def parse_roadmap(md: str) -> List[Tuple[str, str]]:
 def plan_items(md: str) -> List[Tuple[str, str]]:
     """만들 작업 이슈 (제목, 설명): 디자인 기준 작업이 없으면 맨 앞에 넣는다"""
     tasks = parse_roadmap(md)
-    items = [(f"[{s}] {t}"[:120] if s else t[:120], f"ROADMAP `{s}`의 작업입니다.\n\n- {t}") for s, t in tasks]
+    # 제목에는 접두사 없이 작업 내용만 쓴다 (어느 절의 작업인지는 본문에 남긴다)
+    items = [(t[:120], f"ROADMAP `{s}`의 작업입니다.\n\n- {t}") for s, t in tasks]
     if not any(_DESIGN_TASK.search(t) for _, t in tasks):
         items.insert(0, DESIGN_ITEM)
     return items
