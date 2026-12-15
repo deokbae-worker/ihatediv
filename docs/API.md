@@ -308,10 +308,11 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `POST /api/approval/request`: QA 요청을 직접 만듭니다(인증 필요, 기본 단계 `qa`)
 
 ### 비서용 현황 (`GET /api/status`, 2026-12-14)
-대시보드 좌측 하단 비서가 30초마다와 실시간 알림 때 읽는다.
+대시보드 좌측 하단 비서(30초마다)와 현황판 아래 "지금 하는 일"(10초마다)이 실시간 알림 때도 읽는다.
 ```json
-{"llm": "healthy", "current": {"repo": "owner/repo", "issue": 1, "stage": "planning", "started_at": 1797203558.0}, "queued": ["owner/repo#1"], "deliveries": ["owner/repo#3"]}
+{"llm": "healthy", "current": {"repo": "owner/repo", "issue": 1, "stage": "planning", "started_at": 1797203558.0, "step": "design"}, "queued": ["owner/repo#1"], "deliveries": ["owner/repo#3"], "fixing": ["owner/repo#3"]}
 ```
+`current.step`은 기획·디자인 단계 안에서 지금 쓰는 문서(`planning`=설계, `design`=디자인, 그 밖의 단계는 `null`), `fixing`은 모델이 PR을 고치는 중인 이슈다.
 - `llm`: LM Studio 상태(`healthy`가 아니면 비서가 이상으로 알림)
 - `current`: 지금 실행 중인 작업(없으면 `null`), `started_at`은 유닉스 초
 - `queued`: 줄 서 있는 이슈, `deliveries`: PR 감시(CI·리뷰 반영·병합) 중인 이슈. 둘 다 `owner/repo#번호`
