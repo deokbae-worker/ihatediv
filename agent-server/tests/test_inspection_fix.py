@@ -304,3 +304,14 @@ async def test_auto_inspect_reads_issue_lists_once_per_repo(monkeypatch):
     created, _, _ = await _auto(monkeypatch, _health("o/r", findings))
     assert len(created) == 5
     assert inspection.orchestrator.github.get_issues.call_count == 2
+
+
+
+@pytest.mark.asyncio
+async def test_conflicting_bot_pr_is_sent_for_fixing():
+    """충돌한 봇 PR은 CI 결과가 없어도 고칠 대상에 넣는다 (CineHouse #18이 조용히 멈춰 있던 문제)"""
+    gh = _pr_gh(_stale_repo((18, "dependabot[bot]")), {18: "dependabot/npm/vitest"})
+    gh.get_pr_info = Mock(return_value={"branch": "dependabot/npm/vitest", "head_sha": "s", "mergeable": False})
+    _, _, _, failing = await fix.tidy_pulls(gh, "o/r")
+    assert failing == [(18, "dependabot/npm/vitest")]
+    gh.get_ci_status.assert_not_called()
