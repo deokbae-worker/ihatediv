@@ -215,6 +215,12 @@ class DevelopmentAgent(BaseAgent):
         await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
         return changed
 
+    @staticmethod
+    def _dirty_files(repo_path) -> List[str]:
+        """작업 폴더에서 바뀌었거나 새로 생긴 파일 (git status 기준)"""
+        out = subprocess.run(["git", "status", "--porcelain", "-z"], cwd=repo_path, capture_output=True, text=True).stdout
+        return [entry[3:] for entry in out.split("\0") if len(entry) > 3]
+
     def _prepare_branch(self, owner: str, name: str, token: str, branch: str, existing: bool):
         repo_path = self.workspace.ensure_repo(owner, name, token)
         if existing:
@@ -242,7 +248,8 @@ class DevelopmentAgent(BaseAgent):
                 if done:
                     mechanical += 1
                     logger.info(f"푸시 전 검사: {done}")
-                    changed = sorted(set(changed) | {"pnpm-workspace.yaml"})
+                    # 서버가 고친 파일도 커밋에 들어가도록 git이 본 변경을 모두 합친다
+                    changed = sorted(set(changed) | set(await asyncio.to_thread(self._dirty_files, repo_path)))
                     await asyncio.to_thread(refresh_lockfile, repo_path)
                     continue
             if round_no == LOCAL_FIX_ROUNDS:

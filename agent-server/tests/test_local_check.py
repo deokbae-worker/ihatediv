@@ -115,6 +115,8 @@ def test_allow_builds_replaces_obsolete_keys_and_only_trusts_known_tools(tmp_pat
 async def test_mechanical_fix_does_not_use_model_rounds(tmp_path):
     """서버가 기계적으로 고칠 수 있는 실패(allowBuilds)는 모델을 부르지 않고 고쳐 다시 검사한다"""
     from agents.development import DevelopmentAgent
+    import subprocess
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     agent = DevelopmentAgent(Mock(), Mock())
     agent.workspace = Mock()
     agent._ask = AsyncMock()
@@ -126,3 +128,33 @@ async def test_mechanical_fix_does_not_use_model_rounds(tmp_path):
         changed = await agent._publish("o", "r", "", "b", [{"path": "a.ts", "content": "x"}], "feat: x", False, "역할")
     agent._ask.assert_not_awaited()
     assert "pnpm-workspace.yaml" in changed and "'esbuild': true" in (tmp_path / "pnpm-workspace.yaml").read_text()
+
+
+
+def test_ci_scripts_follow_repository_workflow_order_without_e2e(tmp_path):
+    """모델이 CI에 더한 단계(format:check 등)도 같은 순서로 돌린다. e2e는 뺀다"""
+    wf = tmp_path / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "ci.yml").write_text(
+        "jobs:\n  verify:\n    steps:\n"
+        "      - run: pnpm install --frozen-lockfile\n"
+        "      - name: 린트\n        run: pnpm lint\n"
+        "      - run: |\n          pnpm format:check\n          pnpm run typecheck\n"
+        "      - run: pnpm test:e2e\n      - run: pnpm build\n"
+    )
+    scripts = {"lint": "", "format:check": "", "typecheck": "", "test:e2e": "", "build": "", "dev": ""}
+    assert local_check.ci_scripts(tmp_path, scripts) == ["lint", "format:check", "typecheck", "build"]
+
+
+def test_ci_scripts_fall_back_to_default_without_workflow(tmp_path):
+    assert local_check.ci_scripts(tmp_path, {"build": "", "lint": "", "dev": ""}) == ["lint", "build"]
+
+
+def test_failed_step_is_last_header():
+    assert local_check.failed_step("### 의존성 설치\nok\n### lint\nok\n### format:check\n[warn] a.ts") == "format:check"
+
+
+def test_format_failure_is_fixed_by_formatter(tmp_path):
+    with patch("local_check.run_format", return_value=["src/a.ts", "src/b.ts"]) as fmt:
+        assert local_check.fix_known_failure(tmp_path, "### format:check\n[warn] src/a.ts") == "서식을 정리했습니다(2개 파일)"
+    fmt.assert_called_once()
