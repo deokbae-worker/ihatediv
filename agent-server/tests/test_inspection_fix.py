@@ -333,3 +333,13 @@ async def test_bot_fix_start_message_names_the_real_cause():
              patch.object(orch.github, "add_comment") as comment:
             await orch._fix_bot_pull("o/r", 4, "b", reason)
         assert expected in comment.call_args_list[0].args[2]
+
+
+@pytest.mark.asyncio
+async def test_auto_inspect_does_not_register_while_new_project_is_being_set_up(monkeypatch):
+    """새 프로젝트 준비 중에는 CI 없음 같은 항목을 이슈로 만들지 않는다 (뼈대 PR과 겹치는 CI를 따로 올려 충돌하지 않게)"""
+    import project_flow
+    findings = [{"level": "경고", "text": "main 브랜치에 CI 검사가 없습니다 (자동 병합의 안전장치가 없음)"}]
+    plan = [{"number": 1, "body": project_flow.plan_body({}, "")}]
+    created, create, _ = await _auto(monkeypatch, _health("o/r", findings), open_issues=plan)
+    assert created == [] and not create.await_count
