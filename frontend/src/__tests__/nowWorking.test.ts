@@ -16,11 +16,16 @@ describe('describeWork', () => {
     expect(describeWork(cur(11, 'development')).target).toEqual({ repo: 'deokbae-worker/CineHouse', id: 11 });
   });
 
-  it('모델 작업이 없으면 PR 수정은 개발자, CI·리뷰 확인은 QA 담당자의 테스트로 말한다', () => {
+  it('모델 작업이 없으면 PR 수정은 개발자, CI 대기는 개발자의 기다림, 자동 QA만 QA 담당자의 테스트로 말한다', () => {
     expect(describeWork({ ...base, fixing: ['deokbae-worker/CineHouse#7'], deliveries: ['deokbae-worker/CineHouse#7'] }).text).toBe(
       '지금은 개발자가 CineHouse#7을 작업 중입니다.'
     );
-    expect(describeWork({ ...base, deliveries: ['deokbae-worker/CineHouse#32'] }).text).toBe('지금은 QA 담당자가 CineHouse#32를 테스트 중입니다.');
+    expect(describeWork({ ...base, deliveries: ['deokbae-worker/CineHouse#7'] }).text).toBe(
+      '지금은 개발자가 CineHouse#7의 CI 결과를 기다리는 중입니다.'
+    );
+    expect(
+      describeWork({ ...base, deliveries: ['deokbae-worker/CineHouse#32'], verifying: ['deokbae-worker/CineHouse#32'] }).text
+    ).toBe('지금은 QA 담당자가 CineHouse#32를 테스트 중입니다.');
   });
 
   it('아무 일도 없으면 쉬고 있다고 하고 이동할 이슈가 없다', () => {

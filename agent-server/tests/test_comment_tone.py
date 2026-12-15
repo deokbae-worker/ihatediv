@@ -25,3 +25,22 @@ def test_fix_rounds_count_after_old_or_new_pr_opened_comment():
 def test_auto_qa_rework_count_includes_old_wording():
     comments = [{"body": "자동 QA: 병합 뒤 기본 브랜치 CI가 실패했습니다."}, {"body": f"{auto_qa.FAILED_NOTE}."}]
     assert auto_qa.rework_count(comments) == 2
+
+
+import pytest
+from unittest.mock import AsyncMock, patch
+
+
+@pytest.mark.asyncio
+async def test_auto_qa_is_listed_as_verifying_while_running():
+    """자동 QA가 도는 동안만 현황의 verifying에 오른다 (대시보드가 QA 담당자의 테스트로 보인다)"""
+    from orchestrator import Orchestrator
+    orch = Orchestrator()
+    seen = []
+
+    async def steps(repo, number):
+        seen.append(orch.status()["verifying"])
+
+    with patch.object(orch, "_auto_qa_steps", side_effect=steps), patch.object(orch.github, "remaining_requests", return_value=None):
+        await orch._run_auto_qa("o/r", 32)
+        assert seen == [["o/r#32"]] and orch.status()["verifying"] == []

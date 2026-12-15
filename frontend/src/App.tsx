@@ -9,6 +9,7 @@ import { ApprovalPanel } from './components/ApprovalPanel';
 import { Secretary } from './components/Secretary';
 import type { AlertTarget } from './services/secretary';
 import { issueAnchor } from './services/format';
+import { fastScrollIntoView, fastScrollTo } from './services/scroll';
 import { api, issueCache, type ApiIssue } from './services/api';
 import { useWebSocket } from './hooks/useWebSocket';
 
@@ -52,8 +53,8 @@ function App() {
       clearInterval(timer);
       setPendingAnchor(null);
       if (!el) return;
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+      // 기본 부드러운 스크롤보다 빠르게 이동한다
+      fastScrollIntoView(el);
       el.focus({ preventScroll: true });
       // 어디로 왔는지 보이도록 잠깐 강조한다
       el.classList.add('nav-target');
@@ -91,8 +92,7 @@ function App() {
 
   // 맨 위로 이동 (동작 줄이기 설정이면 부드러운 스크롤 없이 바로 이동)
   const scrollToTop = () => {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+    fastScrollTo(0);
   };
 
   // 이슈 데이터를 가져온다 (실패하면 null)
@@ -184,7 +184,7 @@ function App() {
           {tab === 'status' ? (
             <div role="tabpanel" id="panel-status" aria-labelledby="tab-status">
               {/* 현황판: 대기 / 작업 / 종료 이슈 수 */}
-              <AgentSummary issues={issues} />
+              <AgentSummary issues={issues} onSelect={anchor => navigate({ tab: 'status', anchor })} />
               {/* 현황판 바로 아래: 누가 무슨 작업을 하고 있는지 실시간으로 */}
               <NowWorking onOpenIssue={(repo, id) => navigate({ tab: 'status', anchor: issueAnchor(repo, id) })} />
 

@@ -105,6 +105,15 @@ class AfterMergeMixin:
 
     async def _run_auto_qa(self, repo: str, issue_number: int):
         """중요도 높음 이슈의 자동 QA: 통과면 종료, 실패면 사유를 남기고 대기로(재작업), 판단할 수 없으면 대표에게"""
+        # 도는 동안 대시보드가 PR 감시(CI 대기)와 구분해 "QA 담당자가 테스트 중"으로 보인다
+        key = self.issue_key(repo, issue_number)
+        self._verifying.add(key)
+        try:
+            await self._auto_qa_steps(repo, issue_number)
+        finally:
+            self._verifying.discard(key)
+
+    async def _auto_qa_steps(self, repo: str, issue_number: int):
         await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{AUTO_QA_STARTED}: 병합된 기본 브랜치의 CI를 확인하고 있어요.")
         try:
             passed, detail = await auto_qa.verify(self.github, repo)
