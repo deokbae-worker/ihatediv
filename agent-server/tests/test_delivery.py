@@ -26,6 +26,9 @@ def make_github(ci_states, feedback_rounds=None, merge=None):
     fb = list(feedback_rounds or [[]])
     gh.get_review_feedback = Mock(side_effect=lambda *a, **k: fb.pop(0) if len(fb) > 1 else fb[0])
     gh.squash_merge_pr = Mock(return_value=merge or {"merged": True, "message": "ok"})
+    # 기본은 워크플로가 없는 저장소 (CI 없음 테스트가 CI 추가 요청을 확인한다)
+    gh.has_workflows = Mock(return_value=False)
+    gh.update_pr_branch = Mock(return_value=True)
     return gh
 
 
@@ -381,3 +384,38 @@ async def test_auto_qa_timeout_is_undecided(monkeypatch):
     gh = Mock(branch_head_sha=Mock(return_value="abcdef1"), get_ci_status=Mock(return_value={"ci": "pending"}))
     passed, _ = await auto_qa.verify(gh, "o/r", sleep=AsyncMock())
     assert passed is None
+
+
+
+@pytest.mark.asyncio
+async def test_workflows_exist_but_ci_did_not_run_stops_without_writing_ci():
+    """워크플로가 있는데 검사가 없으면 CI를 새로 만들라고 하지 않는다 (CineHouse #17: 봇 PR의 ci.yml을 고쳐 버림)"""
+    gh = make_github([NO_CI])
+    gh.has_workflows = Mock(return_value=True)
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert not result.merged and "CI가 돌지 않았습니다" in result.message
+    fixer.assert_not_called()
+    gh.squash_merge_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_conflicting_pr_is_updated_from_base_then_merged():
+    """기본 브랜치와 충돌하면 GitHub가 CI를 돌리지 않으므로 먼저 기본 브랜치를 합쳐 넣는다 (CineHouse #18)"""
+    gh = make_github([OK])
+    conflict = {"head_sha": "abc", "branch": "b", "state": "open", "merged": False, "mergeable": False}
+    fine = {"head_sha": "def", "branch": "b", "state": "open", "merged": False, "mergeable": True}
+    gh.get_pr_info = Mock(side_effect=[conflict] + [fine] * 20)
+    result = await pipeline(gh).run("o/r", 1, 10, "b")
+    gh.update_pr_branch.assert_called_once_with("o/r", 10)
+    assert result.merged
+
+
+@pytest.mark.asyncio
+async def test_conflict_that_cannot_be_updated_stops():
+    gh = make_github([OK])
+    gh.get_pr_info = Mock(return_value={"head_sha": "abc", "branch": "b", "state": "open", "merged": False, "mergeable": False})
+    gh.update_pr_branch = Mock(return_value=False)
+    result = await pipeline(gh).run("o/r", 1, 10, "b")
+    assert not result.merged and "충돌" in result.message
+    gh.squash_merge_pr.assert_not_called()

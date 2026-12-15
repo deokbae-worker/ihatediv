@@ -345,6 +345,31 @@ class GitHubClient:
             self._handle_github_error(e, "Dependabot 경고 켜기")
             raise
 
+    def has_workflows(self, repo: str) -> bool:
+        """기본 브랜치에 GitHub Actions 워크플로 파일이 하나라도 있는지"""
+        try:
+            self._check_rate_limit()
+            contents = self.client.get_repo(repo).get_contents(".github/workflows")
+            files = contents if isinstance(contents, list) else [contents]
+            return any(f.path.endswith((".yml", ".yaml")) for f in files)
+        except GithubException as e:
+            if e.status == 404:
+                return False
+            self._handle_github_error(e, "워크플로 확인")
+            raise
+
+    def update_pr_branch(self, repo: str, pr_number: int) -> bool:
+        """PR 브랜치에 기본 브랜치를 합쳐 넣는다 (GitHub의 Update branch). 충돌로 못 합치면 False"""
+        try:
+            self._check_rate_limit()
+            return bool(self.client.get_repo(repo).get_pull(pr_number).update_branch())
+        except GithubException as e:
+            # 422: 자동으로 합칠 수 없는 충돌
+            if e.status == 422:
+                return False
+            self._handle_github_error(e, "PR 브랜치 갱신")
+            raise
+
     def open_agent_pull(self, repo: str, issue_number: int) -> Optional[Dict[str, Any]]:
         """이 이슈로 에이전트가 올린 열린 PR (브랜치가 agent/issue-번호- 로 시작). 없으면 None"""
         try:

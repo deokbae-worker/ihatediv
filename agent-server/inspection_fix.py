@@ -170,6 +170,11 @@ async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
         if not (p.get("author") or "").endswith("[bot]"):
             left.append(f"#{p['number']} (사람이 연 PR이라 병합·닫기를 대표가 정해야 합니다)")
             continue
+        # 기본 브랜치와 충돌하면 CI가 돌지 않아 결과가 없다: 고치는 쪽(PR 감시)이 먼저 기본 브랜치를 합쳐 넣는다
+        if info.get("mergeable") is False:
+            left.append(f"#{p['number']} (기본 브랜치와 충돌)")
+            failing.append((p["number"], info["branch"]))
+            continue
         ci = (await asyncio.to_thread(github.get_ci_status, repo, info["head_sha"], False)).get("ci")
         if ci != "success":
             left.append(f"#{p['number']} (봇 PR인데 CI가 {ci}라 병합하지 않았습니다)")

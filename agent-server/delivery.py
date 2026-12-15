@@ -47,6 +47,10 @@ NO_CI_REQUEST = (
 )
 
 
+# 충돌 때문에 기본 브랜치를 합쳐 넣는 최대 횟수 (감시 한 번에)
+MAX_BRANCH_UPDATES = 2
+
+
 @dataclass
 class DeliveryResult:
     merged: bool
@@ -88,11 +92,20 @@ class DeliveryPipeline:
         cfg = _cfg()
         seen: Set[int] = set()  # 이미 반영한 CodeRabbit 코멘트 (같은 지적을 다시 고치지 않도록)
         ci_requested = False    # CI 구축을 한 번 요청했는지
+        branch_updates = 0      # 충돌 때문에 기본 브랜치를 합쳐 넣은 횟수
 
         for round_no in range(cfg["max_fix_rounds"] + 1):
             # 사용자가 카드를 다른 단계로 옮겼다면 더 진행하지 않는다
             if self._is_active and not await self._is_active():
                 return DeliveryResult(False, "이슈가 개발 및 배포 단계를 벗어나 감시를 멈췄습니다", round_no, aborted=True)
+
+            # 기본 브랜치와 충돌하면 GitHub가 PR의 CI를 아예 돌리지 않는다: 먼저 기본 브랜치를 합쳐 넣는다
+            info = await asyncio.to_thread(self.github.get_pr_info, repo, pr_number)
+            if info.get("mergeable") is False and not info.get("merged"):
+                if branch_updates >= MAX_BRANCH_UPDATES or not await asyncio.to_thread(self.github.update_pr_branch, repo, pr_number):
+                    return DeliveryResult(False, "기본 브랜치와 충돌해 CI가 돌지 않고, 자동으로 합칠 수도 없어 멈췄습니다", round_no)
+                branch_updates += 1
+                await self._say("기본 브랜치와 충돌해 CI가 돌지 않아, 기본 브랜치를 PR에 합쳐 넣었습니다. CI를 다시 기다립니다.")
 
             checks = await self._wait_for_checks(repo, pr_number)
             if checks.get("merged"):
@@ -104,6 +117,13 @@ class DeliveryPipeline:
 
             # CI가 하나도 없으면 병합하지 않는다. 한 번은 개발 에이전트에게 CI를 만들게 하고, 그래도 없으면 멈춘다
             if checks["ci"] == "none":
+                # 워크플로가 이미 있는데 검사가 없으면 CI를 새로 만들 일이 아니다 (트리거 조건·충돌 등): 손대지 않고 멈춘다
+                if not ci_requested and await asyncio.to_thread(self.github.has_workflows, repo):
+                    return DeliveryResult(
+                        False,
+                        "저장소에 CI 워크플로가 있는데 이 커밋에서는 CI가 돌지 않았습니다. 워크플로의 실행 조건(브랜치·경로)이나 GitHub Actions 설정을 확인해 주세요",
+                        round_no,
+                    )
                 if ci_requested:
                     return DeliveryResult(False, "CI 워크플로를 추가했지만 검사가 나타나지 않아 병합하지 않고 멈췄습니다", round_no)
                 ci_requested = True
