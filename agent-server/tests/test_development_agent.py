@@ -19,6 +19,8 @@ def mock_github_client():
     client = Mock()
     client.get_issue = Mock(return_value={"title": "Test Issue", "body": "Test Body"})
     client.add_labels = Mock()
+    client.get_comments = Mock(return_value=[])
+    client.default_branch = Mock(return_value="main")
     return client
 
 
@@ -220,4 +222,20 @@ async def test_first_development_prompt_includes_repo_structure(development_agen
         await development_agent.execute({"repo": "o/r", "issue_number": 1})
     user = development_agent.llm.chat.call_args[0][0][1]["content"]
     assert "현재 저장소 구조와 설정 파일" in user and "src/api/http.ts" in user
+
+
+def test_issue_context_gives_full_plan_design_and_rework_reasons():
+    """개발 프롬프트용 문맥: 최신 기획·디자인 문서 전문과 모든 재작업 사유 (결과 객체의 "완료" 한 줄이 아니라)"""
+    comments = [
+        {"body": "## 📋 설계 문서\n\n옛 설계"},
+        {"body": "## 📋 설계 문서\n\n" + "새 설계 " * 200},
+        {"body": "## 🎨 디자인 문서\n\n버튼은 초록"},
+        {"body": "## ↩️ 대기로 이동\n\n...\n\n**사유:** 검색이 안 됩니다"},
+        {"body": "🚚 진행 안내"},
+    ]
+    text = DevelopmentAgent._issue_context(comments)
+    assert "새 설계" in text and "옛 설계" not in text
+    assert "버튼은 초록" in text
+    assert "- 검색이 안 됩니다" in text and "반드시 반영" in text
+    assert DevelopmentAgent._issue_context([]) == ""
 

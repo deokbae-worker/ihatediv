@@ -75,6 +75,11 @@ class DevelopmentAgent(BaseAgent):
         # 온보딩 2·3번: 틀 문서를 함께 보여 준다 (에이전트는 맥의 로컬 경로를 읽을 수 없다)
         templates = onboarding.templates_text(step) if step in (2, 3) else ""
         # 지금 저장소에 어떤 파일·설정이 있는지 먼저 보여 준다. 모르면 진입점 같은 필수 파일을 빠뜨리거나 있는 파일과 어긋나게 쓴다
+        # 기획·디자인 문서 전문과 QA 재작업 사유는 이슈 코멘트에서 읽는다 (서버를 다시 켜도 남아 있다)
+        if step == 0:
+            context = self._issue_context(await self.gh("get_comments", repo, issue_number))
+            if context:
+                templates = f"{context}\n\n{templates}".strip()
         if step != 1:
             try:
                 overview = await asyncio.to_thread(self._overview_for, owner, name, os.getenv("GITHUB_TOKEN", ""))
@@ -93,7 +98,8 @@ class DevelopmentAgent(BaseAgent):
                 # 끝에 쉼표를 두면 user가 문자열이 아니라 튜플이 되어 LLM이 400으로 거부한다
                 f"===END_FILE==="
             ),
-            previous_results=task.get('previous_results') or None,
+            # 앞 단계 결과는 위 코멘트 전문으로 대신한다 (결과 객체에는 "완료" 한 줄만 있어 도움이 안 됨)
+            previous_results=None,
         )
 
         if step == 1:
@@ -209,8 +215,10 @@ class DevelopmentAgent(BaseAgent):
                 f"- {f.get('path')}:{f.get('line')} {f.get('body', '')[:600]}" for f in feedback
             ) + "\n\n"
 
+        context = self._issue_context(await self.gh("get_comments", repo, issue_number))
         prompt = (
             f"이슈 #{issue_number}: {issue['title']}\n\n{issue['body'][:1500]}\n\n"
+            f"{context}\n\n"
             f"이 이슈를 구현한 PR에서 아래 문제가 발견됐습니다. 문제를 고치는 변경만 출력하세요.\n\n"
             f"{problems}## 지적된 파일의 현재 내용\n{file_context}\n\n"
             f"고칠 파일의 전체 내용을 아래 형식으로 출력하세요:\n\n===FILE: 파일경로===\n파일내용\n===END_FILE==="
@@ -235,6 +243,30 @@ class DevelopmentAgent(BaseAgent):
             logger.warning(f"PR 수정 푸시 실패: {e}")
             return False
         return True
+
+    # 이슈 코멘트 머리말: 기획·디자인 문서, 대표의 재작업 사유
+    PLAN_HEADER = "## 📋 설계 문서"
+    DESIGN_HEADER = "## 🎨 디자인 문서"
+    REWORK_HEADER = "## ↩️ 대기로 이동"
+    # 문서 하나를 프롬프트에 넣는 최대 글자 수 (모델 문맥을 넘지 않게)
+    DOC_LIMIT = 8000
+
+    @classmethod
+    def _issue_context(cls, comments: List[Dict[str, str]]) -> str:
+        """이슈 코멘트에서 최신 기획·디자인 문서 전문과 지금까지의 재작업 사유를 모은다 (없으면 빈 문자열)"""
+        bodies = [(c.get("body") or "").strip() for c in comments]
+        latest = lambda header: next((b[len(header):].strip() for b in reversed(bodies) if b.startswith(header)), "")
+        parts = []
+        plan, design = latest(cls.PLAN_HEADER), latest(cls.DESIGN_HEADER)
+        if plan:
+            parts.append(f"## 기획(설계) 문서\n{plan[:cls.DOC_LIMIT]}")
+        if design:
+            parts.append(f"## 디자인 문서\n{design[:cls.DOC_LIMIT]}")
+        reasons = [b.split("**사유:**", 1)[1].strip() for b in bodies if b.startswith(cls.REWORK_HEADER) and "**사유:**" in b]
+        if reasons:
+            # 대표가 QA에서 돌려보낸 이유: 이번 작업에서 반드시 고쳐야 한다
+            parts.append("## 대표의 재작업 요청 (반드시 반영)\n" + "\n".join(f"- {r}" for r in reasons))
+        return "\n\n".join(parts)
 
     # 프로젝트가 어떤 도구를 쓰는지 알려 주는 파일들 (CI 명령을 정할 근거)
     MANIFESTS = ["package.json", "pyproject.toml", "requirements.txt", "Makefile", "go.mod", "Cargo.toml", "pom.xml", "build.gradle", "Gemfile"]

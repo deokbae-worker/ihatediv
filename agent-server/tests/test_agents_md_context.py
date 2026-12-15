@@ -19,6 +19,8 @@ def _github(rules=RULES):
     gh.get_agents_md = Mock(return_value=rules)
     gh.add_comment = Mock()
     gh.replace_label_group = Mock()
+    gh.get_comments = Mock(return_value=[])
+    gh.default_branch = Mock(return_value="main")
     return gh
 
 

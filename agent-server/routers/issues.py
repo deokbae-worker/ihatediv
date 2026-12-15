@@ -76,7 +76,7 @@ async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None")
 @router.post("/api/onboarding")
 async def start_onboarding(request: Request, api_key: str = Depends(verify_api_key)):
     """새 프로젝트 온보딩 시작: 저장소 루트 AGENTS.md를 바탕으로 이슈 3개를 순서대로 진행한다"""
-    body = await request.json()
+    body = await common.read_json(request)
     repo = body.get("repo")
     if not repo or "/" not in repo:
         raise HTTPException(status_code=400, detail="repo는 owner/repo 형식이어야 합니다")
@@ -135,7 +135,7 @@ async def _existing_finding_issue(repo: str, key: str):
 @router.post("/api/issues")
 async def create_issue(request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 생성 (저장소별 동적 호출)"""
-    body = await request.json()
+    body = await common.read_json(request)
 
     repo = body.get("repo")  # 형식: "owner/repo"
     title = body.get("title")
@@ -310,7 +310,7 @@ async def get_issue_activity(repo: str, number: int, api_key: str = Depends(veri
 @router.post("/api/update-stage")
 async def update_stage(request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 단계 변경 (드래그 앤 드롭). repo를 보내면 해당 저장소, 없으면 기본 저장소를 사용"""
-    body = await request.json()
+    body = await common.read_json(request)
 
     issue_id = body.get("issue_id")
     new_stage = body.get("stage")
@@ -354,9 +354,8 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             "new_stage": new_stage
         })
 
-        # 에이전트가 있는 단계만 작업 등록. 대기로 직접 옮긴 것은 자동 검토하지 않는다(보류 의도일 수 있음)
-        if new_stage != "pending":
-            common.start_agent(new_stage, issue_id, repo)
+        # 대기로 옮기면 "다시 판단해 달라"는 뜻이므로 대기 검토도 시작한다 (종료는 할 일이 없어 무시된다)
+        common.start_agent(new_stage, issue_id, repo)
 
         logger.info("단계 변경 완료", issue_id=issue_id, new_stage=new_stage)
 
@@ -375,7 +374,7 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
 @router.post("/api/update-priority")
 async def update_priority(request: Request, api_key: str = Depends(verify_api_key)):
     """이슈 중요도 변경 (priority/* 라벨 교체). repo는 필수: 이슈 번호가 저장소마다 겹치기 때문"""
-    body = await request.json()
+    body = await common.read_json(request)
 
     issue_id = body.get("issue_id")
     repo = body.get("repo")
