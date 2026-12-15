@@ -27,6 +27,13 @@ PROTECTED_PATHS: List[str] = [
     "scripts/Caddyfile",
     "agent-server/venv/**",
     "workspaces/**",
+    # 서버가 잠금 파일을 맞출 때 패키지 매니저가 읽어 실행할 수 있는 설정 (모델이 서버에서 코드를 돌리지 못하게)
+    ".pnpmfile.*",
+    "**/.pnpmfile.*",
+    ".yarnrc",
+    ".yarnrc.yml",
+    "**/.yarnrc",
+    "**/.yarnrc.yml",
 ]
 
 # 한 번에 수정할 수 있는 최대 파일 수 (변경 상한)
