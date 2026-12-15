@@ -80,6 +80,7 @@
 - PR 생성 전 아래 검사가 모두 오류 없이 통과해야 합니다.
   - **프론트엔드**: `npm run lint`(oxlint, 경고 0건), `npm test -- --run`, `npm run build`, `npm run test:e2e`(Playwright, API는 테스트 안에서 가짜 응답)
   - **백엔드**: `cd agent-server && venv/bin/python -m pytest tests/`
+  - **흐름을 바꿨으면 리허설**: `python3 scripts/rehearsal.py --name rehearsal-MMDD --items 3`(등록부터 작업 3개 완료까지 실제로 돌려 확인, `docs/DEVELOPMENT.md`)
 
 ---
 

@@ -32,6 +32,13 @@ cp .env.example .env
 uvicorn main:app --reload
 ```
 
+### 리허설 (실제 흐름 끝까지 확인)
+에이전트·서버 흐름을 바꾼 뒤에는 버리는 프로젝트로 등록부터 ROADMAP 작업 N개 완료까지 돌려 본다. 모델이 하나라 도는 동안 다른 프로젝트 작업은 멈춘다.
+```bash
+python3 scripts/rehearsal.py --name rehearsal-MMDD --items 3 --timeout-min 180   # --delete를 붙이면 끝난 뒤 테스트 저장소를 지운다
+```
+단계별 시각·걸린 시간·모델 수정 횟수를 `agent-server/logs/rehearsal-<이름>.md`에 남긴다. 멈춤 표시(멈췄어요·실행하지 못했어요)가 보이면 바로 끝낸다.
+
 ## 2. Git 브랜치 및 커밋 컨벤션
 
 ### 브랜치 전략
