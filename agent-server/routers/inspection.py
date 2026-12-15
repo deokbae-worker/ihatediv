@@ -125,9 +125,13 @@ async def auto_inspect() -> list:
         if repo not in managed:
             continue
         try:
-            merged, _, _ = await inspection_fix.tidy_pulls(orchestrator.github, repo)
+            merged, _, _, failing = await inspection_fix.tidy_pulls(orchestrator.github, repo)
             if merged:
                 logger.info("자동 점검: 봇 PR 병합", repo=repo, pulls=merged)
+            # CI가 실패한 봇 PR은 개발 에이전트가 고쳐 다시 병합을 시도한다 (한 번에 하나씩)
+            for number, branch in failing:
+                if await orchestrator.fix_bot_pull(repo, number, branch):
+                    break
         except Exception as e:
             logger.warning("자동 점검: 봇 PR 정리 실패", repo=repo, error=str(e))
         for f in r["findings"]:

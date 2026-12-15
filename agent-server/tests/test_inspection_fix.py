@@ -211,7 +211,7 @@ async def _auto(monkeypatch, health, managed=("o/r",), open_issues=(), closed_is
     issues_router._recent_findings.clear()
     monkeypatch.setattr(inspection, "_load", AsyncMock(return_value=health))
     monkeypatch.setattr(inspection.common, "all_repos", lambda: list(managed))
-    monkeypatch.setattr(inspection.inspection_fix, "tidy_pulls", AsyncMock(return_value=([], [], [])))
+    monkeypatch.setattr(inspection.inspection_fix, "tidy_pulls", AsyncMock(return_value=([], [], [], [])))
     gh = inspection.orchestrator.github
     monkeypatch.setattr(gh, "get_issues", Mock(side_effect=lambda repo, state="open", *a: list(open_issues if state == "open" else closed_issues)))
     create = AsyncMock(return_value=JSONResponse({"issue": {"number": 21}}))
@@ -245,3 +245,52 @@ async def test_auto_inspect_skips_existing_recently_closed_failed_and_unmanaged(
 
     created, create, _ = await _auto(monkeypatch, _health("o/other", findings[:1]))
     assert created == [] and not create.await_count
+
+
+
+@pytest.mark.asyncio
+async def test_failing_bot_pr_is_reported_for_fixing():
+    gh = _pr_gh(_stale_repo((4, "dependabot[bot]")), {4: "dependabot/npm/vite"}, ci="failure")
+    merged, _, _, failing = await fix.tidy_pulls(gh, "o/r")
+    assert merged == [] and failing == [(4, "dependabot/npm/vite")]
+
+
+@pytest.mark.asyncio
+async def test_fix_bot_pull_runs_one_at_a_time_and_skips_stopped_prs():
+    import asyncio
+    import orchestrator as orch_module
+    orch = Orchestrator()
+    gate = asyncio.Event()
+
+    async def slow_fix(*a):
+        await gate.wait()
+
+    with patch.object(orch.github, "get_comments", return_value=[]), \
+         patch.object(orch, "_fix_bot_pull", side_effect=slow_fix):
+        assert await orch.fix_bot_pull("o/r", 4, "b") is True
+        # 이미 하나가 도는 중이면 다음 봇 PR은 시작하지 않는다
+        assert await orch.fix_bot_pull("o/r", 5, "b") is False
+        gate.set()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+
+    stopped = [{"body": f"{orch_module.BOT_FIX_STOPPED_HEADER}\n\nCI 실패"}]
+    with patch.object(orch.github, "get_comments", return_value=stopped):
+        assert await orch.fix_bot_pull("o/r", 4, "b") is False
+
+
+@pytest.mark.asyncio
+async def test_bot_pr_fix_failure_leaves_stop_marker_on_pr():
+    import orchestrator as orch_module
+    orch = Orchestrator()
+
+    async def fake_run(self, *a, **k):
+        from delivery import DeliveryResult
+        return DeliveryResult(False, "CI 실패가 3번 고친 뒤에도 남아 있어 멈췄습니다")
+
+    with patch.object(orch, "get_agent", return_value=Mock(fix_pull_request=AsyncMock())), \
+         patch("delivery.DeliveryPipeline.run", new=fake_run), \
+         patch.object(orch.github, "add_comment") as comment:
+        await orch._fix_bot_pull("o/r", 4, "dependabot/npm/vite")
+    assert comment.call_args.args[1] == 4
+    assert comment.call_args.args[2].startswith(orch_module.BOT_FIX_STOPPED_HEADER)

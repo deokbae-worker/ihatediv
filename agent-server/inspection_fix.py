@@ -8,6 +8,8 @@
 """
 
 import asyncio
+import json
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -37,8 +39,32 @@ HANDED_OFF_HEADER = "## ✅ 자동 조치"
 
 # 서버가 Dependabot 보안 업데이트를 켠 시각 (저장소 → time.time()).
 # 켠 직후에는 GitHub가 아직 PR을 만들기 전이라, 이 시간 동안은 "PR 없음"을 대표 조치로 보지 않는다
-_security_enabled_at: dict = {}
+# 서버를 다시 켜도 유지되도록 파일에도 남긴다
 SECURITY_UPDATE_GRACE_SECONDS = 86400
+
+
+def _enabled_file() -> str:
+    return os.getenv("SECURITY_ENABLED_FILE", "security_updates_enabled.json")
+
+
+def _load_enabled() -> dict:
+    try:
+        with open(_enabled_file(), encoding="utf-8") as f:
+            return {k: float(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError):
+        return {}
+
+
+def _mark_enabled(repo: str) -> None:
+    _security_enabled_at[repo] = time.time()
+    try:
+        with open(_enabled_file(), "w", encoding="utf-8") as f:
+            json.dump(_security_enabled_at, f)
+    except OSError as e:
+        logger.warning(f"보안 업데이트 켠 시각을 저장하지 못했습니다 (메모리에만 둠): {e}")
+
+
+_security_enabled_at: dict = _load_enabled()
 
 
 def finding_key(text: str) -> str:
@@ -127,7 +153,7 @@ async def handle_start(github: Any, repo: str, key: str) -> tuple:
 
 
 async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
-    """열린 PR 정리 → (병합한 번호, 에이전트 PR 번호, 남은 PR 설명)
+    """열린 PR 정리 → (병합한 번호, 에이전트 PR 번호, 남은 PR 설명, CI가 실패한 봇 PR [(번호, 브랜치)])
 
     min_days보다 오래 열린 PR만 본다. 봇 PR(Dependabot 등)은 CI가 통과했으면 병합하고, 에이전트 PR은 복구 순찰에 맡긴다.
     사람이 연 PR이나 CI가 통과하지 않은 봇 PR은 남긴다.
@@ -135,7 +161,7 @@ async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
     snap = await asyncio.to_thread(github.repo_snapshot, repo)
     now = datetime.now(timezone.utc)
     pulls = [p for p in snap.get("open_pulls", []) if _days_since(p["created_at"], now) >= min_days]
-    merged, agent, left = [], [], []
+    merged, agent, left, failing = [], [], [], []
     for p in pulls:
         info = await asyncio.to_thread(github.get_pr_info, repo, p["number"])
         if info["branch"].startswith("agent/issue-"):
@@ -147,18 +173,20 @@ async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
         ci = (await asyncio.to_thread(github.get_ci_status, repo, info["head_sha"], False)).get("ci")
         if ci != "success":
             left.append(f"#{p['number']} (봇 PR인데 CI가 {ci}라 병합하지 않았습니다)")
+            if ci == "failure":
+                failing.append((p["number"], info["branch"]))
             continue
         result = await asyncio.to_thread(github.squash_merge_pr, repo, p["number"])
         if result.get("merged"):
             merged.append(p["number"])
         else:
             left.append(f"#{p['number']} ({result.get('message')})")
-    return merged, agent, left
+    return merged, agent, left, failing
 
 
 async def _handle_stale_prs(github: Any, repo: str) -> tuple:
     """점검의 "오래 열린 PR" 항목 처리: 정리하고 사람이 볼 PR만 대표에게 넘긴다"""
-    merged, agent, left = await tidy_pulls(github, repo, min_days=STALE_PR_DAYS)
+    merged, agent, left, _failing = await tidy_pulls(github, repo, min_days=STALE_PR_DAYS)
     lines = []
     if merged:
         lines.append("CI가 통과한 봇 PR을 병합했습니다: " + ", ".join(f"#{n}" for n in merged))
@@ -173,7 +201,7 @@ async def _handle_dependency_alerts(github: Any, repo: str) -> tuple:
     """의존성 보안 경고: Dependabot 보안 업데이트를 켜 GitHub가 고치는 PR을 올리게 한다 (자동 점검이 CI 통과한 봇 PR을 병합)"""
     if not await asyncio.to_thread(github.security_updates_enabled, repo):
         await asyncio.to_thread(github.enable_security_updates, repo)
-        _security_enabled_at[repo] = time.time()
+        _mark_enabled(repo)
         return HANDED_OFF, (
             "Dependabot 보안 업데이트를 켰습니다. GitHub가 취약한 의존성을 고치는 PR을 올리면, "
             "자동 점검이 CI 통과를 확인하고 병합합니다. 경고가 남아 있으면 자동 점검이 이슈를 다시 등록합니다."

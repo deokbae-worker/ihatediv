@@ -48,6 +48,9 @@ MAX_RECOVERY_ATTEMPTS = 3
 RECOVERY_GIVE_UP_HEADER = "## ⚠️ 자동 재시도 중단"
 # PR 병합·릴리스가 끝났다는 코멘트 머리말 (복구 순찰이 "개발은 끝났고 다음 칸으로만 못 넘긴 이슈"를 알아보는 표식)
 DEPLOYED_HEADER = "## ✅ 배포 완료"
+# 봇 PR 자동 수정: 감시 목록 키 머리말과, 수정을 포기했다는 PR 코멘트 머리말 (다시 고치지 않는 표식)
+BOT_FIX_PREFIX = "bot:"
+BOT_FIX_STOPPED_HEADER = "## ⚠️ 봇 PR 자동 수정 중단"
 # 대표 확인(QA)을 받는 중요도 라벨과, 그 밖의 이슈를 병합 뒤 자동 종료할 때의 코멘트 머리말
 QA_PRIORITY_LABEL = "priority/높음"
 AUTO_CLOSED_HEADER = "## ✅ 자동 종료"
@@ -404,6 +407,43 @@ class Orchestrator:
             )
         except Exception as e:
             logger.warning(f"자동 재시도 중단 코멘트 실패 (무시): {e}")
+
+    async def fix_bot_pull(self, repo: str, pr_number: int, branch: str) -> bool:
+        """CI가 실패한 봇 PR(Dependabot 등)을 개발 에이전트가 고치고 CI 통과 뒤 병합하게 한다 (시작했으면 True)
+
+        이슈가 없으므로 PR 번호를 이슈 번호로 쓴다 (GitHub에서 PR도 이슈라 코멘트·본문을 그대로 읽고 쓴다).
+        봇 PR 수정은 한 번에 하나만 돌리고, 한 번 중단된 PR은 다시 고치지 않는다.
+        """
+        if any(k.startswith(BOT_FIX_PREFIX) and not job.done() for k, job in self._deliveries.items()):
+            return False
+        key = f"{BOT_FIX_PREFIX}{repo}#{pr_number}"
+        comments = await asyncio.to_thread(self.github.get_comments, repo, pr_number)
+        if any((c.get("body") or "").startswith(BOT_FIX_STOPPED_HEADER) for c in comments):
+            return False
+        job = asyncio.create_task(self._fix_bot_pull(repo, pr_number, branch))
+        self._deliveries[key] = job
+        job.add_done_callback(lambda _j: self._deliveries.pop(key, None))
+        return True
+
+    async def _fix_bot_pull(self, repo: str, pr_number: int, branch: str):
+        from delivery import DeliveryPipeline, DeliveryResult
+
+        async def progress(message: str):
+            await asyncio.to_thread(self.github.add_comment, repo, pr_number, f"🤖 **봇 PR 자동 수정**: {message}")
+
+        await progress("CI가 실패해 개발 에이전트가 고칩니다. CI가 통과하면 병합합니다.")
+        agent = self.get_agent(Stage.DEVELOPMENT)
+        try:
+            result = await DeliveryPipeline(self.github, agent.fix_pull_request, progress, None).run(repo, pr_number, pr_number, branch)
+        except Exception as e:
+            result = DeliveryResult(False, f"수정 중 오류가 났습니다: {e}")
+        if result.merged:
+            logger.info(f"봇 PR 자동 수정 뒤 병합: {repo}#{pr_number}")
+            return
+        await asyncio.to_thread(
+            self.github.add_comment, repo, pr_number,
+            f"{BOT_FIX_STOPPED_HEADER}\n\n{result.message}\n\n자동으로 다시 고치지 않습니다. 업그레이드를 계획해서 직접 진행하거나 PR을 닫아 주세요.",
+        )
 
     def _resume_delivery(self, repo: str, issue_number: int, pr: Dict[str, Any]):
         """열린 에이전트 PR의 감시를 다시 붙인다 (서버 재시작·감시 중단 뒤)"""
