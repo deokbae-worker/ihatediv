@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.54.0 - 2026-12-16
+
+### 변경
+- CodeRabbit 리뷰는 최대 3분만 기다린다(`DELIVERY_REVIEW_TIMEOUT_SECONDS` 기본 600 → 180). 그 안에 온 Critical·Major 지적은 반영하고, 지나면 그때까지 달린 지적만 보고 CI가 통과했으면 병합한다. 리허설에서 리뷰 대기가 PR마다 5~10분 걸려 작업을 느리게 했다(대표 결정)
+
 ## 0.53.0 - 2026-12-15
 
 ### 추가

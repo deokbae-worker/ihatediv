@@ -119,7 +119,7 @@ CI·CodeRabbit 검사 끝날 때까지 대기 ── 제한 시간 넘으면 중
 - **CI가 돌지 않음**: 저장소에 워크플로가 이미 있는데 검사가 없으면 CI를 새로 만들지 않고 멈춘다(CI 추가 요청은 워크플로가 하나도 없는 저장소에만).
 - **중단 조건**: CI 대기 20분 초과, CI 구축을 요청했는데도 검사가 나타나지 않음, 3번 고친 뒤에도 CI 실패가 남음(CI가 통과하고 CodeRabbit 지적만 남았으면 지적은 PR에 남기고 병합한다. 지적은 고칠 때마다 새로 나올 수 있어서다), 충돌 등으로 병합 불가, PR이 병합 없이 닫힘, 수정본을 만들거나 푸시하지 못함. 중단하면 이슈에 사유를 코멘트로 남기고 단계는 그대로 둔다. PR이 열려 있으면 복구 순찰이 감시를 다시 붙인다(같은 단계 3번까지).
 - **사용자가 카드를 다른 단계로 옮기면** 감시는 조용히 멈춘다.
-- 시간·횟수는 환경변수로 조절: `DELIVERY_POLL_SECONDS`(20), `DELIVERY_CI_TIMEOUT_SECONDS`(1200), `DELIVERY_CI_GRACE_SECONDS`(90), `DELIVERY_REVIEW_GRACE_SECONDS`(120), `DELIVERY_REVIEW_TIMEOUT_SECONDS`(600), `DELIVERY_MAX_FIX_ROUNDS`(3).
+- 시간·횟수는 환경변수로 조절: `DELIVERY_POLL_SECONDS`(20), `DELIVERY_CI_TIMEOUT_SECONDS`(1200), `DELIVERY_CI_GRACE_SECONDS`(90), `DELIVERY_REVIEW_GRACE_SECONDS`(120), `DELIVERY_REVIEW_TIMEOUT_SECONDS`(180: CodeRabbit 리뷰는 최대 3분만 기다리고, 그 안에 온 Critical·Major 지적만 반영한다. 2026-12-16 대표 결정), `DELIVERY_MAX_FIX_ROUNDS`(3).
 - **재작업 브랜치**: 개발을 시작할 때 이 이슈의 열린 에이전트 PR(`agent/issue-번호-`)이 있으면 새로 만들지 않고 그 PR을 이어서 감시한다. 없으면 최신 기본 브랜치에서 시각을 붙인 새 브랜치(`agent/issue-번호-제목-월일시분초`)를 만든다(병합된 옛 브랜치를 다시 쓰지 않는다).
 - **알려진 한계**: 모델이 만든 코드가 CI만 통과하면 사람 확인 없이 main에 병합되므로, 저장소의 필수 검사(CI)가 충분한지가 안전장치의 전부다.
 

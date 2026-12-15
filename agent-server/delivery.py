@@ -30,8 +30,9 @@ def _cfg() -> Dict[str, float]:
         "ci_grace": float(os.getenv("DELIVERY_CI_GRACE_SECONDS", "90")),
         # CodeRabbit 검사가 아예 안 보이면(설정 안 됨·한도 초과) 이만큼만 기다리고 넘어간다
         "review_grace": float(os.getenv("DELIVERY_REVIEW_GRACE_SECONDS", "120")),
-        # CodeRabbit 검사가 보이는데 끝나지 않을 때 기다리는 최대 시간
-        "review_timeout": float(os.getenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "600")),
+        # CodeRabbit 검사가 보이는데 끝나지 않을 때 기다리는 최대 시간. 지나면 그때까지 달린 지적만 보고 CI가 통과했으면 병합한다
+        # (리뷰가 PR마다 5~10분 걸려 작업이 느려져 3분으로 줄였다. 2026-12-16 대표 결정)
+        "review_timeout": float(os.getenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "180")),
         "max_fix_rounds": int(os.getenv("DELIVERY_MAX_FIX_ROUNDS", "3")),
     }
 
