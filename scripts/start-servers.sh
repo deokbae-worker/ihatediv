@@ -53,6 +53,13 @@ case "${1:-start}" in
       fi
     done
 
+    # 0. LM Studio 서버 (에이전트가 쓰는 LLM, 포트 1234): 꺼져 있으면 켠다. 모델은 에이전트가 부를 때 JIT로 올라간다
+    LMS="$HOME/.lmstudio/bin/lms"
+    if [ -x "$LMS" ] && ! "$LMS" server status 2>&1 | grep -q "running"; then
+      echo "  → LM Studio 서버 시작 (포트 1234)..."
+      "$LMS" server start --port 1234 >/dev/null 2>&1 || echo "  ⚠️  LM Studio 서버를 켜지 못했습니다 (앱에서 Model Server를 켜 주세요)"
+    fi
+
     # 1. 백엔드 (FastAPI, 포트 8000)
     echo "  → 백엔드 시작 (포트 8000)..."
     cd "$PROJECT_DIR/agent-server"
