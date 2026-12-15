@@ -39,9 +39,11 @@ from task_types import (
 )
 from recovery import RecoveryMixin
 from after_merge import AfterMergeMixin
+from project_flow import ProjectMixin
+import project_flow
 
 
-class Orchestrator(RecoveryMixin, AfterMergeMixin):
+class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
     """에이전트 오케스트레이터 (이슈별 잠금 + QA 단계 대표 확인 + SQLite 캐시 포함)"""
 
     def __init__(self):
@@ -196,6 +198,11 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin):
         # QA 단계: 에이전트 없이 대표에게 화면 확인(종료/대기)을 요청만 한다
         if task.stage == Stage.QA:
             await self._request_qa_check(task, repo)
+            return
+
+        # 프로젝트 계획 이슈는 대기 검토 대신 새 프로젝트 진행(설정 → 뼈대 → 문서 → 작업 이슈)을 백그라운드로 이어 간다
+        if task.stage == Stage.PENDING and await self._is_project_plan(repo, task.issue_number):
+            self.start_project_advance(repo, task.issue_number)
             return
 
         # 점검 이슈는 대기 검토 전에 다시 점검해, 이미 해결됐거나 API로 고칠 수 있으면 개발 없이 끝낸다
@@ -470,6 +477,13 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin):
             except Exception as e:
                 logger.warning(f"온보딩 여부 확인 실패 (일반 분류로 진행): {e}")
         return self.get_agent(task.stage)
+
+    async def _is_project_plan(self, repo: str, issue_number: int) -> bool:
+        try:
+            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+        except Exception:
+            return False
+        return project_flow.is_plan(issue.get("body"))
 
     def get_agent(self, stage: Stage):
         """단계에 해당하는 에이전트 반환 (QA는 사람 단계라 없음)"""

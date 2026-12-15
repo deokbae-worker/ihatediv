@@ -988,3 +988,4 @@ https://ryushin0-macbookpro.tail82a564.ts.net/
 - [x] 검수 3차 1~9(v0.38.0): 병합 뒤 처리 중복·재시작 버그, 한자 정리·재발 방지, 문서 현행화, 자동 점검 요청 절약, 로그 크기 제한, 점검 탭 처리됨 표시, ship.sh, .impeccable 로컬 제외
 - [x] 검수 3차 10~11(v0.38.1): 오케스트레이터 분리(recovery·after_merge·task_types), 점검 탭 지연 로딩
 - [x] 자동 시작·재시작 감시(launchd + watchdog.sh), start-servers가 LM Studio도 켬(v0.39.0)
+- [x] 새 프로젝트 자동 진행(v0.41.0): 등록 창 이슈/프로젝트 탭, 저장소 생성·설정·개발 뼈대·AGENTS.md·문서·ROADMAP 작업 이슈 차례 실행

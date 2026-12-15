@@ -196,6 +196,14 @@ export const api = {
     return data.issue;
   },
 
+  /** 새 프로젝트: 저장소를 만들고 설정 → 개발 뼈대 → 문서 → 작업 이슈까지 서버가 자동으로 진행한다 */
+  async createProject(name: string, isPrivate: boolean, project: ProjectForm): Promise<{ repo: string; issue: CreatedIssue }> {
+    return request('/projects', z.object({ repo: z.string(), issue: createdIssueSchema }), {
+      method: 'POST',
+      body: JSON.stringify({ name, private: isPrivate, description: project.overview, project })
+    });
+  },
+
   /** 단계 변경 (드래그 앤 드롭). 이슈 번호는 저장소마다 겹치므로 repo를 함께 보낸다 */
   async updateStage(repo: string, issueId: number, newStage: string): Promise<void> {
     await request('/update-stage', anyObject, {

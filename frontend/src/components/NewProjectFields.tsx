@@ -9,10 +9,12 @@ interface NewProjectFieldsProps {
   /** 목록에 없는 스택 (쉼표로 구분, 제출할 때 stack에 합친다) */
   extraStack: string;
   onExtraStackChange: (next: string) => void;
+  /** existing: 처음 보는 기존 저장소의 첫 이슈와 함께, create: 프로젝트 탭에서 저장소를 새로 만들 때 */
+  mode?: 'existing' | 'create';
 }
 
 /** 처음 보는 저장소의 첫 이슈에만 보이는 새 프로젝트 양식. 이 값으로 그 저장소의 AGENTS.md를 만든다 */
-export function NewProjectFields({ value, onChange, extraStack, onExtraStackChange }: NewProjectFieldsProps) {
+export function NewProjectFields({ value, onChange, extraStack, onExtraStackChange, mode = 'existing' }: NewProjectFieldsProps) {
   const set = <K extends keyof ProjectForm>(key: K, v: ProjectForm[K]) => onChange({ ...value, [key]: v });
   const toggle = (name: string) =>
     set('stack', value.stack.includes(name) ? value.stack.filter(s => s !== name) : [...value.stack, name]);
@@ -21,8 +23,9 @@ export function NewProjectFields({ value, onChange, extraStack, onExtraStackChan
     <fieldset className="space-y-4 border-2 border-crt-line p-3">
       <legend className="px-1 text-sm text-crt-fg">새 프로젝트 설정</legend>
       <p id="new-project-help" className="text-xs text-crt-dim leading-relaxed">
-        처음 보는 저장소입니다. 아래 내용으로 이 저장소의 AGENTS.md를 만들고 온보딩(문답 → ROADMAP → 기본 문서)을 먼저 진행한 뒤,
-        이 이슈를 자동으로 시작합니다. 저장소에 AGENTS.md가 이미 있으면 그 파일을 그대로 씁니다.
+        {mode === 'create'
+          ? '고른 기술 스택으로 개발 뼈대를 만들고, 아래 내용으로 프로젝트 규칙 문서(AGENTS.md: 10년 차 시니어 개발자 지침 템플릿)를 채웁니다.'
+          : '처음 보는 저장소입니다. 아래 내용으로 이 저장소의 AGENTS.md를 만들고 온보딩(문답 → ROADMAP → 기본 문서)을 먼저 진행한 뒤, 이 이슈를 자동으로 시작합니다. 저장소에 AGENTS.md가 이미 있으면 그 파일을 그대로 씁니다.'}
       </p>
 
       <div>

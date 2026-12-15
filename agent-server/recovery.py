@@ -6,6 +6,7 @@ import asyncio
 from typing import Any, Dict, List
 
 import onboarding
+import project_flow
 from logger import get_logger
 from task_types import (
     AUTO_QA_STARTED, DEPLOYED_HEADER, MAX_RECOVERY_ATTEMPTS, RECOVERY_GIVE_UP_HEADER,
@@ -60,6 +61,8 @@ class RecoveryMixin:
                 continue
             # 온보딩이 끝나면 자동으로 시작될 첫 이슈 번호들 (그 전에는 대기에 두는 것이 정상)
             waiting = {onboarding.parent_of(i.get("body")) for i in issues if onboarding.step_of(i.get("body"))}
+            # ROADMAP 작업 이슈는 앞 차례가 끝날 때까지 기다린다 (한 번에 하나씩)
+            waiting |= project_flow.waiting_items(issues)
             for issue in issues:
                 number = issue["number"]
                 stage = next((l.split("/", 1)[1] for l in issue.get("labels", []) if l.startswith("stage/")), "pending")

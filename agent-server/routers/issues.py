@@ -17,42 +17,19 @@ import onboarding
 from auth import verify_api_key
 from common import logger
 from orchestrator import orchestrator
-from project_setup import ProjectForm, render_agents_md
+import project_flow
+from project_setup import ProjectForm
 from repos import remember_repo
 from websocket import manager
 
 router = APIRouter()
 
 
-async def _commit_agents_md(repo: str, form: ProjectForm) -> str:
-    """양식으로 만든 AGENTS.md를 PR로 올려 병합한다. 이미 있으면 덮어쓰지 않는다 (결과 안내 문구 반환)"""
-    github = orchestrator.github
-    if (await asyncio.to_thread(github.get_agents_md, repo)).strip():
-        return "저장소에 있던 `AGENTS.md`를 그대로 씁니다(양식 내용으로 덮어쓰지 않음)."
-    content = render_agents_md(repo, form)
-    if not content:
-        raise RuntimeError("templates/AGENTS.md 틀을 읽지 못했습니다")
-
-    base = await asyncio.to_thread(github.default_branch, repo)
-    # 다시 시도해도 이름이 겹치지 않도록 시각을 붙인다
-    branch = f"chore/agents-md-{int(time.time())}"
-    await asyncio.to_thread(github.create_branch, repo, base, branch)
-    await asyncio.to_thread(github.put_file, repo, "AGENTS.md", content, "docs: 새 프로젝트 양식으로 AGENTS.md 추가", branch)
-    pr = await asyncio.to_thread(
-        github.create_pr, repo, "docs: 새 프로젝트 양식으로 AGENTS.md 추가",
-        "대시보드의 새 프로젝트 양식(기술 스택, 서비스 개요, 주요 기능, 디자인 레퍼런스)으로 만든 에이전트 규칙입니다.", branch, base
-    )
-    merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
-    if not merged.get("merged"):
-        raise RuntimeError(f"AGENTS.md PR #{pr['number']}을 병합하지 못했습니다: {merged.get('message')}")
-    return f"양식으로 만든 `AGENTS.md`를 PR #{pr['number']}로 올려 병합했습니다."
-
-
 async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None"):
     """처음 보는 저장소의 첫 이슈: AGENTS.md를 준비하고 온보딩을 시작한다. 첫 이슈는 온보딩이 끝나면 자동으로 시작된다"""
     github = orchestrator.github
     try:
-        note = await _commit_agents_md(repo, form) if form else ""
+        note = await project_flow.commit_agents_md(orchestrator.github, repo, form) if form else ""
         issue = await orchestrator.create_onboarding_issue(repo, 1, parent)
         message = (
             "## ⏳ 온보딩 뒤에 시작\n\n"
@@ -71,6 +48,44 @@ async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None")
         await asyncio.to_thread(github.add_comment, repo, parent, message)
     except Exception as e:
         logger.warning("새 프로젝트 안내 코멘트 실패", repo=repo, error=str(e))
+
+
+# 저장소 이름 규칙 (GitHub: 영문·숫자·.-_ 100자 이하)
+_REPO_NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+
+
+@router.post("/api/projects")
+async def create_project(request: Request, api_key: str = Depends(verify_api_key)):
+    """새 프로젝트: 저장소를 만들고, 프로젝트 계획 이슈로 설정 → 개발 뼈대 → 문서 → 작업 이슈까지 자동으로 진행한다"""
+    body = await common.read_json(request)
+    name = (body.get("name") or "").strip()
+    if not _REPO_NAME.match(name) or name in (".", ".."):
+        raise HTTPException(status_code=400, detail="저장소 이름은 영문·숫자·.-_만 100자 이하로 적어 주세요")
+    description = str(body.get("description") or "").strip()[:300]
+    # 기본은 공개 (무료 요금제에서 Actions 시간 제한 없이 쓰고, 나중에 GitHub Pages 배포가 되도록. 2026-12-15 대표 결정)
+    private = bool(body.get("private", False))
+    form_data = body.get("project") if isinstance(body.get("project"), dict) else {}
+    form_data = {**form_data, "overview": form_data.get("overview") or description}
+    ProjectForm.parse(form_data)  # 형식 검사 (모르는 값은 기본값으로 바뀐다)
+
+    try:
+        repo = await asyncio.to_thread(orchestrator.github.create_repo, name, description, private)
+    except Exception as e:
+        logger.error("저장소 생성 실패", name=name, error=str(e))
+        raise HTTPException(status_code=500, detail=f"저장소를 만들지 못했습니다: {e}")
+    remember_repo(repo)
+    try:
+        issue = await asyncio.to_thread(
+            orchestrator.github.create_issue, repo, "[새 프로젝트] 프로젝트 준비와 계획",
+            project_flow.plan_body(form_data, description), ["priority/보통", "stage/pending"],
+        )
+    except Exception as e:
+        logger.error("프로젝트 계획 이슈 생성 실패", repo=repo, error=str(e))
+        raise HTTPException(status_code=500, detail=f"저장소({repo})는 만들었지만 계획 이슈를 만들지 못했습니다: {e}")
+    await manager.broadcast({"type": "issue_created", "repo": repo, "number": issue.get("number")})
+    common.start_agent("pending", issue.get("number"), repo)
+    logger.info("새 프로젝트 시작", repo=repo, issue=issue.get("number"), private=private)
+    return JSONResponse({"status": "success", "repo": repo, "issue": issue})
 
 
 @router.post("/api/onboarding")
