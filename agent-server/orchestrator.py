@@ -229,6 +229,10 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         if task.stage in (Stage.PENDING, Stage.PLANNING, Stage.DEVELOPMENT) and await self._handle_inspection_start(task, repo):
             return
 
+        # ROADMAP 작업은 계획 단계에서 이미 나눈 일이라 모델 대기 검토 없이 규칙으로 단계를 정한다
+        if task.stage == Stage.PENDING and await self._route_plan_item(task, repo):
+            return
+
         agent = await self._agent_for(task, repo)
 
         if not agent:
@@ -535,6 +539,24 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             except Exception as e:
                 logger.warning(f"온보딩 여부 확인 실패 (일반 분류로 진행): {e}")
         return self.get_agent(task.stage)
+
+    async def _route_plan_item(self, task: Task, repo: str) -> bool:
+        """ROADMAP 작업 이슈면 화면 작업은 기획·디자인, 나머지는 개발로 바로 보낸다 (보냈으면 True)"""
+        try:
+            issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
+        except Exception as e:
+            logger.warning(f"작업 이슈 확인 실패 (일반 대기 검토로 진행): {e}")
+            return False
+        if not project_flow.item_of(issue.get("body")):
+            return False
+        next_stage = project_flow.plan_item_stage(issue.get("title", ""))
+        reason = ("화면·디자인이 있는 작업이라 **기획 및 디자인**부터 진행합니다." if next_stage == "planning"
+                  else "화면이 없는 작업(구조·품질·테스트·설정 등)이라 기획 없이 **개발 및 배포**로 바로 보냅니다.")
+        await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, f"## 🧭 대기 검토\n\nROADMAP 작업입니다. {reason}")
+        await asyncio.to_thread(self.github.replace_label_group, repo, task.issue_number, "stage/", f"stage/{next_stage}")
+        await self._notify("agent_finished", task, repo, status="success")
+        await self._advance(task, repo, {"status": "success", "data": {"next_stage": next_stage}})
+        return True
 
     async def _is_project_plan(self, repo: str, issue_number: int) -> bool:
         try:
