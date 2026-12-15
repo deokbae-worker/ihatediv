@@ -35,6 +35,9 @@ def fix_rounds_so_far(comments: List[Dict[str, Any]], pr_number: int) -> int:
         # 해요체로 바꾸기 전 문구("올렸습니다")로 남은 코멘트도 센다
         if f"PR #{pr_number}을 올렸어요" in body or f"PR #{pr_number}을 올렸습니다" in body:
             started, rounds = True, 0
+        # 대표가 카드를 다시 옮겼으면 그 뒤부터 새로 센다
+        if started and body.startswith(MANUAL_RESTART_NOTE):
+            rounds = 0
         m = re.search(r"수정 (\d+)회차", body)
         if started and m:
             rounds = max(rounds, int(m.group(1)))
@@ -51,6 +54,7 @@ load_dotenv()
 
 
 from task_types import (
+    MANUAL_RESTART_NOTE,
     BOT_FIX_STOPPED_HEADER, DEPLOYED_HEADER, MAX_CHAIN_PER_STAGE, MAX_RECOVERY_ATTEMPTS, Stage, Task,
 )
 from recovery import RecoveryMixin

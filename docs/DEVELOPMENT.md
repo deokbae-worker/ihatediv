@@ -8,6 +8,7 @@
 - Node.js 20.x 이상 (LTS 권장)
 - Python 3.11 이상
 - LM Studio 또는 Ollama (LLM 서버)
+- Docker(이 맥은 colima): 개발 에이전트의 **푸시 전 검사**가 모델이 쓴 코드를 컨테이너 안에서만 돌린다. 없으면 검사를 건너뛰고 CI가 확인한다. colima는 홈 폴더만 컨테이너에 연결하므로 작업 폴더(`workspaces/`)는 홈 아래에 둔다
 
 ### 프론트엔드 (React + Vite)
 ```bash

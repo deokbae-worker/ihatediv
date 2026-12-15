@@ -133,16 +133,31 @@ def test_update_stage_success(client, auth_headers):
     """단계 변경 성공 — GitHubClient 메서드 목킹"""
     with patch("main.orchestrator.github.replace_label_group", return_value=["stage/development"]), \
          patch("main.orchestrator.github.set_issue_state"), \
+         patch("main.orchestrator.github.add_comment") as comment, \
          patch("common.start_agent"):
         response = client.post("/api/update-stage", json={
             "issue_id": 1,
             "stage": "development"
         }, headers=auth_headers)
     assert response.status_code == 200
+    # 개발로 옮기면 PR 수정 횟수를 새로 세도록 "다시 진행" 표시를 남긴다
+    from task_types import MANUAL_RESTART_NOTE
+    assert comment.call_args.args[2] == MANUAL_RESTART_NOTE
     data = response.json()
     assert data["status"] == "success"
     assert data["new_stage"] == "development"
     assert data["issue_id"] == 1
+
+
+def test_update_stage_fails_when_restart_note_cannot_be_saved(client, auth_headers):
+    """다시 진행 표시를 남기지 못하면 성공으로 알리지 않고 에이전트도 시작하지 않는다"""
+    with patch("main.orchestrator.github.replace_label_group", return_value=["stage/development"]), \
+         patch("main.orchestrator.github.set_issue_state"), \
+         patch("main.orchestrator.github.add_comment", side_effect=RuntimeError("GitHub 오류")), \
+         patch("common.start_agent") as start:
+        response = client.post("/api/update-stage", json={"issue_id": 1, "stage": "development"}, headers=auth_headers)
+    assert response.status_code == 502 and "다시 진행 표시" in response.json()["detail"]
+    start.assert_not_called()
 
 
 def test_create_issue_saves_priority_label(client, auth_headers):
