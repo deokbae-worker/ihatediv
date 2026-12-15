@@ -54,6 +54,7 @@ async def test_existing_dependabot_prs_are_left_to_auto_merge():
 
 @pytest.mark.asyncio
 async def test_no_fix_pr_with_updates_on_needs_the_boss():
+    fix._security_enabled_at.clear()
     gh = Mock(repo_snapshot=Mock(return_value=ALERTS), security_updates_enabled=Mock(return_value=True))
     outcome, _ = await fix.handle_start(gh, "o/r", "의존성 보안 경고 보통 N건")
     assert outcome == fix.MANUAL
@@ -81,3 +82,15 @@ async def test_dependency_issue_already_in_development_is_handed_off_without_llm
     agent.execute.assert_not_awaited()
     replace.assert_called_once_with("o/r", 15, "stage/", "stage/closed")
     assert fix.HANDED_OFF_HEADER in comment.call_args.args[2]
+
+
+
+@pytest.mark.asyncio
+async def test_right_after_enabling_other_alert_issues_wait_for_dependabot():
+    """보안 업데이트를 켠 직후 같은 저장소의 다른 경고 이슈는 PR이 아직 없어도 대표에게 올리지 않는다 (CineHouse #14·#15)"""
+    fix._security_enabled_at.clear()
+    both = {**HEALTHY, "dependabot_alerts": {"medium": 14, "low": 1}}
+    gh = Mock(repo_snapshot=Mock(return_value=both), security_updates_enabled=Mock(side_effect=[False, True]), enable_security_updates=Mock())
+    first, _ = await fix.handle_start(gh, "o/r", "의존성 보안 경고 낮음 N건")
+    second, note = await fix.handle_start(gh, "o/r", "의존성 보안 경고 보통 N건")
+    assert first == second == fix.HANDED_OFF and "최근에 켰습니다" in note

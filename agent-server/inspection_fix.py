@@ -9,6 +9,7 @@
 
 import asyncio
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -33,6 +34,11 @@ RECHECK_WAITS = (0, 5, 15)
 RESOLVED_HEADER = "## ✅ 점검 해결 확인"
 MANUAL_HEADER = "## 🙋 대표 조치 필요"
 HANDED_OFF_HEADER = "## ✅ 자동 조치"
+
+# 서버가 Dependabot 보안 업데이트를 켠 시각 (저장소 → time.time()).
+# 켠 직후에는 GitHub가 아직 PR을 만들기 전이라, 이 시간 동안은 "PR 없음"을 대표 조치로 보지 않는다
+_security_enabled_at: dict = {}
+SECURITY_UPDATE_GRACE_SECONDS = 86400
 
 
 def finding_key(text: str) -> str:
@@ -167,6 +173,7 @@ async def _handle_dependency_alerts(github: Any, repo: str) -> tuple:
     """의존성 보안 경고: Dependabot 보안 업데이트를 켜 GitHub가 고치는 PR을 올리게 한다 (자동 점검이 CI 통과한 봇 PR을 병합)"""
     if not await asyncio.to_thread(github.security_updates_enabled, repo):
         await asyncio.to_thread(github.enable_security_updates, repo)
+        _security_enabled_at[repo] = time.time()
         return HANDED_OFF, (
             "Dependabot 보안 업데이트를 켰습니다. GitHub가 취약한 의존성을 고치는 PR을 올리면, "
             "자동 점검이 CI 통과를 확인하고 병합합니다. 경고가 남아 있으면 자동 점검이 이슈를 다시 등록합니다."
@@ -177,6 +184,11 @@ async def _handle_dependency_alerts(github: Any, repo: str) -> tuple:
         return HANDED_OFF, (
             "Dependabot이 올린 수정 PR이 있습니다: " + ", ".join(f"#{p['number']}" for p in bot_prs)
             + ". 자동 점검이 CI 통과를 확인하고 병합합니다."
+        )
+    if time.time() - _security_enabled_at.get(repo, 0) < SECURITY_UPDATE_GRACE_SECONDS:
+        return HANDED_OFF, (
+            "Dependabot 보안 업데이트를 최근에 켰습니다. GitHub가 수정 PR을 만드는 중이며, "
+            "자동 점검이 CI 통과를 확인하고 병합합니다. 경고가 남아 있으면 자동 점검이 이슈를 다시 등록합니다."
         )
     return MANUAL, (
         "Dependabot 보안 업데이트가 켜져 있지만 고치는 PR이 없습니다. 고친 버전이 아직 없거나, "
