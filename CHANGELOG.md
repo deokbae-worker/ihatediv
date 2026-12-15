@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.54.4 - 2026-12-16
+
+### 수정
+- 새 프로젝트 설정에서 Dependabot 보안 업데이트를 켜면서 켠 시각을 남기지 않아, 자동 점검이 Dependabot의 수정 PR을 24시간 기다리지 않고 의존성 보안 경고를 곧바로 "대표 조치 필요"(QA)로 올리던 문제(라이브 CineHouse #35): 설정 단계에서도 켠 시각을 기록한다
+
 ## 0.54.3 - 2026-12-16
 
 ### 수정

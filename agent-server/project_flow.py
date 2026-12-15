@@ -16,6 +16,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import onboarding
+import inspection_fix
 import mac_notify
 from logger import get_logger
 from task_types import Stage, normalize_header
@@ -227,6 +228,9 @@ class ProjectMixin:
                 try:
                     await asyncio.to_thread(fn, repo)
                     notes.append(f"- {label}를 켰어요.")
+                    if fn == github.enable_security_updates:
+                        # 켠 시각을 남겨야 자동 점검이 Dependabot의 수정 PR을 24시간 기다린다 (없으면 곧바로 "대표 조치 필요"로 올렸다)
+                        inspection_fix.mark_security_updates_enabled(repo)
                 except Exception as e:
                     notes.append(f"- {label}를 켜지 못했어요: {e} (자동 점검이 다시 시도해요)")
             await self._say(repo, issue_number, SETUP_DONE, "\n".join(notes))
