@@ -69,7 +69,7 @@
 - **양식**: 서비스 개요, 기술 스택 체크박스(프레임워크 React·Next.js·Vue / 스타일 Tailwind CSS·Sass·vanilla-extract / 백엔드 Next.js Route Handlers·Supabase·PostgreSQL / 테스트 Vitest·Playwright / 배포 Vercel·Netlify·Cloudflare Pages·GitHub Pages), 기타 스택, 패키지 매니저, 주요 기능, 디자인 레퍼런스, 외부 API(이름·문서 주소). 틀은 `templates/AGENTS.md`이며 모델 없이 값만 채운다(백엔드를 고르면 역할은 풀스택 개발자이고 ROADMAP에 API·DB·인증 작업이 들어가며, 안 고르면 프론트엔드 개발자이고 서버가 필요한 기능은 목 데이터로 만든다. 검사 명령은 패키지 매니저와 고른 도구로 정함). 외부 API 칸에는 키를 받지 않는다: 양식 값은 공개 저장소의 계획 이슈·AGENTS.md에 남으므로 서버가 키처럼 보이는 값(영문·숫자가 섞인 20자 이상)을 `[키 삭제됨]`으로 바꾸고, 코드는 키를 환경변수로 읽는다(실제 키는 대표가 배포처·GitHub Secrets에 넣음). 언어는 TypeScript로 고정이라 고르지 않아도 서버가 넣고, 상태·데이터 라이브러리는 작업하면서 정한다. 빈 칸은 "작업하면서 정합니다"로 들어간다(기존 저장소는 규칙 문답에서 채운다).
 - **프로젝트 문서 이슈**: 본문 맨 위 표식 `<!-- onboarding:n parent:N -->`로 단계와 기다리는 첫 이슈를 기억한다. 문서만 만드는 단계라 PR이 병합되면 **QA 없이 닫고** 다음 단계로 넘어간다. QA 대기 패널에서 직접 종료해도 같은 순서로 이어진다.
   1. **문답**: 기획 및 디자인 담당자가 AGENTS.md를 읽고 질문(최대 3차, 이슈 코멘트) → QA 대기 패널 답변 칸에 적고 **대기** → 더 물을 것이 없으면 개발 및 배포 단계가 문답을 AGENTS.md `## 문답 기록`에 덧붙이는 PR을 만든다(모델 없이 그대로 옮김).
-  2. **ROADMAP**: `templates/ROADMAP.md` 틀로 `docs/ROADMAP.md` 작성.
+  2. **ROADMAP**: `templates/ROADMAP.md` 틀로 `docs/ROADMAP.md` 작성. 백엔드를 골랐으면 서버 작업을 `@backend` 담당으로 공수·일정에 넣고, 안 골랐으면 목 데이터로 만든다고 적는다.
   3. **기본 문서**: 틀 4종 + `CLAUDE.md`(`@AGENTS.md` 고정)를 v0.1.0 기준으로 생성, DEPLOYMENT·DEVELOPMENT는 `docs/`.
 - **실패하면**: AGENTS.md PR을 병합하지 못하는 등 준비가 실패하면 첫 이슈에 사유를 남긴다. 원인을 해결한 뒤 카드를 기획 및 디자인으로 옮기면 문서 작성 없이 시작한다.
 - 끄려면 `ONBOARDING_AUTO=0`(첫 이슈를 바로 대기 검토). 문서 작성만 따로 시작하려면 `POST /api/onboarding`.

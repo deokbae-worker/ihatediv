@@ -51,6 +51,12 @@ def test_marker_carries_parent_issue():
     assert onboarding.parent_of(onboarding.issue_spec(1)["body"]) == 0
 
 
+def test_roadmap_step_asks_backend_tasks_with_owner_and_estimate():
+    """ROADMAP 지시는 백엔드가 있으면 서버 작업을 @backend 담당으로 공수·일정에 넣게 한다"""
+    body = onboarding.issue_spec(2)["body"]
+    assert "@backend" in body and "공수(MD)" in body and "목 데이터" in body
+
+
 @pytest.mark.asyncio
 async def test_finish_onboarding_creates_next_then_starts_first_issue():
     """1·2단계가 끝나면 다음 온보딩을(첫 이슈 번호를 이어 받아), 3단계가 끝나면 기다리던 첫 이슈를 시작한다"""
