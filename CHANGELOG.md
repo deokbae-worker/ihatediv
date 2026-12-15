@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.41.7 - 2026-12-15
+
+### 수정
+- WORKFLOW 문서의 프로젝트 양식 설명에 남아 있던 언어·상태 데이터 묶음과 옛 빈 칸 안내를 현재 양식에 맞췄다
+
 ## 0.41.6 - 2026-12-15
 
 ### 변경
