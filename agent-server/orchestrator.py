@@ -14,7 +14,7 @@ ihatediv Agent Orchestrator
 import asyncio
 import time
 from dotenv import load_dotenv
-from typing import Dict, Any, Optional, Set
+from typing import Dict, Any, List, Optional, Set
 import onboarding
 from llm.client import LLMClient
 from git_client.client import GitHubClient
@@ -23,6 +23,21 @@ from logger import get_logger
 
 # print 대신 구조화 로거로 남겨 logs/backend.log에서 찾을 수 있게 한다
 logger = get_logger("orchestrator")
+
+
+def fix_rounds_so_far(comments: List[Dict[str, Any]], pr_number: int) -> int:
+    """이 PR을 올린 뒤 남긴 "수정 N회차" 코멘트 중 가장 큰 N (없으면 0)"""
+    import re
+    started = False
+    rounds = 0
+    for c in comments:
+        body = c.get("body") or ""
+        if f"PR #{pr_number}을 올렸습니다" in body:
+            started, rounds = True, 0
+        m = re.search(r"수정 (\d+)회차", body)
+        if started and m:
+            rounds = max(rounds, int(m.group(1)))
+    return rounds
 
 # 라우터·테스트가 orchestrator에서 가져다 쓰는 이름 (작업 정의는 task_types로 옮겼다)
 __all__ = [
@@ -75,6 +90,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
 
         # "대표 조치 필요"로 QA에 올린 이슈 (QA 요청 안내 문구를 바꾸는 데 쓴다)
         self._manual_qa: Set[str] = set()
+        # 모델이 PR을 고치는 중인 이슈 ("저장소#번호")
+        self._fixing: Set[str] = set()
         # 복구 순찰이 다시 시작한 횟수 ("저장소#번호:단계" → 횟수). 단계가 바뀌면 그 이슈 기록을 지운다
         self._recovery_attempts: Dict[str, int] = {}
 
@@ -89,6 +106,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             "current": self._current,
             "queued": sorted(queued),
             "deliveries": [k for k, job in self._deliveries.items() if not job.done()],
+            # 지금 모델이 PR을 고치는 중인 이슈 (서버 재시작 보호가 이것도 작업 중으로 본다)
+            "fixing": sorted(self._fixing),
             "delivery_since": dict(self._delivery_since),
             "github_remaining": self.github.remaining_requests(),
         }
@@ -271,6 +290,19 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
 
         await self._advance(task, repo, result)
 
+    def tracked_fixer(self, repo: str, issue_number: int, fixer):
+        """고치는 동안 "고치는 중"으로 표시하는 수정 함수 (서버 재시작 보호와 현황에 쓴다)"""
+        key = self.issue_key(repo, issue_number)
+
+        async def run(*args, **kwargs):
+            self._fixing.add(key)
+            try:
+                return await fixer(*args, **kwargs)
+            finally:
+                self._fixing.discard(key)
+
+        return run
+
     async def _report_failure(self, task: Task, repo: str, message: str):
         """단계 실행이 실패한 이유를 이슈 코멘트로 남긴다 (서버 로그를 열어 보지 않아도 알 수 있도록)"""
         try:
@@ -340,13 +372,28 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
             return "stage/development" in issue.get("labels", [])
 
+        # 프로젝트 문서 이슈(초기 세팅)의 PR은 CodeRabbit을 기다리지 않고 CI만 보고 병합한다
+        # 조회에 실패해도 감시는 기본값(리뷰 기다림, 0회차부터)으로 진행한다
+        try:
+            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+            use_review = not onboarding.step_of(issue.get("body"))
+        except Exception as e:
+            logger.warning(f"PR 감시: 이슈 조회 실패 (리뷰를 기다리는 기본값으로): {e}")
+            use_review = True
+        start_round = 0
         if data.get("resumed"):
+            # 앞서 고친 횟수부터 이어 센다 (서버를 다시 켤 때마다 1회차로 돌아가 끝없이 고치지 않게)
+            try:
+                start_round = fix_rounds_so_far(await asyncio.to_thread(self.github.get_comments, repo, issue_number), data["pr_number"])
+            except Exception as e:
+                logger.warning(f"PR 감시: 지난 수정 횟수를 읽지 못했습니다 (0부터): {e}")
             await progress(f"PR #{data['pr_number']} 감시를 이어서 합니다 (서버가 다시 켜졌거나 감시가 멈췄던 PR).")
         else:
-            await progress(f"PR #{data['pr_number']}을 올렸습니다. CI와 CodeRabbit 리뷰를 기다립니다.")
-        pipeline = DeliveryPipeline(self.github, agent.fix_pull_request, progress, is_active)
+            what = "CI를 기다립니다(초기 세팅이라 리뷰는 기다리지 않음)" if not use_review else "CI와 CodeRabbit 리뷰를 기다립니다"
+            await progress(f"PR #{data['pr_number']}을 올렸습니다. {what}.")
+        pipeline = DeliveryPipeline(self.github, self.tracked_fixer(repo, issue_number, agent.fix_pull_request), progress, is_active, use_review=use_review)
         try:
-            result = await pipeline.run(repo, issue_number, data["pr_number"], data["branch"])
+            result = await pipeline.run(repo, issue_number, data["pr_number"], data["branch"], start_round=start_round)
         except Exception as e:
             result = DeliveryResult(False, f"감시 중 오류가 났습니다: {e}")
 
@@ -417,10 +464,14 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         """끝난 온보딩 이슈의 다음 차례: 다음 온보딩 이슈를 만들고, 마지막이면 기다리던 첫 이슈를 시작한다"""
         parent = onboarding.parent_of(body)
         following = onboarding.next_step(body)
+        # 새 프로젝트 흐름은 기본 문서(3단계)를 서버가 이미 만들었으므로 ROADMAP(2단계)이 마지막이다
+        last = onboarding.step_of(body) == onboarding.LAST_STEP
+        if following == onboarding.LAST_STEP and parent and await self._is_project_plan(repo, parent):
+            following, last = 0, True
         if following:
             await self.create_onboarding_issue(repo, following, parent)
             return
-        if onboarding.step_of(body) == onboarding.LAST_STEP and parent:
+        if last and parent:
             try:
                 await asyncio.to_thread(
                     self.github.add_comment, repo, parent,

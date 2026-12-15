@@ -3,6 +3,18 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.42.0 - 2026-12-15
+
+### 변경 (단계별 소요 시간 단축)
+- CodeRabbit 지적 중 **Critical·Major만** 고친다. Minor·Trivial은 PR에 남겨 두고 수정 회차를 쓰지 않는다(test-repo 기본 문서 PR에서 사소한 지적 16→25건을 고치느라 25분 넘게 걸림)
+- 초기 세팅 PR(개발 뼈대, 프로젝트 문서 이슈의 PR)은 CodeRabbit을 기다리지 않고 CI가 통과하면 병합한다(뼈대 PR에서 CI 23초 뒤 리뷰를 8분 반 기다림)
+- 새 프로젝트의 기본 문서 5종(README·CHANGELOG·CLAUDE·DEVELOPMENT·DEPLOYMENT)은 서버가 양식과 package.json으로 만들어 한 PR로 병합한다(`project_docs.py`). 모델은 ROADMAP만 쓰고 기본 문서 단계를 건너뛴다
+- 새 저장소에 `.coderabbit.yaml`(한국어, chill, 잠금 파일·문서 제외)을 넣는다
+
+### 수정
+- 서버를 다시 켜 PR 감시를 이어 갈 때 수정 횟수가 1회차로 돌아가, 재시작이 잦으면 끝없이 고치던 문제. 그 PR에서 앞서 고친 횟수부터 센다
+- 모델이 PR을 고치는 중에도 서버 재시작 보호가 작업 없음으로 보던 문제. `/api/status`에 `fixing`을 넣고 `start-servers.sh`가 이것도 작업 중으로 본다
+
 ## 0.41.8 - 2026-12-15
 
 ### 수정

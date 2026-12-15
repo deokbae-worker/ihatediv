@@ -419,3 +419,53 @@ async def test_conflict_that_cannot_be_updated_stops():
     result = await pipeline(gh).run("o/r", 1, 10, "b")
     assert not result.merged and "충돌" in result.message
     gh.squash_merge_pr.assert_not_called()
+
+
+def _rabbit(cid, severity):
+    icon = '<picture><img src="x"></picture>'
+    return {"id": cid, "path": "a.py", "line": 1, "body": f"<!-- coderabbit-ai-generated:v1 -->\n\n**{icon} {severity}** · **Area**\n\n**Fix it.**"}
+
+
+def test_only_critical_and_major_review_comments_are_fixed():
+    """CodeRabbit 지적 중 Critical·Major만 고친다 (Minor 이하는 PR에 남겨 둠). 심각도가 없으면 중요하다고 본다"""
+    from delivery import important_feedback
+    feedback = [_rabbit(1, "Minor"), _rabbit(2, "Major"), _rabbit(3, "Critical"), _rabbit(4, "Trivial"),
+                {"id": 5, "path": "a.py", "line": 1, "body": "심각도 표시 없는 지적"}]
+    assert [f["id"] for f in important_feedback(feedback)] == [2, 3, 5]
+
+
+@pytest.mark.asyncio
+async def test_minor_only_feedback_merges_without_fix_round():
+    gh = make_github([OK], feedback_rounds=[[_rabbit(1, "Minor"), _rabbit(2, "Trivial")]])
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert result.merged and fixer.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_setup_pr_does_not_wait_for_or_act_on_review():
+    """초기 세팅 PR(뼈대·문서)은 CodeRabbit을 기다리지 않고 CI가 통과하면 병합한다"""
+    pending_review = {"ci": "success", "review": "pending", "failures": []}
+    gh = make_github([pending_review], feedback_rounds=[[_rabbit(1, "Major")]])
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer, use_review=False).run("o/r", 1, 10, "b")
+    assert result.merged and fixer.await_count == 0
+    gh.get_review_feedback.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_resumed_watch_keeps_counting_fix_rounds():
+    """서버를 다시 켜 이어 갈 때는 앞서 고친 횟수부터 센다 (재시작마다 1회차로 돌아가 끝없이 고치지 않게)"""
+    gh = make_github([FAIL])
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b", start_round=2)  # 한도 2(테스트 설정)
+    assert not result.merged and fixer.await_count == 0
+
+
+def test_fix_rounds_so_far_counts_after_the_pr_was_opened():
+    from orchestrator import fix_rounds_so_far
+    comments = [{"body": "PR #5을 올렸습니다."}, {"body": "수정 1회차: …"}, {"body": "수정 2회차: …"},
+                {"body": "PR #7을 올렸습니다."}, {"body": "수정 1회차: …"}]
+    assert fix_rounds_so_far(comments, 5) == 2
+    assert fix_rounds_so_far(comments, 7) == 1
+    assert fix_rounds_so_far(comments, 9) == 0
