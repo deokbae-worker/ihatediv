@@ -32,6 +32,8 @@ export function Secretary({ issues, wsDown, onNavigate }: SecretaryProps) {
   const [now, setNow] = useState(() => Date.now());
   const panelId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
+  // 비서 버튼과 알림 목록을 감싼 영역 (이 밖을 누르면 목록을 닫는다)
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -76,6 +78,16 @@ export function Secretary({ issues, wsDown, onNavigate }: SecretaryProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
+  // 열린 상태에서 비서 영역 밖을 누르면 닫는다 (초점은 누른 곳에 그대로 둔다)
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (rootRef.current && e.target instanceof Node && !rootRef.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open]);
+
   const alerts = secretaryAlerts({ issues, status, statusFailed, wsDown, now, health });
 
   // 알림을 누르면 패널을 닫고 해당 위치로 이동한다
@@ -86,7 +98,7 @@ export function Secretary({ issues, wsDown, onNavigate }: SecretaryProps) {
   const summary = alerts.length === 0 ? '알릴 문제가 없습니다' : `알림 ${alerts.length}건`;
 
   return (
-    <div className="fixed left-4 sm:left-6 lg:left-8 z-40" style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}>
+    <div ref={rootRef} className="fixed left-4 sm:left-6 lg:left-8 z-40" style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}>
       {open && (
         <section
           id={panelId}
