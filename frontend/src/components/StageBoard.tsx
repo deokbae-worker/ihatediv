@@ -2,7 +2,7 @@ import { useState, useEffect, type Dispatch, type SetStateAction } from 'react';
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/react';
 import { api, type ApiIssue, type IssuePriority } from '../services/api';
 import { IssueDetailModal } from './IssueDetailModal';
-import { displayRepo, issueRef } from '../services/format';
+import { displayRepo, issueAnchor, issueRef } from '../services/format';
 import { STAGE_NAMES } from '../services/stages';
 
 
@@ -89,6 +89,9 @@ function Card({ issue, saving, onOpen }: CardProps) {
   return (
     <div
       ref={ref}
+      // 비서 알림에서 이 카드로 이동할 수 있게 id를 두고, 이동하면 초점을 받는다
+      id={issueAnchor(issue.repo, issue.id)}
+      tabIndex={-1}
       className={`p-3 mb-2 transition-all border border-crt-line ${isDragging ? 'opacity-30' : 'hover:bg-crt-line/10'}`}
       role="group"
       aria-label={`이슈 ${issueRef(issue.repo, issue.id)}: ${issue.title}`}

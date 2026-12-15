@@ -325,6 +325,13 @@ body::after {
   text-shadow: var(--glow-strong);
 }
 
+/* 비서 알림으로 이동한 카드를 잠깐 강조한다 (2초 뒤 App이 클래스를 뗀다) */
+.nav-target {
+  outline: 3px solid var(--phosphor);
+  outline-offset: 4px;
+  box-shadow: 0 0 1.5rem rgb(var(--glow-rgb) / 0.45);
+}
+
 /*
  * 7. 모달 리사이즈 방지
  *

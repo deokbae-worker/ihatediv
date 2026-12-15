@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type PendingApproval } from '../services/api';
-import { issueRef } from '../services/format';
+import { issueRef, QA_ANCHOR } from '../services/format';
 
 // 저장소를 아는 요청은 "저장소#번호", 모르면 "#번호"로 부른다
 const approvalRef = (a: PendingApproval) => (a.repo ? issueRef(a.repo, a.issue_number) : `#${a.issue_number}`);
@@ -78,7 +78,7 @@ export function ApprovalPanel() {
   if (approvals.length === 0 && !message) return null;
 
   return (
-    <section className="px-4 sm:px-6 lg:px-8" aria-label="QA 대기">
+    <section id={QA_ANCHOR} tabIndex={-1} className="px-4 sm:px-6 lg:px-8" aria-label="QA 대기">
       <div className="border-2 border-crt-line p-4">
         <h2 className="text-base font-semibold mb-2">QA 대기 ({approvals.length})</h2>
         <ul className="space-y-6">

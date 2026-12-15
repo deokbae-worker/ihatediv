@@ -1,12 +1,20 @@
-import type { ApiIssue, ServerStatus } from './api';
-import { issueRef } from './format';
+import type { ApiIssue, RepoHealth, ServerStatus } from './api';
+import { displayRepo, issueAnchor, issueRef, QA_ANCHOR, repoAnchor } from './format';
 import { AGENT_STAGES, STAGE_NAMES } from './stages';
 
-export type AlertKind = '이상' | '긴급' | '병목';
+export type AlertKind = '이상' | '긴급' | '병목' | '점검';
+
+/** 알림을 누르면 열 탭과 그 안에서 이동할 요소 id */
+export interface AlertTarget {
+  tab: 'status' | 'inspect';
+  anchor: string;
+}
 
 export interface SecretaryAlert {
   kind: AlertKind;
   text: string;
+  /** 이동할 곳 (서버·연결 문제처럼 갈 곳이 없으면 없음) */
+  target?: AlertTarget;
 }
 
 // 에이전트 한 단계가 이 시간(분)을 넘겨 실행 중이면 지연으로 본다
@@ -28,12 +36,15 @@ interface SecretaryInput {
   wsDown: boolean;
   /** 현재 시각(ms). 테스트에서 고정하려고 받는다 */
   now: number;
+  /** 저장소 점검 결과 (아직 못 받았으면 null) */
+  health?: RepoHealth | null;
 }
 
 /** 비서가 알릴 내용을 이상 → 긴급 → 병목 순으로 모은다 */
-export function secretaryAlerts({ issues, status, statusFailed, wsDown, now }: SecretaryInput): SecretaryAlert[] {
+export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, health }: SecretaryInput): SecretaryAlert[] {
   const alerts: SecretaryAlert[] = [];
   const ref = (i: ApiIssue) => issueRef(i.repo, i.id);
+  const toIssue = (repo: string, id: number): AlertTarget => ({ tab: 'status', anchor: issueAnchor(repo, id) });
 
   // 이상: 서버·모델·연결 문제는 모든 작업을 멈추게 하므로 맨 위에 둔다
   if (statusFailed) alerts.push({ kind: '이상', text: '에이전트 서버에서 현황을 받지 못했습니다. 서버가 켜져 있는지 확인해 주세요.' });
@@ -46,9 +57,14 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now }: S
 
   // 긴급: 대표가 직접 해야 할 일과 중요도 높은 이슈
   const qa = issues.filter(i => i.stage === 'qa');
-  if (qa.length > 0) alerts.push({ kind: '긴급', text: `QA 확인을 기다리는 이슈 ${qa.length}건: ${qa.map(ref).join(', ')}` });
+  if (qa.length > 0) {
+    alerts.push({ kind: '긴급', text: `QA 확인을 기다리는 이슈 ${qa.length}건: ${qa.map(ref).join(', ')}`, target: { tab: 'status', anchor: QA_ANCHOR } });
+  }
   const high = issues.filter(i => i.priority === '높음' && i.stage !== 'closed');
-  if (high.length > 0) alerts.push({ kind: '긴급', text: `중요도 높음 이슈 ${high.length}건: ${high.map(ref).join(', ')}` });
+  // 여러 건이면 첫 이슈 카드로 이동한다
+  if (high.length > 0) {
+    alerts.push({ kind: '긴급', text: `중요도 높음 이슈 ${high.length}건: ${high.map(ref).join(', ')}`, target: toIssue(high[0].repo, high[0].id) });
+  }
 
   if (status) {
     // 병목: 오래 실행 중인 단계
@@ -56,7 +72,7 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now }: S
     if (cur) {
       const minutes = Math.floor((now / 1000 - cur.started_at) / 60);
       if (minutes >= SLOW_RUN_MINUTES) {
-        alerts.push({ kind: '병목', text: `${issueRef(cur.repo, cur.issue)}의 ${STAGE_NAMES[cur.stage] ?? cur.stage} 단계가 ${minutes}분째 실행 중입니다.` });
+        alerts.push({ kind: '병목', text: `${issueRef(cur.repo, cur.issue)}의 ${STAGE_NAMES[cur.stage] ?? cur.stage} 단계가 ${minutes}분째 실행 중입니다.`, target: toIssue(cur.repo, cur.issue) });
       }
     }
     // 병목: 오래 걸리는 PR 감시 (CI 대기가 길거나 수정 라운드를 반복 중)
@@ -64,15 +80,22 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now }: S
       const minutes = Math.floor((now / 1000 - since) / 60);
       if (minutes >= SLOW_DELIVERY_MINUTES) {
         const [r, n] = key.split('#');
-        alerts.push({ kind: '병목', text: `${issueRef(r, Number(n))}의 PR 감시(CI·리뷰 반영)가 ${minutes}분째 진행 중입니다.` });
+        alerts.push({ kind: '병목', text: `${issueRef(r, Number(n))}의 PR 감시(CI·리뷰 반영)가 ${minutes}분째 진행 중입니다.`, target: toIssue(r, Number(n)) });
       }
     }
     // 병목: 에이전트 단계에 있는데 실행·대기·PR 감시 어디에도 없는 이슈 (서버 재시작 등으로 흐름이 끊김)
     const active = new Set([...status.queued, ...status.deliveries, ...(cur ? [`${cur.repo}#${cur.issue}`] : [])]);
     const stalled = issues.filter(i => AGENT_STAGES.has(i.stage) && !active.has(`${i.repo}#${i.id}`));
     for (const i of stalled) {
-      alerts.push({ kind: '병목', text: `${ref(i)}이(가) ${STAGE_NAMES[i.stage]} 칸에 있지만 처리 중인 작업이 없습니다. 칸을 다시 옮겨 시작해 주세요.` });
+      alerts.push({ kind: '병목', text: `${ref(i)}이(가) ${STAGE_NAMES[i.stage]} 칸에 있지만 처리 중인 작업이 없습니다. 칸을 다시 옮겨 시작해 주세요.`, target: toIssue(i.repo, i.id) });
     }
+  }
+
+  // 점검: 심각·경고 등급 저장소 (주의는 급하지 않아 점검 탭에서만 본다). 누르면 점검 탭의 그 저장소로 간다
+  for (const r of health?.repos ?? []) {
+    if (r.level !== '심각' && r.level !== '경고') continue;
+    const first = r.findings[0]?.text ?? '';
+    alerts.push({ kind: '점검', text: `${displayRepo(r.repo)} ${r.level}: ${first}`, target: { tab: 'inspect', anchor: repoAnchor(r.repo) } });
   }
 
   return alerts;

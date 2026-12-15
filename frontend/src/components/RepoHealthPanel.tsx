@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, HEALTH_LEVELS, type HealthLevel, type RepoHealth } from '../services/api';
-import { displayRepo } from '../services/format';
+import { displayRepo, repoAnchor } from '../services/format';
 
 // 등급 색: 심각 빨강, 경고 주황, 주의 노랑, 정상 기본 초록 (어두운 바탕에서 대비 4.5:1 이상인 400 단계)
 const LEVEL_CLASS: Record<HealthLevel, string> = {
@@ -90,7 +90,7 @@ export function RepoHealthPanel() {
 
       <ul className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {data.repos.map(r => (
-          <li key={r.repo} className="border-2 border-crt-line p-4 space-y-3">
+          <li key={r.repo} id={repoAnchor(r.repo)} tabIndex={-1} className="border-2 border-crt-line p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-base font-semibold">
                 <a href={r.url} target="_blank" rel="noreferrer" className="underline">

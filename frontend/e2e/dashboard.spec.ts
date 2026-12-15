@@ -90,3 +90,10 @@ test('점검 탭에서 저장소 등급을 보고, 스크롤해도 탭이 위에
   expect(box && box.y).toBeLessThan(120);
 });
 
+test('비서의 점검 알림을 누르면 점검 탭의 해당 저장소로 이동해 초점을 준다', async ({ page }) => {
+  await page.getByRole('button', { name: /^비서/ }).click();
+  await page.getByRole('button', { name: /movie 경고/ }).click();
+  await expect(page).toHaveURL(/#inspect$/);
+  await expect(page.locator('#repo-deokbae-worker--movie')).toBeFocused();
+});
+

@@ -7,6 +7,7 @@ import { AgentSummary } from './components/AgentSummary';
 import { ApprovalPanel } from './components/ApprovalPanel';
 import { RepoHealthPanel } from './components/RepoHealthPanel';
 import { Secretary } from './components/Secretary';
+import type { AlertTarget } from './services/secretary';
 import { api, issueCache, type ApiIssue } from './services/api';
 import { useWebSocket } from './hooks/useWebSocket';
 import { applyWsMessage, needsIssueReload } from './services/wsMessages';
@@ -29,6 +30,33 @@ function App() {
     window.history.replaceState(null, '', next === 'status' ? window.location.pathname : '#inspect');
     if (focus) tabRefs.current[next]?.focus();
   };
+
+  // 비서 알림이 가리키는 곳: 탭을 바꾼 뒤 그 요소가 화면에 생기면 스크롤하고 초점을 준다
+  const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
+  const navigate = (target: AlertTarget) => {
+    selectTab(target.tab);
+    setPendingAnchor(target.anchor);
+  };
+
+  useEffect(() => {
+    if (!pendingAnchor) return;
+    // 점검 탭은 결과를 받아 온 뒤에 카드가 그려지므로 잠시(최대 10초) 기다린다
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const el = document.getElementById(pendingAnchor);
+      if (!el && Date.now() - started < 10_000) return;
+      clearInterval(timer);
+      setPendingAnchor(null);
+      if (!el) return;
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+      el.focus({ preventScroll: true });
+      // 어디로 왔는지 보이도록 잠깐 강조한다
+      el.classList.add('nav-target');
+      setTimeout(() => el.classList.remove('nav-target'), 2000);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [pendingAnchor]);
 
   // 탭 목록 키보드 조작 (WAI-ARIA 탭 패턴): 좌우 화살표로 옮기고 Home·End로 처음·끝
   const onTabKey = (e: React.KeyboardEvent) => {
@@ -203,7 +231,7 @@ function App() {
         </button>
 
         {/* 비서 (좌측 하단 고정): 이상·긴급 이슈·병목 알림 */}
-        <Secretary issues={issues} wsDown={!ws.isConnected && !ws.isReconnecting} />
+        <Secretary issues={issues} wsDown={!ws.isConnected && !ws.isReconnecting} onNavigate={navigate} />
 
         {/* 이슈 등록 모달 */}
         <IssueModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
