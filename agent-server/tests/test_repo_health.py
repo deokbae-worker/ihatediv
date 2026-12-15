@@ -45,14 +45,14 @@ def test_disabled_dependabot_and_stale_pr_are_notices_sorted_by_level():
 
 
 def test_repo_health_api_inspects_owned_repos_and_caches(monkeypatch):
-    """프로필 저장소는 빼고 점검하며, 결과는 캐시하고 refresh=true면 새로 읽는다. 한 저장소가 실패해도 나머지는 보인다"""
+    """프로필 저장소와 제외 목록(ihatediv)은 빼고 점검하며, 결과는 캐시하고 refresh=true면 새로 읽는다. 한 저장소가 실패해도 나머지는 보인다"""
     from fastapi.testclient import TestClient
     import main
     from routers import inspection
     monkeypatch.setenv("IHATEDIV_API_KEY", "k")
     inspection._cache.update(at=0.0, body=None)
     repos = [{"name": "a", "full_name": "o/a", "private": False}, {"name": "b", "full_name": "o/b", "private": False},
-             {"name": "o", "full_name": "o/o", "private": False}]
+             {"name": "o", "full_name": "o/o", "private": False}, {"name": "ihatediv", "full_name": "o/ihatediv", "private": False}]
 
     def fake_snapshot(name):
         if name == "o/b":

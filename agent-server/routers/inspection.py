@@ -18,6 +18,8 @@ router = APIRouter()
 
 # 저장소마다 GitHub 호출이 10번 안팎이라 결과를 잠시 함께 쓴다 (화면의 "다시 점검"은 refresh=true로 새로 읽는다)
 REPO_HEALTH_CACHE_SECONDS = float(os.getenv("REPO_HEALTH_CACHE_SECONDS", "300"))
+# 점검에서 뺄 저장소 이름 (쉼표 구분). 대시보드 자신(ihatediv)은 점검 대상이 아니다. 프로필 저장소(계정명/계정명)는 항상 뺀다
+INSPECTION_EXCLUDE = {n.strip() for n in os.getenv("INSPECTION_EXCLUDE", "ihatediv").split(",") if n.strip()}
 _cache: dict = {"at": 0.0, "body": None}
 _lock = asyncio.Lock()
 
@@ -38,8 +40,11 @@ async def _inspect(full_name: str) -> dict:
 
 async def _load() -> dict:
     repos = await asyncio.to_thread(orchestrator.github.get_repos)
-    # 프로필 README 저장소(계정명/계정명)는 코드 저장소가 아니라 점검에서 뺀다
-    names = [r["full_name"] for r in repos if r["full_name"].split("/")[0] != r["name"]]
+    # 프로필 README 저장소(계정명/계정명)와 제외 목록은 점검에서 뺀다
+    names = [
+        r["full_name"] for r in repos
+        if r["full_name"].split("/")[0] != r["name"] and r["name"] not in INSPECTION_EXCLUDE
+    ]
     results = await asyncio.gather(*(_inspect(n) for n in names))
     # 무거운 등급이 위로, 같으면 이름순
     results.sort(key=lambda r: (LEVELS.index(r["level"]), r["repo"].lower()))
