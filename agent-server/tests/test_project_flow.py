@@ -401,3 +401,16 @@ async def test_turn_check_rechecks_earlier_issue_that_is_actually_closed():
     gh.get_issue.return_value = {"number": 8, "state": "open"}
     with patch.object(orch, "github", gh):
         assert await orch.is_plan_item_turn("o/r", "<!-- plan-item: parent=1 order=3 -->") is False
+
+
+@pytest.mark.asyncio
+async def test_setup_records_when_security_updates_were_enabled():
+    """새 프로젝트 설정에서 보안 업데이트를 켜면 켠 시각을 남긴다 (자동 점검이 Dependabot 수정 PR을 24시간 기다리게)"""
+    orch = Orchestrator()
+    gh = Mock(get_issue=Mock(return_value={"number": 1, "body": pf.plan_body({}, "")}), get_comments=Mock(return_value=[]),
+              enable_vulnerability_alerts=Mock(), enable_security_updates=Mock(), add_comment=Mock(),
+              read_file=Mock(side_effect=RuntimeError("설정 다음 단계에서 멈춤")))
+    with patch.object(orch, "github", gh), patch("project_flow.inspection_fix.mark_security_updates_enabled") as mark:
+        with pytest.raises(Exception):
+            await orch._project_steps("o/r", 1)
+    mark.assert_called_once_with("o/r")

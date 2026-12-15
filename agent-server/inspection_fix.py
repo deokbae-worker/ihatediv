@@ -55,6 +55,11 @@ def _load_enabled() -> dict:
         return {}
 
 
+def mark_security_updates_enabled(repo: str) -> None:
+    """보안 업데이트를 켠 시각을 남긴다 (자동 점검이 Dependabot이 고치는 PR을 올릴 때까지 24시간 기다린다)"""
+    _mark_enabled(repo)
+
+
 def _mark_enabled(repo: str) -> None:
     _security_enabled_at[repo] = time.time()
     try:
