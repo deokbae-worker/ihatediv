@@ -59,13 +59,9 @@ def plan_body(form_data: Dict[str, Any], description: str) -> str:
     """프로젝트 계획 이슈 본문 (양식 값을 숨은 표식으로 담는다)"""
     return (
         f"{PLAN_MARKER}\n<!-- project-form: {json.dumps(form_data, ensure_ascii=False)} -->\n"
-        "대시보드에서 요청한 새 프로젝트입니다. 서버가 아래 순서로 끝까지 진행합니다.\n\n"
-        "1. 저장소 기본 설정(라벨·Dependabot 경고·보안 업데이트)\n"
-        "2. 개발 뼈대(공식 생성 도구 + CI + dependabot.yml) PR, CI 통과 뒤 병합\n"
-        "3. 양식으로 `AGENTS.md` 작성\n"
-        "4. 프로젝트 문서: 전체 작업 계획(`docs/ROADMAP.md`), 기본 문서 5종\n"
-        "5. ROADMAP을 작은 이슈로 쪼개 디자인 기준부터 하나씩 기획 → 디자인 → 개발\n\n"
-        f"**서비스 설명:** {description or '(없음)'}"
+        # 사람이 읽는 부분은 짧게: 무엇을 만드는지와 진행 순서 한 줄 (양식 값은 위 숨은 표식에 있다)
+        f"**서비스:** {description or '(없음)'}\n\n"
+        "서버가 자동 진행: 저장소 설정 → 개발 뼈대 → AGENTS.md → 문서(ROADMAP·기본 문서) → ROADMAP 작업 차례로 개발\n"
     )
 
 

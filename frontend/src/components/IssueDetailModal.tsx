@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useModalFocus } from '../hooks/useModalFocus';
 import { api, PRIORITIES, type ApiIssue, type IssueActivity, type IssuePriority } from '../services/api';
-import { displayRepo, formatKst, issueRef } from '../services/format';
+import { displayRepo, formatKst, issueRef, stripMarkers } from '../services/format';
 
 // PR 상태 표기
 const PR_STATE: Record<string, string> = { open: '진행 중', closed: '닫힘', merged: '병합됨' };
@@ -40,6 +40,8 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
   const activity = loaded && loaded.key === key ? loaded.data : undefined;
 
   if (!issue) return null;
+  // 서버가 넣은 숨은 표식은 빼고 사람이 읽을 내용만 보인다
+  const body = stripMarkers(issue.body ?? '');
   const current = issue.priority ?? '보통';
 
   return (
@@ -98,7 +100,7 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
               tabIndex={0}
               className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm whitespace-pre-wrap break-words max-h-48 overflow-y-auto"
             >
-              {issue.body?.trim() ? issue.body : <span className="text-crt-dim">내용이 없습니다</span>}
+              {body ? body : <span className="text-crt-dim">내용이 없습니다</span>}
             </div>
           </div>
 
@@ -124,7 +126,7 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
               {activity?.comments.map(c => (
                 <div key={c.created_at + c.user} className="px-3 py-2 border border-crt-line whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
                   <span className="block text-xs text-crt-dim mb-1">{c.user} · {formatKst(c.created_at)}</span>
-                  {c.body}
+                  {stripMarkers(c.body)}
                 </div>
               ))}
             </div>
