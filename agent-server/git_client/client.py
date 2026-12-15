@@ -7,6 +7,7 @@ Rate limit 및 토큰 만료 감지 로직 포함
 import os
 import re
 import time
+from itertools import islice
 
 import requests
 from github import Github, GithubException, RateLimitExceededException
@@ -573,7 +574,8 @@ class GitHubClient:
             head = self._CHANGELOG_HEAD.search(changelog.decoded_content.decode("utf-8", "replace")) if changelog else None
             dependabot_config = optional(lambda: r.get_contents(".github/dependabot.yml", ref=branch))
 
-            pulls = list(r.get_pulls(state="all", sort="created", direction="desc")[:30])
+            # 앞에서 30개만 읽는다. PyGithub 목록을 [:30]으로 자르면 PR이 하나도 없는 새 저장소에서 IndexError가 난다
+            pulls = list(islice(r.get_pulls(state="all", sort="created", direction="desc"), 30))
             open_pulls = [p for p in pulls if p.state == "open"]
             latest = pulls[0] if pulls else None
 
