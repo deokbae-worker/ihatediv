@@ -22,8 +22,15 @@ export function fastScrollTo(top: number) {
   requestAnimationFrame(step);
 }
 
-/** 요소가 화면 가운데 오도록 빠르게 스크롤한다 */
+// 스크롤해도 맨 위에 붙어 있는 헤더와 이동한 요소 사이의 여백(px)
+const GAP_PX = 8;
+
+/** 요소가 고정 헤더 아래 보이는 영역의 가운데 오도록 빠르게 스크롤한다.
+ *  요소가 그 영역보다 길면(모바일의 긴 보드 칸 등) 머리가 헤더에 가리지 않게 헤더 바로 아래에 맞춘다 */
 export function fastScrollIntoView(el: HTMLElement) {
   const rect = el.getBoundingClientRect();
-  fastScrollTo(window.scrollY + rect.top - (window.innerHeight - Math.min(rect.height, window.innerHeight)) / 2);
+  const headerHeight = document.querySelector('header')?.getBoundingClientRect().height ?? 0;
+  const visible = window.innerHeight - headerHeight;
+  const offset = rect.height >= visible - GAP_PX * 2 ? GAP_PX : (visible - rect.height) / 2;
+  fastScrollTo(window.scrollY + rect.top - headerHeight - offset);
 }
