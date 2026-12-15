@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from task_types import has_header
+
 # 이슈 본문 맨 위에 넣는 표식: 몇 번째 온보딩 이슈인지, 끝난 뒤 이어서 시작할 첫 이슈(parent)가 몇 번인지 서버가 알아보는 데 쓴다
 MARKER_RE = re.compile(r"<!--\s*onboarding:(\d)(?:\s+parent:(\d+))?\s*-->")
 LAST_STEP = 3
@@ -24,7 +26,7 @@ OLD_QUESTION_HEADER = "## ❓ 온보딩 질문"
 def is_question(body: str) -> bool:
     return body.startswith(QUESTION_HEADER) or body.startswith(OLD_QUESTION_HEADER)
 # 대표 답변은 '대기' 사유 코멘트로 남는다 (main._respond_qa가 쓰는 머리말)
-ANSWER_HEADER = "## ↩️ 대기로 이동"
+ANSWER_HEADER = "## ↩️ 대기로 돌려보냈어요"
 QNA_SECTION = "## 문답 기록"
 MAX_QUESTION_ROUNDS = 3
 
@@ -137,7 +139,7 @@ def build_qna_record(comments: List[Dict[str, str]]) -> str:
         if is_question(body):
             header = QUESTION_HEADER if body.startswith(QUESTION_HEADER) else OLD_QUESTION_HEADER
             lines.append("**질문**\n" + body[len(header):].strip())
-        elif body.startswith(ANSWER_HEADER) and "**사유:**" in body:
+        elif has_header(body, ANSWER_HEADER) and "**사유:**" in body:
             lines.append("**답변**\n" + body.split("**사유:**", 1)[1].strip())
     return "\n\n".join(lines)
 

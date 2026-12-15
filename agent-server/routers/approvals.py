@@ -70,7 +70,7 @@ async def get_approval_status(issue_number: int, repo: str | None = None, api_ke
     status = queue.get_approval_status(issue_number, "qa", repo)
 
     if not status:
-        raise HTTPException(status_code=404, detail="QA 확인 요청을 찾을 수 없습니다")
+        raise HTTPException(status_code=404, detail="QA 확인 요청을 찾을 수 없어요")
 
     return JSONResponse({"approval": status})
 
@@ -88,7 +88,7 @@ async def _respond_qa(issue_number: int, request: Request, approved: bool):
     pending = queue.get_approval_status(issue_number, "qa", body.get("repo"))
     # 대기 중인 요청이 없으면(이미 처리됐거나 취소됨) 단계를 또 옮기지 않는다
     if not pending or pending.get("status") != "pending":
-        raise HTTPException(status_code=409, detail="대기 중인 QA 확인 요청이 없습니다")
+        raise HTTPException(status_code=409, detail="대기 중인 QA 확인 요청이 없어요")
 
     repo = body.get("repo") or pending.get("repo") or common.GITHUB_REPO
     next_stage = "closed" if approved else "pending"
@@ -123,7 +123,7 @@ async def _respond_qa(issue_number: int, request: Request, approved: bool):
         try:
             await asyncio.to_thread(
                 orchestrator.github.add_comment, repo, issue_number,
-                f"## ↩️ 대기로 이동\n\n대표가 화면을 확인하고 재작업이 필요하다고 판단해 대기 단계로 돌려보냈습니다.\n\n**사유:** {reason}"
+                f"## ↩️ 대기로 돌려보냈어요\n\n대표가 화면을 확인하고 재작업이 필요하다고 판단해 대기 단계로 돌려보냈어요.\n\n**사유:** {reason}"
             )
         except Exception as e:
             logger.warning("대기 이동 코멘트 실패", error=str(e))

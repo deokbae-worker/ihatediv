@@ -33,17 +33,17 @@ async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None")
         note = await project_flow.commit_agents_md(orchestrator.github, repo, form) if form else ""
         issue = await orchestrator.create_onboarding_issue(repo, 1, parent)
         message = (
-            "## ⏳ 프로젝트 문서 작성 뒤에 시작\n\n"
-            f"처음 보는 저장소라 프로젝트 문서 작성(#{issue.get('number')} 규칙 문답 → 전체 작업 계획 → 기본 문서)을 먼저 진행합니다. "
-            "끝나면 이 이슈의 대기 검토를 자동으로 시작합니다."
+            "## ⏳ 프로젝트 문서를 작성한 뒤에 시작해요\n\n"
+            f"처음 보는 저장소라 프로젝트 문서 작성(#{issue.get('number')} 규칙 문답 → 전체 작업 계획 → 기본 문서)을 먼저 진행하고 있어요. "
+            "끝나면 이 이슈의 대기 검토를 자동으로 시작해요."
         )
         if note:
             message += f"\n\n{note}"
     except Exception as e:
         logger.warning("새 프로젝트 준비 실패", repo=repo, error=str(e))
         message = (
-            f"## ⚠️ 새 프로젝트 준비 실패\n\n{e}\n\n"
-            "원인을 해결한 뒤 이 카드를 기획 및 디자인으로 옮기면 문서 작성 없이 바로 시작합니다."
+            f"## ⚠️ 새 프로젝트를 준비하지 못했어요\n\n{e}\n\n"
+            "원인을 해결한 뒤 이 카드를 기획 및 디자인으로 옮기면 문서 작성 없이 바로 시작해요."
         )
     try:
         await asyncio.to_thread(github.add_comment, repo, parent, message)
@@ -74,7 +74,7 @@ async def create_project(request: Request, api_key: str = Depends(verify_api_key
         repo = await asyncio.to_thread(orchestrator.github.create_repo, name, description, private)
     except Exception as e:
         logger.error("저장소 생성 실패", name=name, error=str(e))
-        raise HTTPException(status_code=500, detail=f"저장소를 만들지 못했습니다: {e}")
+        raise HTTPException(status_code=500, detail=f"저장소를 만들지 못했어요: {e}")
     remember_repo(repo)
     try:
         issue = await asyncio.to_thread(
@@ -83,7 +83,7 @@ async def create_project(request: Request, api_key: str = Depends(verify_api_key
         )
     except Exception as e:
         logger.error("프로젝트 계획 이슈 생성 실패", repo=repo, error=str(e))
-        raise HTTPException(status_code=500, detail=f"저장소({repo})는 만들었지만 계획 이슈를 만들지 못했습니다: {e}")
+        raise HTTPException(status_code=500, detail=f"저장소({repo})는 만들었지만 계획 이슈를 만들지 못했어요: {e}")
     await manager.broadcast({"type": "issue_created", "repo": repo, "number": issue.get("number")})
     common.start_agent("pending", issue.get("number"), repo)
     logger.info("새 프로젝트 시작", repo=repo, issue=issue.get("number"), private=private)
@@ -382,7 +382,7 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             "status": "success",
             "issue_id": issue_id,
             "new_stage": new_stage,
-            "message": f"이슈 #{issue_id}의 단계가 {new_stage}(으)로 변경되었습니다"
+            "message": f"이슈 #{issue_id}의 단계가 {new_stage}(으)로 변경됐어요"
         })
 
     except Exception as e:

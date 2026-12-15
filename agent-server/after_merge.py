@@ -11,6 +11,7 @@ import inspection_fix
 import onboarding
 from logger import get_logger
 from task_types import (
+    has_header,
     AUTO_CLOSED_HEADER, AUTO_QA_STARTED, BOT_FIX_PREFIX, BOT_FIX_STOPPED_HEADER, QA_PRIORITY_LABEL, Stage, Task,
 )
 
@@ -30,7 +31,7 @@ class AfterMergeMixin:
             return False
         key = f"{BOT_FIX_PREFIX}{repo}#{pr_number}"
         comments = await asyncio.to_thread(self.github.get_comments, repo, pr_number)
-        if any((c.get("body") or "").startswith(BOT_FIX_STOPPED_HEADER) for c in comments):
+        if any(has_header(c.get("body") or "", BOT_FIX_STOPPED_HEADER) for c in comments):
             return False
         job = asyncio.create_task(self._fix_bot_pull(repo, pr_number, branch, reason))
         self._deliveries[key] = job
@@ -45,20 +46,20 @@ class AfterMergeMixin:
 
         # 원인에 맞게 안내한다 (충돌이면 먼저 기본 브랜치를 합쳐 넣고, 그 뒤 CI가 실패하면 개발 에이전트가 고친다)
         if reason == "conflict":
-            await progress("기본 브랜치와 충돌해 CI가 돌지 않습니다. 기본 브랜치를 합쳐 넣고, CI가 실패하면 개발 에이전트가 고칩니다. CI가 통과하면 병합합니다.")
+            await progress("기본 브랜치와 충돌해 CI가 돌지 않아요. 기본 브랜치를 합쳐 넣고, CI가 실패하면 개발 에이전트가 고쳐요. CI가 통과하면 병합할게요.")
         else:
-            await progress("CI가 실패해 개발 에이전트가 고칩니다. CI가 통과하면 병합합니다.")
+            await progress("CI가 실패해 개발 에이전트가 고쳐요. CI가 통과하면 병합할게요.")
         agent = self.get_agent(Stage.DEVELOPMENT)
         try:
             result = await DeliveryPipeline(self.github, self.tracked_fixer(repo, pr_number, agent.fix_pull_request), progress, None).run(repo, pr_number, pr_number, branch)
         except Exception as e:
-            result = DeliveryResult(False, f"수정 중 오류가 났습니다: {e}")
+            result = DeliveryResult(False, f"수정 중 오류가 났어요: {e}")
         if result.merged:
             logger.info(f"봇 PR 자동 수정 뒤 병합: {repo}#{pr_number}")
             return
         await asyncio.to_thread(
             self.github.add_comment, repo, pr_number,
-            f"{BOT_FIX_STOPPED_HEADER}\n\n{result.message}\n\n자동으로 다시 고치지 않습니다. 업그레이드를 계획해서 직접 진행하거나 PR을 닫아 주세요.",
+            f"{BOT_FIX_STOPPED_HEADER}\n\n{result.message}\n\n자동으로 다시 고치지 않아요. 업그레이드를 계획해서 직접 진행하거나 PR을 닫아 주세요.",
         )
 
     def _start_after_merge(self, repo: str, issue_number: int, body: Optional[str]):
@@ -87,7 +88,7 @@ class AfterMergeMixin:
                 logger.warning(f"병합 뒤 재점검 실패 (QA로 넘김): {e}")
                 resolved = False
             if resolved:
-                await self._close_resolved(repo, issue_number, "병합 뒤 다시 점검해 이 항목이 해결된 것을 확인했습니다.")
+                await self._close_resolved(repo, issue_number, "병합 뒤 다시 점검해 이 항목이 해결된 것을 확인했어요.")
                 return
             # 고쳤는데도 항목이 남았으면 중요도와 관계없이 대표가 본다
             await self._move_to_qa(repo, issue_number)
@@ -97,20 +98,20 @@ class AfterMergeMixin:
         if QA_PRIORITY_LABEL not in issue.get("labels", []):
             await self._close_without_qa(
                 repo, issue_number, AUTO_CLOSED_HEADER,
-                "중요도가 높음이 아니라 추가 확인 없이 종료합니다. 문제가 있으면 이슈를 다시 열거나 카드를 대기로 옮겨 주세요.",
+                "중요도가 높음이 아니라 추가 확인 없이 종료해요. 문제가 있으면 이슈를 다시 열거나 카드를 대기로 옮겨 주세요.",
             )
             return
         await self._run_auto_qa(repo, issue_number)
 
     async def _run_auto_qa(self, repo: str, issue_number: int):
         """중요도 높음 이슈의 자동 QA: 통과면 종료, 실패면 사유를 남기고 대기로(재작업), 판단할 수 없으면 대표에게"""
-        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{AUTO_QA_STARTED}: 병합된 기본 브랜치의 CI를 확인합니다.")
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{AUTO_QA_STARTED}: 병합된 기본 브랜치의 CI를 확인하고 있어요.")
         try:
             passed, detail = await auto_qa.verify(self.github, repo)
         except Exception as e:
-            passed, detail = None, f"자동 QA를 하지 못했습니다: {e}"
+            passed, detail = None, f"자동 QA를 하지 못했어요: {e}"
         if passed:
-            await self._close_without_qa(repo, issue_number, auto_qa.PASSED_HEADER, f"{detail}\n\n대표 확인 없이 종료합니다.")
+            await self._close_without_qa(repo, issue_number, auto_qa.PASSED_HEADER, f"{detail}\n\n대표 확인 없이 종료해요.")
             return
         if passed is False:
             comments = await asyncio.to_thread(self.github.get_comments, repo, issue_number)
@@ -118,13 +119,13 @@ class AfterMergeMixin:
                 # 개발 에이전트가 읽는 재작업 사유 형식(↩️ 대기로 이동 / **사유:**)으로 남겨 다음 개발에 반영되게 한다
                 await asyncio.to_thread(
                     self.github.add_comment, repo, issue_number,
-                    f"## ↩️ 대기로 이동\n\n{auto_qa.FAILED_NOTE}. 자동으로 대기로 돌려보내 다시 작업합니다.\n\n**사유:** 병합 뒤 기본 브랜치 CI 실패를 고쳐 주세요.\n{detail}",
+                    f"## ↩️ 대기로 돌려보냈어요\n\n{auto_qa.FAILED_NOTE}. 자동으로 대기로 돌려보내 다시 작업할게요.\n\n**사유:** 병합 뒤 기본 브랜치 CI 실패를 고쳐 주세요.\n{detail}",
                 )
                 await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/pending")
                 await self._broadcast_stage(issue_number, repo, "pending")
                 await self.process_stage("pending", issue_number, repo, chained=True)
                 return
-            detail = f"자동 QA 실패로 {auto_qa.MAX_REWORKS}번 재작업했지만 기본 브랜치 CI가 여전히 실패합니다.\n{detail}"
+            detail = f"자동 QA 실패로 {auto_qa.MAX_REWORKS}번 재작업했지만 기본 브랜치 CI가 여전히 실패해요.\n{detail}"
         # 시간 초과·반복 실패: 대표가 본다
         await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{inspection_fix.MANUAL_HEADER}\n\n{detail}")
         self._manual_qa.add(self.issue_key(repo, issue_number))
@@ -158,7 +159,7 @@ class AfterMergeMixin:
 
     async def _close_resolved(self, repo: str, issue_number: int, note: str):
         """해결이 확인된 점검 이슈를 QA 없이 닫는다"""
-        await self._close_without_qa(repo, issue_number, inspection_fix.RESOLVED_HEADER, f"{note}\n\n대표 확인 없이 종료합니다.")
+        await self._close_without_qa(repo, issue_number, inspection_fix.RESOLVED_HEADER, f"{note}\n\n대표 확인 없이 종료해요.")
 
     async def _close_without_qa(self, repo: str, issue_number: int, header: str, note: str):
         """사유 코멘트를 남기고 QA 없이 종료한다 (ROADMAP 작업 이슈면 같은 계획의 다음 차례를 시작한다)"""

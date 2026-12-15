@@ -40,7 +40,7 @@ def _cfg() -> Dict[str, float]:
 # 개발 에이전트는 이 표시로 "CI 구축 요청"임을 알아보고 저장소 구조를 프롬프트에 넣는다
 NO_CI_MARKER = "[CI 없음]"
 NO_CI_REQUEST = (
-    f"{NO_CI_MARKER} 이 저장소에는 PR에서 실행되는 CI(GitHub Actions)가 없습니다. "
+    f"{NO_CI_MARKER} 이 저장소에는 PR에서 실행되는 CI(GitHub Actions)가 없어요. "
     "`.github/workflows/ci.yml`을 추가하세요(이미 워크플로가 있는데 pull_request에서 실행되지 않으면 그 파일을 고치세요). "
     "pull_request와 main 브랜치 push에서 실행되고, AGENTS.md에 적힌 설치·테스트·빌드 명령을 쓰세요. "
     "명령이 적혀 있지 않으면 아래 프로젝트 파일(package.json, pyproject.toml, requirements.txt 등)을 보고 "
@@ -118,23 +118,23 @@ class DeliveryPipeline:
         for round_no in range(min(start_round, cfg["max_fix_rounds"]), cfg["max_fix_rounds"] + 1):
             # 사용자가 카드를 다른 단계로 옮겼다면 더 진행하지 않는다
             if self._is_active and not await self._is_active():
-                return DeliveryResult(False, "이슈가 개발 및 배포 단계를 벗어나 감시를 멈췄습니다", round_no, aborted=True)
+                return DeliveryResult(False, "이슈가 개발 및 배포 단계를 벗어나 감시를 멈췄어요", round_no, aborted=True)
 
             # 기본 브랜치와 충돌하면 GitHub가 PR의 CI를 아예 돌리지 않는다: 먼저 기본 브랜치를 합쳐 넣는다
             info = await asyncio.to_thread(self.github.get_pr_info, repo, pr_number)
             if info.get("mergeable") is False and not info.get("merged"):
                 if branch_updates >= MAX_BRANCH_UPDATES or not await asyncio.to_thread(self.github.update_pr_branch, repo, pr_number):
-                    return DeliveryResult(False, "기본 브랜치와 충돌해 CI가 돌지 않고, 자동으로 합칠 수도 없어 멈췄습니다", round_no)
+                    return DeliveryResult(False, "기본 브랜치와 충돌해 CI가 돌지 않고, 자동으로 합칠 수도 없어 멈췄어요", round_no)
                 branch_updates += 1
-                await self._say("기본 브랜치와 충돌해 CI가 돌지 않아, 기본 브랜치를 PR에 합쳐 넣었습니다. CI를 다시 기다립니다.")
+                await self._say("기본 브랜치와 충돌해 CI가 돌지 않아, 기본 브랜치를 PR에 합쳐 넣었어요. CI를 다시 기다리고 있어요.")
 
             checks = await self._wait_for_checks(repo, pr_number)
             if checks.get("merged"):
-                return DeliveryResult(True, "PR이 이미 병합되어 있습니다", round_no)
+                return DeliveryResult(True, "PR이 이미 병합되어 있어요", round_no)
             if checks.get("closed"):
-                return DeliveryResult(False, "PR이 병합되지 않고 닫혔습니다", round_no)
+                return DeliveryResult(False, "PR이 병합되지 않고 닫혔어요", round_no)
             if checks["timed_out"]:
-                return DeliveryResult(False, "CI가 제한 시간 안에 끝나지 않았습니다", round_no)
+                return DeliveryResult(False, "CI가 제한 시간 안에 끝나지 않았어요", round_no)
 
             # CI가 하나도 없으면 병합하지 않는다. 한 번은 개발 에이전트에게 CI를 만들게 하고, 그래도 없으면 멈춘다
             if checks["ci"] == "none":
@@ -142,15 +142,15 @@ class DeliveryPipeline:
                 if not ci_requested and await asyncio.to_thread(self.github.has_workflows, repo):
                     return DeliveryResult(
                         False,
-                        "저장소에 CI 워크플로가 있는데 이 커밋에서는 CI가 돌지 않았습니다. 워크플로의 실행 조건(브랜치·경로)이나 GitHub Actions 설정을 확인해 주세요",
+                        "저장소에 CI 워크플로가 있는데 이 커밋에서는 CI가 돌지 않았어요. 워크플로의 실행 조건(브랜치·경로)이나 GitHub Actions 설정을 확인해 주세요",
                         round_no,
                     )
                 if ci_requested:
-                    return DeliveryResult(False, "CI 워크플로를 추가했지만 검사가 나타나지 않아 병합하지 않고 멈췄습니다", round_no)
+                    return DeliveryResult(False, "CI 워크플로를 추가했지만 검사가 나타나지 않아 병합하지 않고 멈췄어요", round_no)
                 ci_requested = True
-                await self._say("이 저장소에는 CI(자동 검사)가 없어 병합하지 않고, 먼저 CI 워크플로를 추가합니다.")
+                await self._say("이 저장소에는 CI(자동 검사)가 없어 병합하지 않고, 먼저 CI 워크플로를 추가하고 있어요.")
                 if not await self.fixer(repo, branch, issue_number, [NO_CI_REQUEST], []):
-                    return DeliveryResult(False, "CI 워크플로를 만들거나 푸시하지 못했습니다", round_no + 1)
+                    return DeliveryResult(False, "CI 워크플로를 만들거나 푸시하지 못했어요", round_no + 1)
                 continue
 
             if self.use_review:
@@ -159,7 +159,7 @@ class DeliveryPipeline:
                 # Critical·Major만 고친다. Minor 이하(표현·취향)는 PR에 남겨 두고 고치느라 시간을 쓰지 않는다
                 feedback = important_feedback(all_feedback)
                 if len(feedback) < len(all_feedback):
-                    await self._say(f"CodeRabbit 지적 {len(all_feedback)}건 중 사소한 {len(all_feedback) - len(feedback)}건은 고치지 않고 PR에 남겨 둡니다.")
+                    await self._say(f"CodeRabbit 지적 {len(all_feedback)}건 중 사소한 {len(all_feedback) - len(feedback)}건은 고치지 않고 PR에 남겨 둘게요.")
             else:
                 feedback = []
             failures = checks["failures"] if checks["ci"] == "failure" else []
@@ -169,21 +169,21 @@ class DeliveryPipeline:
 
             if round_no >= cfg["max_fix_rounds"]:
                 if failures:
-                    return DeliveryResult(False, f"CI 실패가 {cfg['max_fix_rounds']}번 고친 뒤에도 남아 있어 멈췄습니다", round_no)
+                    return DeliveryResult(False, f"CI 실패가 {cfg['max_fix_rounds']}번 고친 뒤에도 남아 있어 멈췄어요", round_no)
                 # CI는 통과했고 리뷰 지적만 남았다: 지적은 고칠 때마다 새로 나올 수 있어 한도 뒤에는 병합한다 (CI가 안전장치)
                 result = await self._merge(repo, pr_number, round_no)
                 if result.merged:
-                    result.message = f"CI 통과, {cfg['max_fix_rounds']}번 고친 뒤 남은 리뷰 지적 {len(feedback)}건은 PR에 남기고 병합했습니다"
+                    result.message = f"CI 통과, {cfg['max_fix_rounds']}번 고친 뒤 남은 리뷰 지적 {len(feedback)}건은 PR에 남기고 병합했어요"
                 return result
 
             await self._say(
-                f"수정 {round_no + 1}회차: CI 실패 {len(failures)}건, CodeRabbit 지적 {len(feedback)}건을 반영합니다."
+                f"수정 {round_no + 1}회차: CI 실패 {len(failures)}건, CodeRabbit 지적 {len(feedback)}건을 반영하고 있어요."
             )
             ok = await self.fixer(repo, branch, issue_number, failures, feedback)
             if not ok:
-                return DeliveryResult(False, "수정본을 만들거나 푸시하지 못했습니다", round_no + 1)
+                return DeliveryResult(False, "수정본을 만들거나 푸시하지 못했어요", round_no + 1)
 
-        return DeliveryResult(False, "알 수 없는 이유로 멈췄습니다", cfg["max_fix_rounds"])
+        return DeliveryResult(False, "알 수 없는 이유로 멈췄어요", cfg["max_fix_rounds"])
 
     async def _wait_for_checks(self, repo: str, pr_number: int) -> Dict[str, Any]:
         """CI와 CodeRabbit 검사가 끝날 때까지 기다린다"""
@@ -222,5 +222,5 @@ class DeliveryPipeline:
             await self._sleep(cfg["poll"] / 4 if cfg["poll"] else 0)
         result = await asyncio.to_thread(self.github.squash_merge_pr, repo, pr_number)
         if result.get("merged"):
-            return DeliveryResult(True, "CI 통과, 리뷰 지적 없음: PR을 병합했습니다", round_no)
-        return DeliveryResult(False, f"병합하지 못했습니다: {result.get('message', '')}", round_no)
+            return DeliveryResult(True, "CI 통과, 리뷰 지적 없음: PR을 병합했어요", round_no)
+        return DeliveryResult(False, f"병합하지 못했어요: {result.get('message', '')}", round_no)

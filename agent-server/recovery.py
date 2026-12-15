@@ -9,6 +9,7 @@ import onboarding
 import project_flow
 from logger import get_logger
 from task_types import (
+    has_header,
     AUTO_QA_STARTED, DEPLOYED_HEADER, MAX_RECOVERY_ATTEMPTS, RECOVERY_GIVE_UP_HEADER,
     RECOVERY_INTERVAL_SECONDS, RECOVERY_START_DELAY_SECONDS, Stage, Task,
 )
@@ -86,7 +87,7 @@ class RecoveryMixin:
                         continue
                     comments = await asyncio.to_thread(self.github.get_comments, repo, issue["number"])
                     last = comments[-1].get("body", "") if comments else ""
-                    if last.startswith(DEPLOYED_HEADER) or last.startswith(AUTO_QA_STARTED):
+                    if has_header(last, DEPLOYED_HEADER) or last.startswith(AUTO_QA_STARTED):
                         # 병합·배포는 끝났는데 다음 칸으로 넘기기 전에(또는 자동 QA를 기다리다) 끊겼다: 개발을 다시 하지 않고 다음 단계로.
                         # 자동 QA는 최대 20분 걸리므로 순찰을 붙잡지 않게 따로 돌리고, 도는 동안은 작업 중으로 표시한다
                         self._start_after_merge(repo, number, issue.get("body"))
@@ -129,8 +130,8 @@ class RecoveryMixin:
                 return
             await asyncio.to_thread(
                 self.github.add_comment, repo, issue_number,
-                f"{RECOVERY_GIVE_UP_HEADER}\n\n{stage} 단계를 자동으로 {MAX_RECOVERY_ATTEMPTS}번 다시 시도했지만 끝나지 않았습니다. "
-                "위 실패 코멘트를 확인해 주세요. 원인을 해결한 뒤 카드를 옮기면 다시 시작합니다."
+                f"{RECOVERY_GIVE_UP_HEADER}\n\n{stage} 단계를 자동으로 {MAX_RECOVERY_ATTEMPTS}번 다시 시도했지만 끝나지 않았어요. "
+                "위 실패 코멘트를 확인해 주세요. 원인을 해결한 뒤 카드를 옮기면 다시 시작해요."
             )
         except Exception as e:
             logger.warning(f"자동 재시도 중단 코멘트 실패 (무시): {e}")

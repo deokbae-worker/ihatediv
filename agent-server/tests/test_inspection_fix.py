@@ -50,7 +50,7 @@ async def test_dependabot_alerts_are_enabled_by_api_then_resolved():
     gh = Mock(repo_snapshot=Mock(side_effect=[off, HEALTHY]), enable_vulnerability_alerts=Mock())
     outcome, note = await fix.handle_start(gh, "o/r", fix.finding_key(DEPENDABOT_OFF))
     gh.enable_vulnerability_alerts.assert_called_once_with("o/r")
-    assert outcome == fix.RESOLVED and "켰습니다" in note
+    assert outcome == fix.RESOLVED and "켰어요" in note
 
 
 @pytest.mark.asyncio
@@ -193,7 +193,7 @@ async def test_manual_qa_request_asks_for_action_not_screen_check():
         await orch._request_qa_check(task, "o/r")
         await orch._request_qa_check(task, "o/r")
     first, second = (c.args[2] for c in comment.call_args_list)
-    assert "대표 조치 필요" in first and "화면을 확인" not in first
+    assert "대표 조치가 필요해요" in first and "화면을 확인" not in first
     assert "화면을 확인" in second
 
 

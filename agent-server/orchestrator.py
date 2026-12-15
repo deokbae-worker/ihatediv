@@ -32,7 +32,8 @@ def fix_rounds_so_far(comments: List[Dict[str, Any]], pr_number: int) -> int:
     rounds = 0
     for c in comments:
         body = c.get("body") or ""
-        if f"PR #{pr_number}을 올렸습니다" in body:
+        # 해요체로 바꾸기 전 문구("올렸습니다")로 남은 코멘트도 센다
+        if f"PR #{pr_number}을 올렸어요" in body or f"PR #{pr_number}을 올렸습니다" in body:
             started, rounds = True, 0
         m = re.search(r"수정 (\d+)회차", body)
         if started and m:
@@ -57,6 +58,9 @@ from after_merge import AfterMergeMixin
 from project_flow import ProjectMixin
 import project_flow
 
+
+# 실패 코멘트에 쓰는 단계의 화면 이름
+_STAGE_NAMES = {"pending": "대기", "planning": "기획 및 디자인", "development": "개발 및 배포", "qa": "QA"}
 
 class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
     """에이전트 오케스트레이터 (이슈별 잠금 + QA 단계 대표 확인 + SQLite 캐시 포함)"""
@@ -312,7 +316,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         try:
             await asyncio.to_thread(
                 self.github.add_comment, repo, task.issue_number,
-                f"## ⚠️ {task.stage.value} 단계 실행 실패\n\n{message[:800]}\n\n원인을 해결한 뒤 카드를 다시 옮기면 다시 시도합니다."
+                f"## ⚠️ {_STAGE_NAMES.get(task.stage.value, task.stage.value)} 단계를 실행하지 못했어요\n\n{message[:800]}\n\n원인을 해결한 뒤 카드를 다시 옮기면 다시 시도해요."
             )
         except Exception as e:
             logger.warning(f"실패 안내 코멘트 실패 (무시): {e}")
@@ -398,15 +402,15 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
                 start_round = fix_rounds_so_far(await asyncio.to_thread(self.github.get_comments, repo, issue_number), data["pr_number"])
             except Exception as e:
                 logger.warning(f"PR 감시: 지난 수정 횟수를 읽지 못했습니다 (0부터): {e}")
-            await progress(f"PR #{data['pr_number']} 감시를 이어서 합니다 (서버가 다시 켜졌거나 감시가 멈췄던 PR).")
+            await progress(f"PR #{data['pr_number']} 감시를 이어서 하고 있어요 (서버가 다시 켜졌거나 감시가 멈췄던 PR).")
         else:
-            what = "CI를 기다립니다(초기 세팅이라 리뷰는 기다리지 않음)" if not use_review else "CI와 CodeRabbit 리뷰를 기다립니다"
-            await progress(f"PR #{data['pr_number']}을 올렸습니다. {what}.")
+            what = "CI를 기다리고 있어요(초기 세팅이라 리뷰는 기다리지 않아요)" if not use_review else "CI와 CodeRabbit 리뷰를 기다리고 있어요"
+            await progress(f"PR #{data['pr_number']}을 올렸어요. {what}.")
         pipeline = DeliveryPipeline(self.github, self.tracked_fixer(repo, issue_number, agent.fix_pull_request), progress, is_active, use_review=use_review)
         try:
             result = await pipeline.run(repo, issue_number, data["pr_number"], data["branch"], start_round=start_round)
         except Exception as e:
-            result = DeliveryResult(False, f"감시 중 오류가 났습니다: {e}")
+            result = DeliveryResult(False, f"감시 중 오류가 났어요: {e}")
 
         if result.aborted:
             return
@@ -414,7 +418,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             try:
                 await asyncio.to_thread(
                     self.github.add_comment, repo, issue_number,
-                    f"## ⚠️ 자동 배포 중단\n\n{result.message}\n\nPR을 직접 확인한 뒤, 다시 진행하려면 카드를 대기 또는 개발 및 배포로 옮겨 주세요."
+                    f"## ⚠️ 자동 배포를 멈췄어요\n\n{result.message}\n\nPR을 직접 확인한 뒤, 다시 진행하려면 카드를 대기 또는 개발 및 배포로 옮겨 주세요."
                 )
             except Exception as e:
                 logger.warning(f"배포 중단 코멘트 실패 (무시): {e}")
@@ -437,7 +441,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         """병합으로 CHANGELOG 버전이 올라갔으면 그 버전의 태그·릴리스를 만든다 (코멘트에 붙일 안내, 없으면 빈 문자열)"""
         try:
             tag = await asyncio.to_thread(self.github.release_from_changelog, repo)
-            return f"\n\n릴리스 `{tag}`를 발행했습니다." if tag else ""
+            return f"\n\n릴리스 `{tag}`를 발행했어요." if tag else ""
         except Exception as e:
             logger.warning(f"릴리스를 만들지 못했습니다 (배포는 완료): {e}")
             return ""
@@ -486,7 +490,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             try:
                 await asyncio.to_thread(
                     self.github.add_comment, repo, parent,
-                    "## ▶️ 프로젝트 문서 준비 완료\n\n규칙 문답, 전체 작업 계획(ROADMAP), 기본 문서가 준비되어 이 이슈를 이어서 진행합니다."
+                    "## ▶️ 프로젝트 문서를 준비했어요\n\n규칙 문답, 전체 작업 계획(ROADMAP), 기본 문서가 준비되어 이 이슈를 이어서 진행하고 있어요."
                 )
             except Exception as e:
                 logger.warning(f"온보딩 완료 코멘트 실패 (무시): {e}")
@@ -513,14 +517,14 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         manual = self.issue_key(repo, task.issue_number) in self._manual_qa
         self._manual_qa.discard(self.issue_key(repo, task.issue_number))
         what = (
-            "서버가 자동으로 처리할 수 없는 항목입니다. 위 \"대표 조치 필요\" 코멘트대로 조치한 뒤 **종료**를 눌러 주세요."
-            if manual else "개발 및 배포가 끝났습니다. 화면을 확인해 주세요."
+            "서버가 자동으로 처리할 수 없는 항목이에요. 위 \"대표 조치가 필요해요\" 코멘트대로 조치한 뒤 **종료**를 눌러 주세요."
+            if manual else "개발 및 배포가 끝났어요. 화면을 확인해 주세요."
         )
         body = (
             "## ✅ ihatediv QA 확인 요청\n\n"
             f"{what}\n\n"
-            "- **종료**: 이슈를 닫습니다.\n"
-            "- **대기**: 대기 단계로 돌려보내 재작업합니다.\n\n"
+            "- **종료**: 이슈를 닫아요.\n"
+            "- **대기**: 대기 단계로 돌려보내 재작업해요.\n\n"
             "대시보드의 QA 대기 패널에서 선택하세요.\n\n---\n*ihatediv 자동화 시스템*"
         )
         try:
@@ -550,9 +554,9 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         if not project_flow.item_of(issue.get("body")):
             return False
         next_stage = project_flow.plan_item_stage(issue.get("title", ""))
-        reason = ("화면·디자인이 있는 작업이라 **기획 및 디자인**부터 진행합니다." if next_stage == "planning"
-                  else "화면이 없는 작업(구조·품질·테스트·설정 등)이라 기획 없이 **개발 및 배포**로 바로 보냅니다.")
-        await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, f"## 🧭 대기 검토\n\nROADMAP 작업입니다. {reason}")
+        reason = ("화면·디자인이 있는 작업이라 **기획 및 디자인**부터 진행하고 있어요." if next_stage == "planning"
+                  else "화면이 없는 작업(구조·품질·테스트·설정 등)이라 기획 없이 **개발 및 배포**로 바로 보내요.")
+        await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, f"## 🧭 대기 검토를 마쳤어요\n\nROADMAP 작업이에요. {reason}")
         await asyncio.to_thread(self.github.replace_label_group, repo, task.issue_number, "stage/", f"stage/{next_stage}")
         await self._notify("agent_finished", task, repo, status="success")
         await self._advance(task, repo, {"status": "success", "data": {"next_stage": next_stage}})
@@ -605,7 +609,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
                 try:
                     await asyncio.to_thread(
                         self.github.add_comment, repo, issue_number,
-                        f"⚠️ {stage} 단계가 자동으로 {MAX_CHAIN_PER_STAGE}회 반복돼 멈췄습니다. 내용을 확인한 뒤 직접 단계를 옮겨 주세요."
+                        f"⚠️ {stage} 단계가 자동으로 {MAX_CHAIN_PER_STAGE}회 반복돼 멈췄어요. 내용을 확인한 뒤 직접 단계를 옮겨 주세요."
                     )
                 except Exception as e:
                     logger.warning(f"중단 안내 코멘트 실패 (무시): {e}")

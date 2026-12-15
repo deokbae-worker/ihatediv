@@ -41,7 +41,7 @@ async def test_enables_security_updates_and_hands_off():
     gh = Mock(repo_snapshot=Mock(return_value=ALERTS), security_updates_enabled=Mock(return_value=False), enable_security_updates=Mock())
     outcome, note = await fix.handle_start(gh, "o/r", "의존성 보안 경고 보통 N건")
     gh.enable_security_updates.assert_called_once_with("o/r")
-    assert outcome == fix.HANDED_OFF and "보안 업데이트를 켰습니다" in note
+    assert outcome == fix.HANDED_OFF and "보안 업데이트를 켰어요" in note
 
 
 @pytest.mark.asyncio
@@ -93,7 +93,7 @@ async def test_right_after_enabling_other_alert_issues_wait_for_dependabot():
     gh = Mock(repo_snapshot=Mock(return_value=both), security_updates_enabled=Mock(side_effect=[False, True]), enable_security_updates=Mock())
     first, _ = await fix.handle_start(gh, "o/r", "의존성 보안 경고 낮음 N건")
     second, note = await fix.handle_start(gh, "o/r", "의존성 보안 경고 보통 N건")
-    assert first == second == fix.HANDED_OFF and "최근에 켰습니다" in note
+    assert first == second == fix.HANDED_OFF and "최근에 켰어요" in note
 
 
 def test_enabled_time_survives_restart():

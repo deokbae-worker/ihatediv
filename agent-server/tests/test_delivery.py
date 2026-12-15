@@ -78,7 +78,7 @@ async def test_stops_after_max_fix_rounds():
     result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
     assert not result.merged
     assert fixer.await_count == 2  # DELIVERY_MAX_FIX_ROUNDS=2
-    assert "멈췄습니다" in result.message
+    assert "멈췄어요" in result.message
     gh.squash_merge_pr.assert_not_called()
 
 
@@ -86,7 +86,7 @@ async def test_stops_after_max_fix_rounds():
 async def test_stops_when_fixer_fails():
     gh = make_github([FAIL])
     result = await pipeline(gh, AsyncMock(return_value=False)).run("o/r", 1, 10, "b")
-    assert not result.merged and "푸시하지 못했습니다" in result.message
+    assert not result.merged and "푸시하지 못했어요" in result.message
     gh.squash_merge_pr.assert_not_called()
 
 
@@ -171,7 +171,7 @@ async def test_merged_high_priority_issue_closes_when_auto_qa_passes():
     replace.assert_called_once_with("o/r", 3, "stage/", "stage/closed")
     set_state.assert_called_once_with("o/r", 3, "closed")
     process.assert_not_awaited()
-    assert "자동 QA 통과" in comment.call_args.args[2]
+    assert "자동 QA를 통과했어요" in comment.call_args.args[2]
 
 
 @pytest.mark.asyncio
@@ -195,7 +195,7 @@ async def test_failed_delivery_comments_and_keeps_stage():
 
     replace.assert_not_called()
     process.assert_not_awaited()
-    assert "자동 배포 중단" in comment.call_args_list[-1].args[2]
+    assert "자동 배포를 멈췄어요" in comment.call_args_list[-1].args[2]
 
 
 # ---- GitHubClient: CI·리뷰 요약 로직 (PyGithub 객체를 흉내 내서 검증) ----
@@ -310,7 +310,7 @@ async def test_merged_normal_priority_issue_closes_without_qa():
     replace.assert_called_once_with("o/r", 3, "stage/", "stage/closed")
     set_state.assert_called_once_with("o/r", 3, "closed")
     process.assert_not_awaited()
-    assert "자동 종료" in comment.call_args.args[2]
+    assert "자동으로 종료했어요" in comment.call_args.args[2]
 
 
 @pytest.mark.asyncio
@@ -365,7 +365,7 @@ async def test_auto_qa_gives_up_to_boss_after_max_reworks():
         await orch._run_auto_qa("o/r", 3)
     qa.assert_awaited_once_with("o/r", 3)
     replace.assert_not_called()
-    assert "대표 조치 필요" in comment.call_args.args[2]
+    assert "대표 조치가 필요해요" in comment.call_args.args[2]
 
 
 @pytest.mark.asyncio
@@ -394,7 +394,7 @@ async def test_workflows_exist_but_ci_did_not_run_stops_without_writing_ci():
     gh.has_workflows = Mock(return_value=True)
     fixer = AsyncMock(return_value=True)
     result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
-    assert not result.merged and "CI가 돌지 않았습니다" in result.message
+    assert not result.merged and "CI가 돌지 않았어요" in result.message
     fixer.assert_not_called()
     gh.squash_merge_pr.assert_not_called()
 
