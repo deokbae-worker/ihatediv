@@ -7,6 +7,7 @@ OpenAI 호환 API 클라이언트 (LM Studio / Ollama)
 import os
 import re
 import asyncio
+import time
 from datetime import datetime, timedelta, timezone
 from openai import AsyncOpenAI, APIError, APITimeoutError, RateLimitError
 from typing import List, Dict, Optional, Tuple
@@ -71,6 +72,9 @@ class LLMClient:
         self.base_delay = base_delay
         # 모델 적재 실패 뒤 기다리는 시간(초): 앞 모델이 내려가고 새 모델이 올라갈 여유
         self.load_retry_delay = float(os.getenv("LLM_LOAD_RETRY_SECONDS", "10"))
+        # 본문 없이 생각만 이 시간(초)을 넘기면 끊는다. 생각하기를 끌 수 없는 모델이 한도(32768토큰, 약 8분 반)까지
+        # 생각만 하다 빈손으로 끝나는 일이 잦아, 일찍 끊고 호출한 쪽이 "짧게 생각하라"며 다시 묻게 한다. 0이면 끄기
+        self.think_limit = float(os.getenv("LLM_THINK_LIMIT_SECONDS", "150"))
     
     async def chat(self, messages: List[Dict[str, str]], model: str = None) -> str:
         """채팅 완료 (지수 백오프 재시도)"""
@@ -83,20 +87,8 @@ class LLMClient:
             try:
                 # 비동기 클라이언트로 호출해 응답 대기 중에도 이벤트 루프(WebSocket·API)가 멈추지 않게 한다
                 async with self._call_lock():
-                    response = await self.client.chat.completions.create(
-                        model=model,
-                        messages=with_today(messages),
-                        temperature=self.temperature,
-                        max_tokens=self.max_tokens,
-                        # 로컬 모델은 JIT 로드(수십 초)와 긴 답변(수 분)이 있어 넉넉히 둔다. 환경변수로 조절
-                        timeout=self.timeout
-                    )
-                
-                choice = response.choices[0]
-                # 생각만 하다 한도에 걸려 본문이 비면 원인을 로그에 남긴다 (호출한 쪽은 빈 응답으로 실패를 알린다)
-                if not (choice.message.content or "").strip() and choice.finish_reason == "length":
-                    logger.warning(f"출력 한도({self.max_tokens}토큰)에 걸려 본문 없이 끝났습니다 (모델: {model})")
-                return strip_foreign(choice.message.content) if choice.message.content else choice.message.content
+                    content = await self._stream(model, messages)
+                return strip_foreign(content) if content else content
                 
             except RateLimitError as e:
                 # Rate limit 오류: 지수 백오프로 재시도
@@ -124,6 +116,41 @@ class LLMClient:
         # 모든 재시도 실패
         raise Exception(f"LLM API 호출 실패 ({self.max_retries}회 시도): {last_error}")
     
+    async def _stream(self, model: str, messages: List[Dict[str, str]]) -> str:
+        """응답을 조각으로 받아 본문을 모은다. 본문 없이 생각만 think_limit초를 넘기면 끊고 빈 문자열을 돌려준다"""
+        stream = await self.client.chat.completions.create(
+            model=model,
+            messages=with_today(messages),
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+            stream=True,
+            # 로컬 모델은 JIT 로드(수십 초)와 긴 답변(수 분)이 있어 넉넉히 둔다. 환경변수로 조절
+            timeout=self.timeout,
+        )
+        parts: List[str] = []
+        finish = None
+        started = time.monotonic()
+        try:
+            async for chunk in stream:
+                if not chunk.choices:
+                    continue
+                choice = chunk.choices[0]
+                if choice.delta and choice.delta.content:
+                    parts.append(choice.delta.content)
+                if choice.finish_reason:
+                    finish = choice.finish_reason
+                if self.think_limit and not parts and time.monotonic() - started > self.think_limit:
+                    # 연결을 끊으면 LM Studio도 생성을 멈춘다
+                    logger.warning(f"본문 없이 생각만 {int(self.think_limit)}초를 넘겨 끊었습니다 (모델: {model})")
+                    return ""
+        finally:
+            await stream.close()
+        content = "".join(parts)
+        # 생각만 하다 한도에 걸려 본문이 비면 원인을 로그에 남긴다 (호출한 쪽은 빈 응답으로 실패를 알린다)
+        if not content.strip() and finish == "length":
+            logger.warning(f"출력 한도({self.max_tokens}토큰)에 걸려 본문 없이 끝났습니다 (모델: {model})")
+        return content
+
     async def chat_with_system(self, system: str, user: str, model: str = None) -> str:
         """시스템 프롬프트 포함 채팅"""
         messages = [
