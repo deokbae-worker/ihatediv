@@ -3,6 +3,14 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.49.2 - 2026-12-15
+
+### 수정
+- CI가 없는 저장소에서 "CI 워크플로를 만들어 달라"는 요청까지 잠금 파일 지름길이 가로채 CI가 만들어지지 않을 수 있던 문제: 이 요청은 지름길에서 빼고 모델에게 보낸다
+
+### 보안
+- 잠금 파일을 맞출 때 `YARN_IGNORE_PATH=1`로 저장소 `.yarnrc`의 `yarn-path`(저장소 안 스크립트)로 실행을 넘기지 않게 하고, `.yarn/releases`·`.yarn/plugins`를 보호 경로에 넣었다
+
 ## 0.49.1 - 2026-12-15
 
 ### 수정

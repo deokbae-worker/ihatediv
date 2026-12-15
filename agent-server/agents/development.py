@@ -223,7 +223,9 @@ class DevelopmentAgent(BaseAgent):
         repo_path = await asyncio.to_thread(self._checkout_for_fix, owner, name, token, branch)
         # 지름길: CI 실패가 잠금 파일 때문이면 모델 없이 잠금 파일만 맞춰 푸시한다 (모델 수정 한 바퀴 약 10분 → 몇 초).
         # 리뷰 지적이 함께 있으면 쓰지 않는다: 호출자는 지적을 처리한 것으로 기록하므로 건너뛰면 지적이 사라진다
-        if failures and not feedback and await asyncio.to_thread(refresh_lockfile, repo_path):
+        # CI를 새로 만들어 달라는 요청도 쓰지 않는다: 잠금 파일만 올리고 끝내면 CI 워크플로가 만들어지지 않는다
+        ci_request = any(f.startswith(NO_CI_MARKER) for f in failures)
+        if failures and not feedback and not ci_request and await asyncio.to_thread(refresh_lockfile, repo_path):
             try:
                 await asyncio.to_thread(self.workspace.commit_changes, repo_path, "fix: 잠금 파일을 package.json에 맞춤")
                 await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)

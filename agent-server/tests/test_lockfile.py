@@ -16,16 +16,18 @@ def _repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _fake_pnpm(calls, write=None):
+def _fake_pnpm(calls, write=None, envs=None):
     real_run = workspace._run
+    envs = envs if envs is not None else []
 
-    def run(cmd, cwd):
+    def run(cmd, cwd, env=None):
         if cmd[0] == "pnpm":
             calls.append(cmd)
+            envs.append(env)
             if write:
                 (Path(cwd) / "pnpm-lock.yaml").write_text(write)
             return ""
-        return real_run(cmd, cwd)
+        return real_run(cmd, cwd, env)
     return run
 
 
@@ -49,7 +51,7 @@ def test_lockfile_failure_does_not_block_commit(tmp_path):
     repo = _repo(tmp_path)
     real_run = workspace._run
 
-    def failing(cmd, cwd):
+    def failing(cmd, cwd, env=None):
         if cmd[0] == "pnpm":
             raise workspace.WorkspaceError("네트워크 오류")
         return real_run(cmd, cwd)
@@ -124,5 +126,39 @@ def test_package_manager_config_files_are_protected():
     """패키지 매니저가 실행할 수 있는 설정 파일은 모델이 쓰지 못한다"""
     import policy
     for path in (".pnpmfile.cjs", "frontend/.pnpmfile.cjs", ".yarnrc.yml", "apps/web/.yarnrc"):
+        ok, _ = policy.validate_changes([{"path": path, "content": "x"}])
+        assert not ok, path
+
+
+
+def test_lockfile_commands_skip_repository_yarn_path(tmp_path):
+    """잠금 파일을 맞출 때 YARN_IGNORE_PATH=1로 저장소 .yarnrc의 yarn-path 실행을 막는다"""
+    repo = _repo(tmp_path)
+    envs = []
+    with patch.object(workspace, "_run", side_effect=_fake_pnpm([], envs=envs)):
+        workspace.refresh_lockfile(repo)
+    assert envs == [{"YARN_IGNORE_PATH": "1"}]
+
+
+@pytest.mark.asyncio
+async def test_ci_creation_request_is_not_taken_by_lockfile_shortcut(tmp_path):
+    """CI가 없어 워크플로를 만들어 달라는 요청은 잠금 파일 지름길로 끝내지 않고 모델에게 보낸다"""
+    from agents.development import DevelopmentAgent
+    from delivery import NO_CI_MARKER
+    llm = Mock(chat=AsyncMock(return_value=""))
+    agent = DevelopmentAgent(llm, Mock(get_issue=Mock(return_value={"title": "t", "body": ""}), get_comments=Mock(return_value=[]),
+                                       get_agents_md=Mock(return_value="")))
+    agent.workspace = Mock()
+    with patch.object(agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch.object(agent, "_project_overview", return_value=""), \
+         patch("agents.development.refresh_lockfile", return_value="pnpm-lock.yaml") as refresh:
+        await agent.fix_pull_request("o/r", "b", 7, [f"{NO_CI_MARKER} CI가 없어요"], [])
+    refresh.assert_not_called()
+    llm.chat.assert_awaited()
+
+
+def test_yarn_release_files_are_protected():
+    import policy
+    for path in (".yarn/releases/yarn-1.22.22.cjs", "frontend/.yarn/plugins/x.cjs"):
         ok, _ = policy.validate_changes([{"path": path, "content": "x"}])
         assert not ok, path

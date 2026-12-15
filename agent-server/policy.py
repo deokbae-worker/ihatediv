@@ -34,6 +34,11 @@ PROTECTED_PATHS: List[str] = [
     ".yarnrc.yml",
     "**/.yarnrc",
     "**/.yarnrc.yml",
+    # .yarnrc의 yarn-path가 가리킬 수 있는 저장소 안 yarn 실행 파일·플러그인
+    ".yarn/releases/**",
+    ".yarn/plugins/**",
+    "**/.yarn/releases/**",
+    "**/.yarn/plugins/**",
 ]
 
 # 한 번에 수정할 수 있는 최대 파일 수 (변경 상한)
