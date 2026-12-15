@@ -252,7 +252,7 @@ async def test_auto_inspect_skips_existing_recently_closed_failed_and_unmanaged(
 async def test_failing_bot_pr_is_reported_for_fixing():
     gh = _pr_gh(_stale_repo((4, "dependabot[bot]")), {4: "dependabot/npm/vite"}, ci="failure")
     merged, _, _, failing = await fix.tidy_pulls(gh, "o/r")
-    assert merged == [] and failing == [(4, "dependabot/npm/vite")]
+    assert merged == [] and failing == [(4, "dependabot/npm/vite", "ci")]
 
 
 @pytest.mark.asyncio
@@ -313,5 +313,23 @@ async def test_conflicting_bot_pr_is_sent_for_fixing():
     gh = _pr_gh(_stale_repo((18, "dependabot[bot]")), {18: "dependabot/npm/vitest"})
     gh.get_pr_info = Mock(return_value={"branch": "dependabot/npm/vitest", "head_sha": "s", "mergeable": False})
     _, _, _, failing = await fix.tidy_pulls(gh, "o/r")
-    assert failing == [(18, "dependabot/npm/vitest")]
+    assert failing == [(18, "dependabot/npm/vitest", "conflict")]
     gh.get_ci_status.assert_not_called()
+
+
+
+@pytest.mark.asyncio
+async def test_bot_fix_start_message_names_the_real_cause():
+    """봇 PR 수정 시작 안내가 원인(충돌·CI 실패)에 맞게 나온다"""
+    orch = Orchestrator()
+
+    async def fake_run(self, *a, **k):
+        from delivery import DeliveryResult
+        return DeliveryResult(True, "병합")
+
+    for reason, expected in (("conflict", "기본 브랜치와 충돌해"), ("ci", "CI가 실패해")):
+        with patch.object(orch, "get_agent", return_value=Mock(fix_pull_request=AsyncMock())), \
+             patch("delivery.DeliveryPipeline.run", new=fake_run), \
+             patch.object(orch.github, "add_comment") as comment:
+            await orch._fix_bot_pull("o/r", 4, "b", reason)
+        assert expected in comment.call_args_list[0].args[2]

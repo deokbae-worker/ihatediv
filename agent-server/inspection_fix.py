@@ -153,7 +153,7 @@ async def handle_start(github: Any, repo: str, key: str) -> tuple:
 
 
 async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
-    """열린 PR 정리 → (병합한 번호, 에이전트 PR 번호, 남은 PR 설명, CI가 실패한 봇 PR [(번호, 브랜치)])
+    """열린 PR 정리 → (병합한 번호, 에이전트 PR 번호, 남은 PR 설명, 고칠 봇 PR [(번호, 브랜치, 원인 "conflict"|"ci")])
 
     min_days보다 오래 열린 PR만 본다. 봇 PR(Dependabot 등)은 CI가 통과했으면 병합하고, 에이전트 PR은 복구 순찰에 맡긴다.
     사람이 연 PR이나 CI가 통과하지 않은 봇 PR은 남긴다.
@@ -173,13 +173,13 @@ async def tidy_pulls(github: Any, repo: str, min_days: float = 0) -> tuple:
         # 기본 브랜치와 충돌하면 CI가 돌지 않아 결과가 없다: 고치는 쪽(PR 감시)이 먼저 기본 브랜치를 합쳐 넣는다
         if info.get("mergeable") is False:
             left.append(f"#{p['number']} (기본 브랜치와 충돌)")
-            failing.append((p["number"], info["branch"]))
+            failing.append((p["number"], info["branch"], "conflict"))
             continue
         ci = (await asyncio.to_thread(github.get_ci_status, repo, info["head_sha"], False)).get("ci")
         if ci != "success":
             left.append(f"#{p['number']} (봇 PR인데 CI가 {ci}라 병합하지 않았습니다)")
             if ci == "failure":
-                failing.append((p["number"], info["branch"]))
+                failing.append((p["number"], info["branch"], "ci"))
             continue
         result = await asyncio.to_thread(github.squash_merge_pr, repo, p["number"])
         if result.get("merged"):
