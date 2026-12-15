@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.54.1 - 2026-12-16
+
+### 수정
+- 푸시 전 검사가 정해진 스크립트(lint·typecheck·test·build)만 돌려, 모델이 CI에 더한 단계(예: `format:check`)는 놓치고 CI에서 실패하던 문제(CineHouse #7): 저장소 CI 파일(`.github/workflows/*.yml`)이 부르는 패키지 스크립트를 같은 순서로 돌린다(e2e 제외, CI 파일이 없으면 기본 목록)
+- 서식 검사가 실패하면 서버가 컨테이너 안에서 서식 정리(`format` 스크립트 또는 `prettier --write .`)를 돌리고 바뀐 파일만 가져온다(모델 수정 횟수에 넣지 않음)
+
 ## 0.54.0 - 2026-12-16
 
 ### 변경
