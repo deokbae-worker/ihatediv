@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatKst, stripMarkers } from '../services/format';
+import { formatKst, stripMarkers, summaryLine } from '../services/format';
 
 describe('formatKst', () => {
   it('GitHub UTC 시각을 한국 시간으로 보여 준다', () => {
@@ -16,5 +16,12 @@ describe('stripMarkers', () => {
     const body = '<!-- project-plan -->\n<!-- project-form: {"stack": ["Next.js"]} -->\n새 프로젝트입니다.';
     expect(stripMarkers(body)).toBe('새 프로젝트입니다.');
     expect(stripMarkers('<!-- a\nb -->')).toBe('');
+  });
+});
+
+describe('summaryLine', () => {
+  it('표식과 빈 줄을 건너뛰고 첫 줄을 제목 기호 없이 돌려준다', () => {
+    expect(summaryLine('<!-- x -->\n\n## 🎨 디자인 문서\n\n긴 본문')).toBe('🎨 디자인 문서');
+    expect(summaryLine('🏗️ **개발 뼈대**: PR #2')).toBe('🏗️ 개발 뼈대: PR #2');
   });
 });

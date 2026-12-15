@@ -318,7 +318,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `delivery_since`: PR 감시 시작 시각(`owner/repo#번호` → 유닉스 초), `github_remaining`: 직전 응답 기준 남은 GitHub 요청 수(모르면 `null`)
 
 ### 이슈 진행 기록 (`GET /api/issue-activity?repo=owner/repo&number=N`, 2026-12-14)
-상세 창용. `{comments: [{user, body(800자), created_at}], pulls: [{number, url, state: open|closed|merged}]}`. 코멘트는 최근 5개, PR은 브랜치가 `agent/issue-<번호>-`인 최근 PR.
+상세 창용. `{comments: [{user, body, created_at, url}], pulls: [{number, url, state: open|closed|merged}]}`. 코멘트는 최근 5개(본문 전체, `url`은 GitHub 코멘트 주소. 화면은 첫 줄과 링크만 보임), PR은 브랜치가 `agent/issue-<번호>-`인 최근 PR.
 
 ### 저장소 점검 (`GET /api/repo-health[?refresh=true]`, 2026-12-15)
 점검 탭·비서용. 계정 소유 저장소(프로필 저장소와 `INSPECTION_EXCLUDE` 제외)마다 GitHub에서 읽어 판정한다. 결과는 `REPO_HEALTH_CACHE_SECONDS`(기본 300초) 동안 함께 쓰고 `refresh=true`면 새로 점검한다.

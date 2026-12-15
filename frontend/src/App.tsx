@@ -178,7 +178,8 @@ function App() {
           </div>
         </header>
 
-        <main className="flex-1">
+        {/* 하단 고정 비서(56px)와 버튼이 마지막 내용을 가리지 않게 그 높이만큼 아래 여백을 둔다 */}
+        <main className="flex-1 pb-24">
           {tab === 'status' ? (
             <div role="tabpanel" id="panel-status" aria-labelledby="tab-status">
               {/* 현황판: 대기 / 작업 / 종료 이슈 수 */}
