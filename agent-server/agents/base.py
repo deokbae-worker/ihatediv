@@ -102,6 +102,9 @@ class BaseAgent(ABC):
         
         return result
     
+    # 앞 단계 결과를 다음 프롬프트에 넣는 최대 글자 수 (개발 단계의 문서 한도와 같게, 모델 문맥을 넘지 않게)
+    PREVIOUS_LIMIT = 8000
+
     def _build_prompt(self, system: str, user: str, previous_results: Dict[str, Any] = None) -> list:
         """프롬프트 구성 (이전 단계 결과 포함)"""
         context = ""
@@ -112,11 +115,12 @@ class BaseAgent(ABC):
                 if stage != "design":  # design 단계는 별도로 처리
                     context += f"\n[{stage} 단계 결과]\n"
                     if isinstance(result, dict):
-                        # review 또는 code 필드가 있으면 사용
-                        content = result.get('review', '') or result.get('code', '') or str(result)
-                        context += f"{content[:500]}\n"
+                        # 기획 결과는 data.design_document에 설계 문서 전문이 있다 (dict 문자열을 앞만 잘라 넘기면 문서가 끊긴다)
+                        data = result.get('data') if isinstance(result.get('data'), dict) else {}
+                        content = result.get('review', '') or result.get('code', '') or data.get('design_document', '') or str(result)
+                        context += f"{content[:self.PREVIOUS_LIMIT]}\n"
                     else:
-                        context += f"{str(result)[:500]}\n"
+                        context += f"{str(result)[:self.PREVIOUS_LIMIT]}\n"
         
         return [
             {"role": "system", "content": system},
