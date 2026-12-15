@@ -1,0 +1,161 @@
+"""복구 순찰: 서버 재시작·장애로 끊긴 작업을 사람이 칸을 옮기지 않아도 다시 시작하는지"""
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+
+import orchestrator as orch_module
+from orchestrator import Orchestrator
+
+
+def _issue(number, stage, body=""):
+    return {"number": number, "labels": [f"stage/{stage}"], "body": body}
+
+
+def _run_recover(orch, issues, llm="healthy", open_pr=None, approval=None, comments=None):
+    """GitHub·LLM·승인 대기열을 흉내 내고 recover를 돌린다"""
+    queue = Mock(get_approval_status=Mock(return_value=approval))
+    return (
+        patch.object(orch.github, "get_issues", return_value=issues),
+        patch.object(orch.github, "open_agent_pull", return_value=open_pr),
+        patch.object(orch.github, "get_comments", return_value=comments or []),
+        patch("health.check_llm_connection", return_value={"status": llm}),
+        patch("approval.get_approval_queue", return_value=queue),
+        patch.object(orch, "process_stage", new=AsyncMock()),
+        patch.object(orch, "_resume_delivery"),
+        patch.object(orch, "_finish_after_merge", new=AsyncMock()),
+    )
+
+
+async def _recover(orch, issues, **kw):
+    patches = _run_recover(orch, issues, **kw)
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as process, patches[6] as resume, patches[7] as finish:
+        restarted = await orch.recover(["o/r"])
+    orch.last_finish = finish
+    return restarted, process, resume
+
+
+@pytest.mark.asyncio
+async def test_restarts_interrupted_planning_and_pending():
+    orch = Orchestrator()
+    restarted, process, _ = await _recover(orch, [_issue(1, "planning"), _issue(2, "pending")])
+    assert restarted == ["o/r#1:planning", "o/r#2:pending"]
+    process.assert_any_await("planning", 1, "o/r")
+    process.assert_any_await("pending", 2, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_development_with_open_pr_resumes_watch_instead_of_rewriting():
+    orch = Orchestrator()
+    pr = {"number": 13, "branch": "agent/issue-10-x", "url": "u"}
+    restarted, process, resume = await _recover(orch, [_issue(10, "development")], open_pr=pr)
+    assert restarted == ["o/r#10:delivery"]
+    resume.assert_called_once_with("o/r", 10, pr)
+    process.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_development_without_pr_restarts_development():
+    orch = Orchestrator()
+    restarted, process, _ = await _recover(orch, [_issue(10, "development")])
+    assert restarted == ["o/r#10:development"]
+    process.assert_awaited_once_with("development", 10, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_skips_active_issues_and_onboarding_parent():
+    orch = Orchestrator()
+    orch._current = {"repo": "o/r", "issue": 1, "stage": "planning"}
+    # 온보딩 1번 이슈가 #2를 첫 이슈로 기다리고 있다
+    onboarding_issue = _issue(3, "development", body="<!-- onboarding: 1 parent: 2 -->")
+    with patch("onboarding.step_of", side_effect=lambda b: 1 if b and "onboarding" in b else 0), \
+         patch("onboarding.parent_of", side_effect=lambda b: 2 if b and "onboarding" in b else 0):
+        restarted, process, _ = await _recover(orch, [_issue(1, "planning"), _issue(2, "pending"), onboarding_issue])
+    assert restarted == ["o/r#3:development"]
+
+
+@pytest.mark.asyncio
+async def test_llm_down_defers_llm_stages_but_still_resumes_pr_watch():
+    orch = Orchestrator()
+    pr = {"number": 13, "branch": "b", "url": "u"}
+    restarted, process, resume = await _recover(orch, [_issue(1, "planning"), _issue(10, "development")], llm="unhealthy", open_pr=pr)
+    assert restarted == ["o/r#10:delivery"]
+    process.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_qa_without_pending_approval_recreates_request():
+    orch = Orchestrator()
+    restarted, process, _ = await _recover(orch, [_issue(5, "qa")], approval=None)
+    assert restarted == ["o/r#5:qa"]
+    restarted, _, _ = await _recover(orch, [_issue(5, "qa")], approval={"status": "pending"})
+    assert restarted == []
+
+
+@pytest.mark.asyncio
+async def test_gives_up_after_max_attempts_and_warns_once():
+    orch = Orchestrator()
+    with patch.object(orch, "_warn_give_up", new=AsyncMock()) as warn:
+        for _ in range(orch_module.MAX_RECOVERY_ATTEMPTS + 2):
+            await _recover(orch, [_issue(1, "planning")])
+    assert orch._recovery_attempts["o/r#1:planning"] == orch_module.MAX_RECOVERY_ATTEMPTS
+    warn.assert_called_once_with("o/r", 1, "planning")
+
+
+@pytest.mark.asyncio
+async def test_resumed_delivery_says_it_is_continuing():
+    orch = Orchestrator()
+    from orchestrator import Stage, Task
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=10, repo_owner="o", repo_name="r")
+
+    async def fake_run(self, *a, **k):
+        from delivery import DeliveryResult
+        return DeliveryResult(False, "CI 실패")
+
+    with patch.object(orch, "get_agent", return_value=Mock(fix_pull_request=AsyncMock())), \
+         patch("delivery.DeliveryPipeline.run", new=fake_run), \
+         patch.object(orch.github, "add_comment") as comment, \
+         patch("websocket.manager.broadcast", new=AsyncMock()):
+        await orch._deliver(task, "o/r", {"pr_number": 13, "branch": "b", "resumed": True})
+
+    first = comment.call_args_list[0].args[2]
+    assert "이어서" in first
+
+
+@pytest.mark.asyncio
+async def test_development_agent_reuses_open_pr_without_calling_llm():
+    from agents.development import DevelopmentAgent
+    gh = Mock()
+    gh.get_issue = Mock(return_value={"title": "t", "body": "", "labels": []})
+    gh.open_agent_pull = Mock(return_value={"number": 13, "branch": "agent/issue-10-t-1", "url": "u"})
+    llm = Mock(chat=AsyncMock())
+    result = await DevelopmentAgent(llm, gh).execute({"repo": "o/r", "issue_number": 10})
+    assert result["status"] == "success"
+    assert result["data"]["pr_number"] == 13 and result["data"]["resumed"]
+    llm.chat.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_merged_but_not_moved_goes_to_next_stage_without_redeveloping():
+    orch = Orchestrator()
+    comments = [{"user": "bot", "body": "## ✅ 배포 완료\n\nPR #13 병합"}]
+    restarted, process, _ = await _recover(orch, [_issue(10, "development")], comments=comments)
+    assert restarted == ["o/r#10:after-merge"]
+    process.assert_not_awaited()
+    orch.last_finish.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_failed_pr_watch_is_not_resumed_forever():
+    orch = Orchestrator()
+    pr = {"number": 13, "branch": "b", "url": "u"}
+    with patch.object(orch, "_warn_give_up", new=AsyncMock()):
+        counts = [len((await _recover(orch, [_issue(10, "development")], open_pr=pr))[0]) for _ in range(5)]
+    assert counts == [1, 1, 1, 0, 0]
+
+
+@pytest.mark.asyncio
+async def test_queued_issue_is_not_restarted_twice():
+    orch = Orchestrator()
+    orch._queued_tasks.add("o/r:planning:1")
+    restarted, process, _ = await _recover(orch, [_issue(1, "planning")])
+    assert restarted == [] and not process.await_count

@@ -244,10 +244,13 @@ def test_commit_statuses_are_included():
 
 def test_review_feedback_keeps_only_new_coderabbit_inline_comments():
     def comment(cid, login, body="수정 필요"):
-        return Mock(id=cid, path="a.py", line=3, original_line=3, body=body, user=Mock(login=login))
+        # PyGithub 2.5의 PullRequestComment에는 line 속성이 없다 (원본 응답 raw_data에만 있다)
+        return Mock(spec=["id", "path", "body", "user", "raw_data", "position", "original_position"],
+                    id=cid, path="a.py", body=body, user=Mock(login=login), raw_data={"line": 3, "original_line": 3})
     gh = _client_with(comments=[comment(1, "coderabbitai[bot]"), comment(2, "someone"), comment(3, "coderabbitai[bot]")])
     result = gh.get_review_feedback("o/r", 5, exclude_ids={3})
     assert [c["id"] for c in result] == [1]
+    assert result[0]["line"] == 3
 
 
 # ---- CI가 없는 저장소: 병합하지 않고 CI부터 만든다 ----

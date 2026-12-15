@@ -3,6 +3,19 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 0.31.0 - 2026-12-15
+
+### 추가
+- 복구 순찰: 서버가 켜지고 20초 뒤, 이후 10분마다 끊긴 작업을 찾아 스스로 다시 시작한다. 개발 칸은 열린 PR 감시를 다시 붙이고, 배포는 끝났는데 QA로 못 넘긴 이슈는 다음 단계로 넘기며, QA 확인 요청이 빠졌으면 다시 만든다. 같은 단계는 3번까지, LM Studio가 꺼져 있으면 미룬다(`RECOVERY_INTERVAL_SECONDS`)
+- `start-servers.sh restart`. `stop`·`restart`·`setup.sh`는 에이전트가 작업 중이면 멈추지 않는다(`--force`로 넘김)
+
+### 변경
+- 개발을 다시 시작할 때 열린 에이전트 PR이 있으면 새로 만들지 않고 그 PR을 이어서 감시한다. 새 브랜치는 이름에 시각을 붙여 최신 기본 브랜치에서 만든다(재작업 때 병합된 옛 브랜치를 다시 쓰던 문제)
+- 비서의 "처리 중인 작업이 없음" 알림이 칸을 다시 옮기라고 하지 않고 자동 재시작을 안내한다
+
+### 수정
+- PR 감시가 CodeRabbit 인라인 코멘트를 읽다 `'PullRequestComment' object has no attribute 'line'`로 멈추던 문제(PyGithub 2.5에는 `line` 속성이 없다)
+
 ## 0.30.2 - 2026-12-15
 
 ### 수정

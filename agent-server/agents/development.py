@@ -9,6 +9,7 @@ LLM에게 받은 코드 변경안을 대상 저장소 워크스페이스에 실�
 import os
 import re
 import asyncio
+import time
 from datetime import date
 from .base import BaseAgent, load_skill
 from typing import Dict, Any, List
@@ -68,6 +69,15 @@ class DevelopmentAgent(BaseAgent):
         issue = await self.gh("get_issue", repo, issue_number)
 
         step = onboarding.step_of(issue.get("body"))
+
+        # 이 이슈의 PR이 이미 열려 있으면 새로 만들지 않고 그 PR을 이어서 감시한다 (재시작·재시도로 중복 PR이 생기지 않게)
+        open_pr = await self.gh("open_agent_pull", repo, issue_number)
+        if open_pr:
+            return {
+                "status": "success",
+                "message": f"열린 PR #{open_pr['number']}을 이어서 진행합니다",
+                "data": {"branch": open_pr["branch"], "pr_url": open_pr["url"], "pr_number": open_pr["number"], "resumed": True},
+            }
 
         # LLM에게 코드 변경안 생성 요청 (이전 단계 결과가 있으면 컨텍스트로 전달)
         rules = await self.project_rules(repo)
@@ -131,7 +141,8 @@ class DevelopmentAgent(BaseAgent):
             return {"status": "error", "message": f"정책 위반: {reason}", "data": None}
 
         token = os.getenv("GITHUB_TOKEN", "")
-        branch_name = f"agent/issue-{issue_number}-{self._slug(issue['title'])}"
+        # 재작업 때 병합된 옛 브랜치를 다시 쓰지 않도록 시각을 붙여 매번 새 브랜치를 최신 기본 브랜치에서 만든다
+        branch_name = f"agent/issue-{issue_number}-{self._slug(issue['title'])}-{time.strftime('%m%d%H%M%S')}"
 
         try:
             # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)

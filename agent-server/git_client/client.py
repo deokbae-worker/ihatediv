@@ -305,6 +305,19 @@ class GitHubClient:
             self._handle_github_error(e, "PR 생성")
             raise
     
+    def open_agent_pull(self, repo: str, issue_number: int) -> Optional[Dict[str, Any]]:
+        """이 이슈로 에이전트가 올린 열린 PR (브랜치가 agent/issue-번호- 로 시작). 없으면 None"""
+        try:
+            self._check_rate_limit()
+            prefix = f"agent/issue-{issue_number}-"
+            for pr in self.client.get_repo(repo).get_pulls(state="open"):
+                if pr.head.ref.startswith(prefix):
+                    return {"number": pr.number, "branch": pr.head.ref, "url": pr.html_url}
+            return None
+        except GithubException as e:
+            self._handle_github_error(e, "열린 PR 조회")
+            raise
+
     def get_pr_info(self, repo: str, pr_number: int) -> Dict[str, Any]:
         """PR 상태 요약 (감시용): 최신 커밋, 열림/병합 여부, 병합 가능 여부"""
         try:
@@ -420,7 +433,10 @@ class GitHubClient:
                 login = (c.user.login if c.user else "") or ""
                 if not login.lower().startswith(reviewer) or c.id in exclude_ids:
                     continue
-                result.append({"id": c.id, "path": c.path, "line": c.line or c.original_line, "body": c.body or ""})
+                # PyGithub 2.5에는 line 속성이 없어 원본 응답에서 읽는다 (없으면 옛 위치)
+                raw = getattr(c, "raw_data", None) or {}
+                line = raw.get("line") or raw.get("original_line")
+                result.append({"id": c.id, "path": c.path, "line": line, "body": c.body or ""})
             return result
         except GithubException as e:
             self._handle_github_error(e, "리뷰 코멘트 조회")
