@@ -96,6 +96,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         self._manual_qa: Set[str] = set()
         # 모델이 PR을 고치는 중인 이슈 ("저장소#번호")
         self._fixing: Set[str] = set()
+        # 병합 뒤 확인(자동 QA) 중인 이슈 (저장소#번호)
+        self._verifying: Set[str] = set()
         # 복구 순찰이 다시 시작한 횟수 ("저장소#번호:단계" → 횟수). 단계가 바뀌면 그 이슈 기록을 지운다
         self._recovery_attempts: Dict[str, int] = {}
 
@@ -115,6 +117,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             "deliveries": [k for k, job in self._deliveries.items() if not job.done()],
             # 지금 모델이 PR을 고치는 중인 이슈 (서버 재시작 보호가 이것도 작업 중으로 본다)
             "fixing": sorted(self._fixing),
+            "verifying": sorted(self._verifying),
             "delivery_since": dict(self._delivery_since),
             "github_remaining": self.github.remaining_requests(),
         }

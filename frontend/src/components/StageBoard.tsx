@@ -2,6 +2,7 @@ import { useState, useEffect, type Dispatch, type SetStateAction } from 'react';
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/react';
 import { api, type ApiIssue, type IssuePriority } from '../services/api';
 import { IssueDetailModal } from './IssueDetailModal';
+import { stageAnchor } from '../services/format';
 import { displayRepo, issueAnchor, issueRef } from '../services/format';
 import { STAGE_NAMES } from '../services/stages';
 
@@ -55,6 +56,9 @@ function Column({ id, name, count, children }: ColumnProps) {
   return (
     <div
       ref={ref}
+      // 현황판에서 누르면 이 칸으로 스크롤·초점 이동한다 (초점을 받을 수 있게 tabIndex -1)
+      id={stageAnchor(id)}
+      tabIndex={-1}
       className={`flex flex-col transition-colors ${isDropTarget ? 'bg-crt-line/20 border-2 border-crt-fg' : ''}`}
       data-stage={id}
     >

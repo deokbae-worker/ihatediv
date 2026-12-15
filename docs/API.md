@@ -312,7 +312,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 ```json
 {"llm": "healthy", "current": {"repo": "owner/repo", "issue": 1, "stage": "planning", "started_at": 1797203558.0, "step": "design"}, "queued": ["owner/repo#1"], "deliveries": ["owner/repo#3"], "fixing": ["owner/repo#3"]}
 ```
-`current.step`은 기획·디자인 단계 안에서 지금 쓰는 문서(`planning`=설계, `design`=디자인, 그 밖의 단계는 `null`), `fixing`은 모델이 PR을 고치는 중인 이슈다.
+`current.step`은 기획·디자인 단계 안에서 지금 쓰는 문서(`planning`=설계, `design`=디자인, 그 밖의 단계는 `null`), `fixing`은 모델이 PR을 고치는 중인 이슈, `verifying`은 병합 뒤 자동 QA(기본 브랜치 CI 확인) 중인 이슈다.
 - `llm`: LM Studio 상태(`healthy`가 아니면 비서가 이상으로 알림)
 - `current`: 지금 실행 중인 작업(없으면 `null`), `started_at`은 유닉스 초
 - `queued`: 줄 서 있는 이슈, `deliveries`: PR 감시(CI·리뷰 반영·병합) 중인 이슈. 둘 다 `owner/repo#번호`

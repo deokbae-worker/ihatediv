@@ -60,6 +60,8 @@ const serverStatusSchema = z.object({
   deliveries: z.array(z.string()),
   // 모델이 PR을 고치는 중인 이슈(저장소#번호, 봇 PR은 bot: 머리말). 예전 서버 응답에는 없을 수 있다
   fixing: z.array(z.string()).optional(),
+  // 병합 뒤 자동 QA(기본 브랜치 CI 확인) 중인 이슈
+  verifying: z.array(z.string()).optional(),
   // PR 감시 시작 시각(유닉스 초)과 남은 GitHub 요청 수 (예전 서버 응답에는 없을 수 있다)
   delivery_since: z.record(z.string(), z.number()).optional(),
   github_remaining: z.number().nullable().optional()
