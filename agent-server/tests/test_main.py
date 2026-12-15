@@ -320,13 +320,19 @@ def test_moving_to_closed_closes_issue_and_others_reopen(client, auth_headers):
     assert [c.args for c in mock_state.call_args_list] == [("o/r", 4, "closed"), ("o/r", 4, "open")]
 
 
-def test_moving_to_pending_does_not_start_triage(client, auth_headers):
-    """대기로 직접 옮긴 카드는 자동 검토하지 않는다 (보류하려는 의도일 수 있음)"""
+def test_moving_to_pending_starts_triage(client, auth_headers):
+    """대기로 직접 옮기면 "다시 판단해 달라"는 뜻이라 대기 검토를 시작한다 (사람이 칸을 또 옮기지 않아도 되게)"""
     with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
          patch("main.orchestrator.github.set_issue_state"), \
          patch("common.start_agent") as mock_start:
         client.post("/api/update-stage", json={"issue_id": 4, "stage": "pending", "repo": "o/r"}, headers=auth_headers)
-    mock_start.assert_not_called()
+    mock_start.assert_called_once_with("pending", 4, "o/r")
+
+
+def test_invalid_json_is_400(client, auth_headers):
+    """형식이 틀린 JSON 요청은 500이 아니라 400으로 알린다"""
+    res = client.post("/api/update-stage", content=b'{"issue_id": 1 "stage"}', headers={**auth_headers, "Content-Type": "application/json"})
+    assert res.status_code == 400
 
 
 def test_create_issue_starts_triage(client, auth_headers):

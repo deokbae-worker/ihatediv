@@ -172,3 +172,20 @@ def test_forget_issue_clears_only_that_issue(tmp_path):
     assert list(orch._chain_counts) == ["o/b#1:planning"]
     assert orch.cache.get(1, "planning", repo="o/a") is None
     assert orch.cache.get(1, "planning", repo="o/b") is not None
+
+
+@pytest.mark.asyncio
+async def test_failed_task_does_not_stay_queued():
+    """에이전트가 예외로 끝나도 대기열 표시가 지워져, 같은 작업을 다시 시작할 수 있고 비서도 멈춤을 안다"""
+    import asyncio
+    from unittest.mock import AsyncMock
+    from orchestrator import Orchestrator
+    orch = Orchestrator()
+    orch._execute_task = AsyncMock(side_effect=RuntimeError("LLM 꺼짐"))
+    orch.running = True
+    worker = asyncio.create_task(orch._worker())
+    await orch.process_stage("development", 5, "o/r")
+    await asyncio.wait_for(orch.task_queue.join(), timeout=5)
+    orch.running = False
+    await worker
+    assert orch.status()["queued"] == []

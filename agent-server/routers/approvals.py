@@ -80,7 +80,7 @@ async def _respond_qa(issue_number: int, request: Request, approved: bool):
     대기로 돌릴 때는 사유를 이슈 코멘트로 남기고 대기 검토를 다시 시작한다"""
     from approval import get_approval_queue
 
-    body = await request.json()
+    body = await common.read_json(request)
     comment = body.get("comment", "")
 
     queue = get_approval_queue()
@@ -172,7 +172,7 @@ async def request_approval(request: Request, api_key: str = Depends(verify_api_k
     """승인 요청 생성 (오케스트레이터에서 사용)"""
     from approval import get_approval_queue
 
-    body = await request.json()
+    body = await common.read_json(request)
 
     issue_number = body.get("issue_number")
     stage = body.get("stage", "qa")

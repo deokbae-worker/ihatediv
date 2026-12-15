@@ -76,3 +76,17 @@ def start_agent(stage: str, issue_number: int, repo: str):
         asyncio.create_task(
             orchestrator.process_stage(stage=stage, issue_number=issue_number, repo=repo)
         )
+
+
+async def read_json(request) -> dict:
+    """요청 본문을 JSON 객체로 읽는다. 형식이 틀리면 500이 아니라 400으로 알린다"""
+    from fastapi import HTTPException
+
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="요청 본문이 올바른 JSON이 아닙니다") from None
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="요청 본문은 JSON 객체여야 합니다")
+    return body
+

@@ -187,10 +187,9 @@ class Orchestrator:
                         await self._execute_task(task)
                     finally:
                         self._current = None
-
-                # 처리 완료 후 키 제거 (다음 동일 작업 허용)
-                self._queued_tasks.discard(task.key())
-                self.task_queue.task_done()
+                        # 실패해도 대기열 표시를 지운다 (남으면 같은 작업을 다시 시작해도 "중복"으로 무시되고, 비서도 멈춤을 모른다)
+                        self._queued_tasks.discard(task.key())
+                        self.task_queue.task_done()
 
             except asyncio.TimeoutError:
                 continue
@@ -248,7 +247,8 @@ class Orchestrator:
                 issue_number=task.issue_number,
                 stage=task.stage.value,
                 status=result.get('status', 'unknown'),
-                output=result.get('output', {}),
+                # 에이전트는 결과를 data에 담는다 (output만 읽으면 늘 빈 값이 저장됐다)
+                output=result.get('output') or result.get('data') or {},
                 duration_ms=result.get('duration_ms', 0)
             ))
         except Exception as e:
