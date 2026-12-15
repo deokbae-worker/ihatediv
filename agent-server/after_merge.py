@@ -161,8 +161,13 @@ class AfterMergeMixin:
         await self._close_without_qa(repo, issue_number, inspection_fix.RESOLVED_HEADER, f"{note}\n\n대표 확인 없이 종료합니다.")
 
     async def _close_without_qa(self, repo: str, issue_number: int, header: str, note: str):
-        """사유 코멘트를 남기고 QA 없이 종료한다"""
+        """사유 코멘트를 남기고 QA 없이 종료한다 (ROADMAP 작업 이슈면 같은 계획의 다음 차례를 시작한다)"""
         await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{header}\n\n{note}")
         await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/closed")
         await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "closed")
         await self._broadcast_stage(issue_number, repo, "closed")
+        try:
+            closed = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+            await self.start_next_plan_item(repo, closed.get("body"))
+        except Exception as e:
+            logger.warning(f"다음 작업 시작 실패 (복구 순찰이 이어서 시작): {e}")

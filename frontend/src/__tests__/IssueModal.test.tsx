@@ -7,6 +7,7 @@ import { IssueModal } from '../components/IssueModal';
 // vi.mock은 최상위로 호이스팅되므로 getter로 참조를 지연시킨다 (TDZ 방지)
 const mockGetRepos = vi.fn();
 const mockCreateIssue = vi.fn();
+const mockCreateProject = vi.fn();
 
 vi.mock('../services/api', () => ({
   PRIORITIES: ['높음', '보통', '낮음'],
@@ -16,6 +17,9 @@ vi.mock('../services/api', () => ({
     },
     get createIssue() {
       return mockCreateIssue;
+    },
+    get createProject() {
+      return mockCreateProject;
     }
   }
 }));
@@ -216,5 +220,50 @@ describe('IssueModal', () => {
     await user.click(screen.getByRole('button', { name: '높음' }));
     expect(screen.getByRole('button', { name: '높음' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '보통' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('프로젝트 탭에서 저장소 이름이 규칙에 맞지 않으면 그 칸에 사유를 연결하고 초점을 옮긴다', async () => {
+    const user = userEvent.setup();
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('tab', { name: '프로젝트' }));
+    expect(screen.getByRole('tab', { name: '프로젝트' })).toHaveAttribute('aria-selected', 'true');
+
+    const name = screen.getByLabelText('저장소 이름');
+    await user.type(name, '나쁜 이름');
+    await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveAccessibleDescription(/영문·숫자/);
+    expect(name).toHaveFocus();
+    expect(mockCreateProject).not.toHaveBeenCalled();
+  });
+
+  it('프로젝트 탭에서 만들면 기본은 공개로, 고른 스택·디자인 레퍼런스와 함께 보낸다', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    mockCreateProject.mockReset().mockResolvedValue({ repo: 'deokbae-worker/movie', issue: { number: 1, title: '', body: '' } });
+    render(<IssueModal isOpen={true} onClose={onClose} />);
+    await user.click(screen.getByRole('tab', { name: '프로젝트' }));
+
+    await user.type(screen.getByLabelText('저장소 이름'), 'movie');
+    await user.type(screen.getByLabelText('서비스 개요'), '영화 앱');
+    await user.click(screen.getByRole('checkbox', { name: 'Vue' }));
+    await user.type(screen.getByLabelText(/디자인 레퍼런스/), 'https://ref.example');
+    await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
+
+    const [name, isPrivate, project] = mockCreateProject.mock.calls[0];
+    expect([name, isPrivate]).toEqual(['movie', false]);
+    expect(project.stack).toContain('Vue');
+    expect(project.overview).toBe('영화 앱');
+    expect(project.design_refs).toBe('https://ref.example');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('등록 종류 탭은 좌우 화살표로 옮긴다', async () => {
+    const user = userEvent.setup();
+    render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+    screen.getByRole('tab', { name: '이슈' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: '프로젝트' })).toHaveFocus();
+    expect(screen.getByRole('tabpanel', { name: '프로젝트' })).toBeInTheDocument();
   });
 });

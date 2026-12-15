@@ -281,11 +281,17 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 ```
 `package_manager`는 `npm|pnpm|yarn`(그 밖이면 `npm`), `features`·`design_refs`는 여러 줄 글이나 목록, 값은 길이·개수를 제한해 한 줄로 정리한다.
 
+### 새 프로젝트 (`POST /api/projects`)
+저장소를 새로 만들고 끝까지 자동으로 진행한다. 본문 `{name, private?, description?, project?}`.
+- `name`: 영문·숫자·`.-_` 100자 이하(그 밖이면 400, 저장소를 만들지 않음). `private` 기본 `false`(공개)
+- `project`: `POST /api/issues`의 새 프로젝트 양식과 같다. 이 값으로 `templates/AGENTS.md`를 채운다
+- 응답 `{status, repo: "owner/name", issue}`. `issue`는 진행을 맡는 "[새 프로젝트] 프로젝트 준비와 계획" 이슈이며, 서버가 설정 → 개발 뼈대 → AGENTS.md → 문서 온보딩 → ROADMAP 작업 이슈 순으로 진행한다([WORKFLOW.md](WORKFLOW.md) 참고)
+
 ### 저장소 목록 (`GET /api/repos`)
 `{repos: [{name, full_name, private, known}]}`. `known`은 대시보드가 이미 아는 저장소(`.env`의 `GITHUB_REPOS` 또는 `known_repos.json`)인지 나타내며, `false`면 이슈 등록 창이 새 프로젝트 양식을 보여 준다.
 
 ### 단계 변경 (`POST /api/update-stage`)
-본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. `planning`(기획 및 디자인), `development`(개발 및 배포)는 에이전트가 실행되고, `qa`는 대표에게 화면 확인 요청이 만들어진다. `pending`(직접 옮긴 대기)과 `closed`(종료)는 라벨만 바뀐다. `qa`가 아닌 곳으로 옮기면 대기 중이던 QA 요청은 취소된다. 이슈 등록(`POST /api/issues`) 직후에는 대기 검토가 자동으로 시작된다.
+본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. `planning`(기획 및 디자인), `development`(개발 및 배포)는 에이전트가 실행되고, `qa`는 대표에게 화면 확인 요청이 만들어진다. `pending`(대기)으로 옮기면 대기 검토가 다시 돌고, `closed`(종료)는 이슈를 닫는다. `qa`가 아닌 곳으로 옮기면 대기 중이던 QA 요청은 취소된다. 이슈 등록(`POST /api/issues`) 직후에는 대기 검토가 자동으로 시작된다.
 
 ### 중요도 변경 (`POST /api/update-priority`)
 본문 `{issue_id, repo, priority}`(`repo` 필수). `priority/*` 라벨을 교체하고 `priority_updated`를 방송한다.

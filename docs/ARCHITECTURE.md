@@ -39,6 +39,8 @@ agent-server/
 ├── recovery.py          # 복구 순찰 (Orchestrator가 물려받음)
 ├── after_merge.py       # 병합 뒤 처리: 자동 종료·자동 QA, 점검 이슈 사전 처리, 봇 PR 수정 (Orchestrator가 물려받음)
 ├── task_types.py        # Stage·Task와 코멘트 머리말 상수
+├── project_flow.py      # 새 프로젝트 자동 진행 (Orchestrator가 물려받음)
+├── scaffold.py          # 개발 뼈대: 공식 생성 도구 + 잠금 파일 + CI + dependabot.yml
 ├── delivery.py          # 개발 및 배포: PR의 CI·CodeRabbit 감시, 수정 요청, 병합 (CI가 없으면 병합 대신 CI 추가 요청)
 ├── auto_qa.py           # 자동 QA: 중요도 높음 이슈 병합 뒤 기본 브랜치 CI 확인
 ├── inspection_fix.py    # 점검 이슈 자동 처리: 재점검, 설정 API 조치, Dependabot 보안 업데이트, 봇 PR 정리
@@ -71,7 +73,8 @@ frontend/src/
 ├── components/
 │   ├── StageBoard.tsx       # 5단계 칸반 보드, 드래그 앤 드롭(@dnd-kit/react), 종료 칸은 저장소별 접기
 │   ├── IssueDetailModal.tsx # 이슈 상세 창 (상세 내용, 중요도 변경)
-│   ├── IssueModal.tsx       # 이슈 등록 창 (처음 보는 저장소면 새 프로젝트 양식 포함)
+│   ├── IssueModal.tsx       # 등록 창: 이슈 / 프로젝트 탭 (이슈 탭은 처음 보는 저장소면 새 프로젝트 양식 포함)
+│   ├── ProjectRegisterForm.tsx # 프로젝트 탭: 저장소 이름·공개 여부·양식 → POST /api/projects
 │   ├── NewProjectFields.tsx # 새 프로젝트 양식 (기술 스택·디자인 레퍼런스 등)
 │   ├── Secretary.tsx        # 좌측 하단 비서 (이상·긴급·병목 알림)
 │   ├── RepoHealthPanel.tsx  # 점검 탭: 저장소별 버전·PR·이상 등급 (처음 열 때 불러옴, React.lazy)

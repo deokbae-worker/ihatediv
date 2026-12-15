@@ -116,6 +116,30 @@ class GitHubClient:
         self._agents_md_cache[repo] = (time.time(), text)
         return text
 
+    def read_file(self, repo: str, path: str) -> str:
+        """기본 브랜치의 파일 내용 (없으면 빈 문자열)"""
+        try:
+            self._check_rate_limit()
+            content = self.client.get_repo(repo).get_contents(path)
+            if isinstance(content, list):
+                return ""
+            return content.decoded_content.decode("utf-8", errors="replace")
+        except GithubException as e:
+            if e.status == 404:
+                return ""
+            self._handle_github_error(e, f"{path} 조회")
+            raise
+
+    def create_repo(self, name: str, description: str = "", private: bool = False) -> str:
+        """토큰 계정에 저장소를 만든다 (README로 main 브랜치와 첫 커밋을 만든다). 전체 이름(owner/name)을 돌려준다"""
+        try:
+            self._check_rate_limit()
+            created = self.client.get_user().create_repo(name, description=description, private=private, auto_init=True)
+            return created.full_name
+        except GithubException as e:
+            self._handle_github_error(e, "저장소 생성")
+            raise
+
     def get_issue(self, repo: str, issue_number: int) -> Dict[str, Any]:
         """이슈 조회"""
         try:

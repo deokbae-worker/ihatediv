@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useModalFocus } from '../hooks/useModalFocus';
 import { api, PRIORITIES, type IssuePriority, type ProjectForm, type RepoInfo } from '../services/api';
 import { NewProjectFields } from './NewProjectFields';
+import { ProjectRegisterForm } from './ProjectRegisterForm';
 import { EMPTY_PROJECT } from '../services/projectForm';
 
 interface IssueModalProps {
@@ -9,7 +10,16 @@ interface IssueModalProps {
   onClose: () => void;
 }
 
+// 등록 창의 탭: 기존 저장소에 이슈 등록 / 저장소를 새로 만드는 프로젝트 등록
+const KINDS = [
+  { id: 'issue', label: '이슈' },
+  { id: 'project', label: '프로젝트' }
+] as const;
+type Kind = (typeof KINDS)[number]['id'];
+
 export function IssueModal({ isOpen, onClose }: IssueModalProps) {
+  const [kind, setKind] = useState<Kind>('issue');
+  const tabRefs = useRef<Record<Kind, HTMLButtonElement | null>>({ issue: null, project: null });
   const [repos, setRepos] = useState<RepoInfo[]>([]);
   const [repo, setRepo] = useState('');
   const [title, setTitle] = useState('');
@@ -43,6 +53,21 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
   useModalFocus(isOpen, dialogRef, onClose);
 
   if (!isOpen) return null;
+
+  // 탭 키보드 이동 (WAI-ARIA 탭 패턴: 좌우 화살표·Home·End로 옮기고 바로 선택)
+  const onTabKey = (e: React.KeyboardEvent) => {
+    const idx = KINDS.findIndex(k => k.id === kind);
+    const next =
+      e.key === 'ArrowRight' ? (idx + 1) % KINDS.length
+      : e.key === 'ArrowLeft' ? (idx - 1 + KINDS.length) % KINDS.length
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? KINDS.length - 1
+      : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    setKind(KINDS[next].id);
+    tabRefs.current[KINDS[next].id]?.focus();
+  };
 
   // 대시보드가 아직 모르는 저장소면 첫 이슈와 함께 새 프로젝트 양식을 받는다
   const isNewRepo = repos.find(r => r.full_name === repo)?.known === false;
@@ -103,7 +128,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
         {/* 헤더 */}
         <div className="flex items-center justify-between px-4 py-2 border-b-2 border-crt-line">
           <h2 id="issue-modal-title" className="text-lg font-semibold text-crt-fg">
-            이슈 등록
+            등록
           </h2>
           <button
             type="button"
@@ -118,6 +143,36 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
           </button>
         </div>
 
+        {/* 탭: 이슈 / 프로젝트 (가로를 반씩 나눈다. 선택된 탭은 대시보드 탭과 같은 bg-crt-fg/20) */}
+        <div role="tablist" aria-label="등록 종류" className="grid grid-cols-2 border-b-2 border-crt-line" onKeyDown={onTabKey}>
+          {KINDS.map(k => (
+            <button
+              key={k.id}
+              ref={el => {
+                tabRefs.current[k.id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`register-tab-${k.id}`}
+              aria-selected={kind === k.id}
+              aria-controls={`register-panel-${k.id}`}
+              tabIndex={kind === k.id ? 0 : -1}
+              onClick={() => setKind(k.id)}
+              className={`min-h-[44px] text-sm font-semibold transition-colors ${
+                kind === k.id ? 'bg-crt-fg/20 text-crt-fg' : 'text-crt-dim hover:text-crt-fg'
+              }`}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+
+        {kind === 'project' ? (
+          <div role="tabpanel" id="register-panel-project" aria-labelledby="register-tab-project">
+            <ProjectRegisterForm onCancel={onClose} onCreated={() => onClose()} />
+          </div>
+        ) : (
+        <div role="tabpanel" id="register-panel-issue" aria-labelledby="register-tab-issue">
         {/* 폼: 저장소 - 제목 - 내용 - 중요도 순 */}
         <form onSubmit={handleSubmit} className="p-4 space-y-4">
           <div>
@@ -229,6 +284,8 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
             </button>
           </div>
         </form>
+        </div>
+        )}
       </div>
     </div>
   );

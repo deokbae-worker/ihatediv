@@ -62,7 +62,7 @@ test('보드에 5단계 칸과 이슈 카드가 보이고, 상세 창에서 진�
 
 test('처음 보는 저장소를 고르면 새 프로젝트 양식이 나온다', async ({ page }) => {
   await page.getByRole('button', { name: '이슈 등록' }).click();
-  const dialog = page.getByRole('dialog', { name: '이슈 등록' });
+  const dialog = page.getByRole('dialog', { name: '등록' });
   await expect(dialog.getByRole('group', { name: '새 프로젝트 설정' })).toBeVisible();
   await expect(dialog.getByRole('checkbox', { name: 'vanilla-extract' })).toBeVisible();
 });

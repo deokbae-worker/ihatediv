@@ -1,0 +1,198 @@
+"""새 프로젝트 자동 진행: ROADMAP 쪼개기, 차례 실행, 단계 이어 가기, 프로젝트 등록 API"""
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+
+import project_flow as pf
+from orchestrator import Orchestrator, Stage, Task
+
+TABLE_ROADMAP = """# ROADMAP
+## 1. 마일스톤 요약
+| Phase | 목표 | 상태 |
+| :--- | :--- | :--- |
+| **Phase 0** | 기반 | `완료` |
+
+### Phase 0. 기반
+| WBS ID | 대분류 | 작업 항목 (Task) | 담당 | 상태 |
+| :--- | :--- | :--- | :--- | :--- |
+| **0.1** | 아키텍처 | 초기 세팅 | @fe | `DONE` |
+| **0.2** | 디자인 시스템 | 컬러·타이포그래피 토큰 | @fe | `TODO` |
+
+### Phase 1. MVP
+| WBS ID | 대분류 | 작업 항목 (Task) | 담당 | 상태 |
+| :--- | :--- | :--- | :--- | :--- |
+| **1.1** | 목록 | 목록 조회와 `필터` | @fe | `IN_PROGRESS` |
+
+## 3. 향후 백로그 (Backlog)
+- [ ] 다국어 지원
+"""
+
+CHECK_ROADMAP = """# ROADMAP
+## Phase 0 — 세팅 (완료)
+- [x] Vite 구조
+- [ ] Sass 전역 변수
+## Phase 1 — 벽면
+- [ ] 전체 화면 레이아웃
+## Phase 3 — 다음 단계 (미정)
+- [ ] 효과음
+"""
+
+
+def test_parse_table_roadmap_takes_unfinished_tasks_and_skips_backlog():
+    assert pf.parse_roadmap(TABLE_ROADMAP) == [
+        ("Phase 0. 기반", "디자인 시스템: 컬러·타이포그래피 토큰"),
+        ("Phase 1. MVP", "목록: 목록 조회와 필터"),
+    ]
+
+
+def test_parse_checklist_roadmap_skips_done_and_undecided():
+    assert pf.parse_roadmap(CHECK_ROADMAP) == [
+        ("Phase 0 — 세팅 (완료)", "Sass 전역 변수"),
+        ("Phase 1 — 벽면", "전체 화면 레이아웃"),
+    ]
+
+
+def test_design_item_goes_first_only_when_roadmap_has_none():
+    assert pf.plan_items(CHECK_ROADMAP)[0][0] == pf.DESIGN_ITEM[0]
+    # 표 ROADMAP에는 디자인 시스템 작업이 있어 따로 넣지 않는다
+    assert pf.plan_items(TABLE_ROADMAP)[0][0].endswith("컬러·타이포그래피 토큰")
+
+
+def test_only_the_first_open_item_of_a_plan_runs():
+    issues = [
+        {"number": 11, "body": "<!-- plan-item: parent=5 order=2 -->"},
+        {"number": 10, "body": "<!-- plan-item: parent=5 order=1 -->"},
+        {"number": 12, "body": "<!-- plan-item: parent=5 order=3 -->"},
+        {"number": 20, "body": "일반 이슈"},
+    ]
+    assert pf.waiting_items(issues) == {11, 12}
+
+
+def test_form_round_trips_through_plan_body():
+    body = pf.plan_body({"stack": ["Vue"], "package_manager": "pnpm", "design_refs": ["https://a.example"]}, "영화 앱")
+    assert pf.is_plan(body)
+    form = pf.form_of(body)
+    assert form.stack == ["Vue"] and form.package_manager == "pnpm" and form.design_refs == ["https://a.example"]
+
+
+def _github(comments, opened=(), package_json="", roadmap=""):
+    gh = Mock()
+    gh.get_issue = Mock(return_value={"number": 5, "body": pf.plan_body({"stack": ["React"]}, "설명")})
+    gh.get_comments = Mock(return_value=[{"body": c} for c in comments])
+    gh.get_issues = Mock(return_value=list(opened))
+    gh.read_file = Mock(side_effect=lambda repo, path: package_json if path == "package.json" else roadmap)
+    gh.create_issue = Mock(side_effect=lambda repo, title, body, labels: {"number": 100 + len(gh.create_issue.call_args_list)})
+    return gh
+
+
+@pytest.mark.asyncio
+async def test_resume_skips_finished_steps_and_starts_docs():
+    """설정·뼈대·AGENTS.md가 끝났으면 문서 온보딩(2단계)부터 이어 간다"""
+    orch = Orchestrator()
+    gh = _github([pf.SETUP_DONE + "\n\nx", pf.SCAFFOLD_DONE + "\n\nx", pf.AGENTS_DONE + "\n\nx"])
+    with patch.object(orch, "github", gh), \
+         patch.object(orch, "create_onboarding_issue", new=AsyncMock(return_value={"number": 7})) as onboard, \
+         patch.object(orch, "_ensure_scaffold", new=AsyncMock()) as scaffold:
+        await orch._project_steps("o/r", 5)
+    scaffold.assert_not_awaited()
+    onboard.assert_awaited_once_with("o/r", 2, 5)
+    assert gh.add_comment.call_args.args[2].startswith(pf.DOCS_STARTED)
+
+
+@pytest.mark.asyncio
+async def test_after_docs_roadmap_becomes_items_and_first_starts():
+    orch = Orchestrator()
+    done = [h + "\n\nx" for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE, pf.DOCS_STARTED)]
+    gh = _github(done, roadmap=CHECK_ROADMAP)
+    with patch.object(orch, "github", gh), \
+         patch.object(orch, "process_stage", new=AsyncMock()) as process, \
+         patch.object(orch, "_close_without_qa", new=AsyncMock()) as close:
+        await orch._project_steps("o/r", 5)
+    titles = [c.args[1] for c in gh.create_issue.call_args_list]
+    assert titles[0] == pf.DESIGN_ITEM[0] and len(titles) == 3
+    assert "plan-item: parent=5 order=1" in gh.create_issue.call_args_list[0].args[2]
+    process.assert_awaited_once_with("pending", 101, "o/r")
+    assert close.await_args.args[2] == pf.PLAN_DONE
+
+
+@pytest.mark.asyncio
+async def test_waits_while_docs_onboarding_is_open():
+    orch = Orchestrator()
+    done = [h + "\n\nx" for h in (pf.SETUP_DONE, pf.SCAFFOLD_DONE, pf.AGENTS_DONE, pf.DOCS_STARTED)]
+    gh = _github(done, opened=[{"number": 8, "body": "<!-- onboarding:3 parent:5 -->"}])
+    with patch.object(orch, "github", gh):
+        await orch._project_steps("o/r", 5)
+    gh.create_issue.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_existing_package_json_skips_scaffold():
+    orch = Orchestrator()
+    gh = _github([], package_json='{"name": "x"}')
+    with patch.object(orch, "github", gh):
+        await orch._ensure_scaffold("o/r", 5, pf.ProjectForm.parse({}))
+    assert gh.add_comment.call_args.args[2].startswith(pf.SCAFFOLD_DONE)
+    gh.create_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_closing_an_item_starts_the_next_one():
+    orch = Orchestrator()
+    gh = Mock(get_issues=Mock(return_value=[
+        {"number": 12, "body": "<!-- plan-item: parent=5 order=3 -->"},
+        {"number": 11, "body": "<!-- plan-item: parent=5 order=2 -->"},
+    ]))
+    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch.start_next_plan_item("o/r", "<!-- plan-item: parent=5 order=1 -->")
+    process.assert_awaited_once_with("pending", 11, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_plan_issue_in_pending_runs_project_flow_not_triage():
+    orch = Orchestrator()
+    task = Task(stage=Stage.PENDING, issue_number=5, repo_owner="o", repo_name="r")
+    agent = AsyncMock()
+    with patch.object(orch.github, "get_issue", return_value={"number": 5, "body": pf.plan_body({}, "")}), \
+         patch.object(orch, "start_project_advance") as advance, \
+         patch.object(orch, "get_agent", return_value=agent):
+        await orch._execute_task(task)
+    advance.assert_called_once_with("o/r", 5)
+    agent.execute.assert_not_awaited()
+
+
+def test_project_api_rejects_bad_repo_name_before_creating_anything():
+    from fastapi.testclient import TestClient
+    import main
+    from auth import verify_api_key
+    main.app.dependency_overrides[verify_api_key] = lambda: True
+    try:
+        with patch.object(main.orchestrator.github, "create_repo") as create:
+            res = TestClient(main.app).post("/api/projects", json={"name": "나쁜 이름!"})
+        assert res.status_code == 400
+        create.assert_not_called()
+    finally:
+        main.app.dependency_overrides.clear()
+
+
+def test_project_api_creates_public_repo_and_plan_issue():
+    from fastapi.testclient import TestClient
+    import main
+    import common
+    from auth import verify_api_key
+    main.app.dependency_overrides[verify_api_key] = lambda: True
+    try:
+        with patch.object(main.orchestrator.github, "create_repo", return_value="me/movie") as create, \
+             patch.object(main.orchestrator.github, "create_issue", return_value={"number": 1}) as issue, \
+             patch.object(common, "start_agent") as start:
+            res = TestClient(main.app).post("/api/projects", json={
+                "name": "movie", "description": "영화 앱",
+                "project": {"stack": ["Vue", "TypeScript"], "design_refs": ["https://ref.example"]},
+            })
+        assert res.status_code == 200 and res.json()["repo"] == "me/movie"
+        # 공개 여부를 안 보내면 공개로 만든다
+        create.assert_called_once_with("movie", "영화 앱", False)
+        body = issue.call_args.args[2]
+        assert pf.is_plan(body) and pf.form_of(body).design_refs == ["https://ref.example"]
+        start.assert_called_once_with("pending", 1, "me/movie")
+    finally:
+        main.app.dependency_overrides.clear()

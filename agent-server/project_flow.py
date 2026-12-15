@@ -1,0 +1,322 @@
+"""
+새 프로젝트 자동 진행: 대시보드에서 저장소를 요청하면 사람 없이 끝까지 간다 (Orchestrator가 물려받는다)
+
+  저장소 생성(라우터) → 기본 설정 → 개발 뼈대 PR(CI 통과 뒤 병합) → AGENTS.md → 문서 온보딩(ROADMAP·기본 문서)
+  → ROADMAP을 작은 이슈로 쪼개 디자인 기준부터 한 번에 하나씩 기획·디자인·개발
+
+진행은 "프로젝트 계획" 이슈 하나가 맡는다. 단계마다 완료 코멘트를 남기므로, 서버가 다시 켜지면 복구 순찰이 그 이슈를
+대기로 다시 시작하고 끝난 단계는 건너뛰며 이어 간다.
+"""
+
+import asyncio
+import json
+import os
+import re
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+import onboarding
+from logger import get_logger
+from task_types import Stage
+from project_setup import ProjectForm, render_agents_md
+
+logger = get_logger("orchestrator")
+
+# 프로젝트 계획 이슈 표식과, 양식 값을 본문에 담아 두는 표식 (서버를 다시 켜도 이어 가려고)
+PLAN_MARKER = "<!-- project-plan -->"
+FORM_RE = re.compile(r"<!--\s*project-form:\s*(\{.*?\})\s*-->", re.S)
+# ROADMAP 작업 이슈 표식: 어느 계획에서 몇 번째인지 (차례 실행에 쓴다)
+ITEM_RE = re.compile(r"<!--\s*plan-item:\s*parent=(\d+)\s+order=(\d+)\s*-->")
+
+# 단계별 완료 코멘트 머리말 (이어 갈 때 끝난 단계를 알아보는 표식)
+SETUP_DONE = "## 🏗️ 저장소 설정 완료"
+SCAFFOLD_DONE = "## 🏗️ 개발 뼈대 병합"
+AGENTS_DONE = "## 🏗️ AGENTS.md 준비"
+DOCS_STARTED = "## 🏗️ 문서 작성 시작"
+PLAN_DONE = "## 🗺️ 로드맵 작업 등록"
+SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
+
+# 한 번에 만드는 작업 이슈 최대 수 (너무 큰 ROADMAP은 앞부분부터)
+MAX_PLAN_ITEMS = int(os.getenv("MAX_PLAN_ITEMS", "30"))
+# 이 말이 들어간 절은 이번 범위가 아니다 (백로그·미정)
+_SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 요약", re.I)
+_DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*system|design\s*token", re.I)
+DESIGN_ITEM = (
+    "디자인 기준(디자인 시스템) 정하기",
+    "`AGENTS.md`의 디자인 레퍼런스와 서비스 성격을 바탕으로 색·글꼴·간격 토큰과 공통 컴포넌트(버튼·입력·카드 등)를 만들고, "
+    "`docs/DESIGN.md`에 기준을 정리합니다. 이후의 모든 화면은 이 기준을 따릅니다.",
+)
+
+
+def plan_body(form_data: Dict[str, Any], description: str) -> str:
+    """프로젝트 계획 이슈 본문 (양식 값을 숨은 표식으로 담는다)"""
+    return (
+        f"{PLAN_MARKER}\n<!-- project-form: {json.dumps(form_data, ensure_ascii=False)} -->\n"
+        "대시보드에서 요청한 새 프로젝트입니다. 서버가 아래 순서로 끝까지 진행합니다.\n\n"
+        "1. 저장소 기본 설정(라벨·Dependabot 경고·보안 업데이트)\n"
+        "2. 개발 뼈대(공식 생성 도구 + CI + dependabot.yml) PR, CI 통과 뒤 병합\n"
+        "3. 양식으로 `AGENTS.md` 작성\n"
+        "4. 문서 온보딩: `docs/ROADMAP.md`, 기본 문서 5종\n"
+        "5. ROADMAP을 작은 이슈로 쪼개 디자인 기준부터 하나씩 기획 → 디자인 → 개발\n\n"
+        f"**서비스 설명:** {description or '(없음)'}"
+    )
+
+
+def form_of(body: Optional[str]) -> Optional[ProjectForm]:
+    m = FORM_RE.search(body or "")
+    if not m:
+        return None
+    try:
+        return ProjectForm.parse(json.loads(m.group(1)))
+    except ValueError:
+        return None
+
+
+def is_plan(body: Optional[str]) -> bool:
+    return PLAN_MARKER in (body or "")
+
+
+def item_of(body: Optional[str]) -> Optional[Tuple[int, int]]:
+    """작업 이슈면 (계획 이슈 번호, 차례)"""
+    m = ITEM_RE.search(body or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def waiting_items(issues: List[Dict[str, Any]]) -> set:
+    """차례가 아직 안 온 작업 이슈 번호 (같은 계획에서 앞 차례가 열려 있는 것). 복구 순찰이 건너뛴다"""
+    first: Dict[int, int] = {}
+    for i in issues:
+        item = item_of(i.get("body"))
+        if item:
+            first[item[0]] = min(first.get(item[0], item[1]), item[1])
+    return {
+        i["number"] for i in issues
+        if (item := item_of(i.get("body"))) and item[1] > first[item[0]]
+    }
+
+
+def _clean_cell(text: str) -> str:
+    return re.sub(r"[*`]", "", text).strip()
+
+
+def parse_roadmap(md: str) -> List[Tuple[str, str]]:
+    """ROADMAP에서 아직 안 한 작업 (절 제목, 작업) 목록. 표(상태가 DONE·완료가 아닌 행)와 체크리스트(- [ ])를 모두 읽는다"""
+    items: List[Tuple[str, str]] = []
+    section, skip = "", False
+    task_col = status_col = epic_col = None
+    for raw in md.splitlines():
+        line = raw.strip()
+        heading = re.match(r"^#{2,4}\s+(.*)", line)
+        if heading:
+            section = _clean_cell(heading.group(1))
+            skip = bool(_SKIP_SECTION.search(section))
+            task_col = status_col = epic_col = None
+            continue
+        if skip:
+            continue
+        if line.startswith("|"):
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if task_col is None:
+                # 머리 행: 작업 열과 상태 열의 위치를 찾는다
+                for idx, c in enumerate(cells):
+                    if re.search(r"작업|task", c, re.I) and task_col is None:
+                        task_col = idx
+                    if re.search(r"상태|status", c, re.I):
+                        status_col = idx
+                    if re.search(r"대분류|epic", c, re.I):
+                        epic_col = idx
+                continue
+            if set("".join(cells)) <= set(":- "):
+                continue
+            if task_col < len(cells):
+                status = _clean_cell(cells[status_col]) if status_col is not None and status_col < len(cells) else ""
+                if not re.search(r"DONE|완료", status, re.I):
+                    task = _clean_cell(cells[task_col])
+                    # 대분류(예: 디자인 시스템)를 앞에 붙여 제목만 보고도 무슨 작업인지 알게 한다
+                    epic = _clean_cell(cells[epic_col]) if epic_col is not None and epic_col < len(cells) else ""
+                    items.append((section, f"{epic}: {task}" if epic else task))
+            continue
+        check = re.match(r"^[-*]\s+\[( |x|X)\]\s+(.*)", line)
+        if check and check.group(1) == " ":
+            items.append((section, _clean_cell(check.group(2))))
+    return [(s, t) for s, t in items if t][:MAX_PLAN_ITEMS]
+
+
+def plan_items(md: str) -> List[Tuple[str, str]]:
+    """만들 작업 이슈 (제목, 설명): 디자인 기준 작업이 없으면 맨 앞에 넣는다"""
+    tasks = parse_roadmap(md)
+    items = [(f"[{s}] {t}"[:120] if s else t[:120], f"ROADMAP `{s}`의 작업입니다.\n\n- {t}") for s, t in tasks]
+    if not any(_DESIGN_TASK.search(t) for _, t in tasks):
+        items.insert(0, DESIGN_ITEM)
+    return items
+
+
+class ProjectMixin:
+    """새 프로젝트 진행 (self.github, self.process_stage, self.create_onboarding_issue 등 Orchestrator의 속성을 쓴다)"""
+
+    def start_project_advance(self, repo: str, issue_number: int):
+        """프로젝트 계획을 백그라운드로 진행한다 (CI를 기다리는 동안 작업 큐를 붙잡지 않고, 도는 동안 작업 중으로 표시)"""
+        key = self.issue_key(repo, issue_number)
+        if key in self._deliveries and not self._deliveries[key].done():
+            return
+        job = asyncio.create_task(self._advance_project(repo, issue_number))
+        self._deliveries[key] = job
+        self._delivery_since[key] = time.time()
+
+        def _done(_j, k=key):
+            self._deliveries.pop(k, None)
+            self._delivery_since.pop(k, None)
+
+        job.add_done_callback(_done)
+
+    async def _advance_project(self, repo: str, issue_number: int):
+        try:
+            await self._project_steps(repo, issue_number)
+        except Exception as e:
+            logger.warning(f"새 프로젝트 진행 실패 ({repo}#{issue_number}): {e}")
+            await asyncio.to_thread(
+                self.github.add_comment, repo, issue_number,
+                f"## ⚠️ 새 프로젝트 진행 중단\n\n{e}\n\n복구 순찰이 끊긴 단계부터 다시 시도합니다(3번까지).",
+            )
+
+    async def _say(self, repo: str, issue_number: int, header: str, note: str):
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{header}\n\n{note}")
+
+    async def _project_steps(self, repo: str, issue_number: int):
+        """끝나지 않은 단계부터 차례로 진행한다 (각 단계는 다시 해도 안전하다)"""
+        github = self.github
+        issue = await asyncio.to_thread(github.get_issue, repo, issue_number)
+        form = form_of(issue.get("body")) or ProjectForm.parse({})
+        done = {c.get("body", "").split("\n", 1)[0] for c in await asyncio.to_thread(github.get_comments, repo, issue_number)}
+
+        if SETUP_DONE not in done:
+            notes = []
+            for label, fn in (("Dependabot 보안 경고", github.enable_vulnerability_alerts), ("Dependabot 보안 업데이트", github.enable_security_updates)):
+                try:
+                    await asyncio.to_thread(fn, repo)
+                    notes.append(f"- {label}를 켰습니다.")
+                except Exception as e:
+                    notes.append(f"- {label}를 켜지 못했습니다: {e} (자동 점검이 다시 시도합니다)")
+            await self._say(repo, issue_number, SETUP_DONE, "\n".join(notes))
+
+        if SCAFFOLD_DONE not in done:
+            await self._ensure_scaffold(repo, issue_number, form)
+
+        if AGENTS_DONE not in done:
+            note = await commit_agents_md(github, repo, form)
+            await self._say(repo, issue_number, AGENTS_DONE, note)
+
+        if DOCS_STARTED not in done:
+            # 문답(1단계)은 양식이 대신하므로 ROADMAP(2단계)부터 한다. 끝나면 온보딩이 이 이슈를 대기로 다시 시작한다
+            step = await self.create_onboarding_issue(repo, 2, issue_number)
+            await self._say(repo, issue_number, DOCS_STARTED, f"#{step.get('number')}에서 `docs/ROADMAP.md`를 만들고, 이어서 기본 문서 5종을 만듭니다.")
+            return
+
+        if PLAN_DONE not in done:
+            opened = await asyncio.to_thread(github.get_issues, repo, "open")
+            if any(onboarding.parent_of(i.get("body")) == issue_number for i in opened):
+                return  # 문서 온보딩이 아직 진행 중
+            await self._create_plan_items(repo, issue_number)
+
+    async def _ensure_scaffold(self, repo: str, issue_number: int, form: ProjectForm):
+        """개발 뼈대: 이미 있으면 건너뛰고, 열린 뼈대 PR이 있으면 이어서 감시하고, 없으면 만들어 PR을 올린다"""
+        from delivery import DeliveryPipeline
+        import scaffold
+
+        github = self.github
+        if scaffold.has_scaffold(await asyncio.to_thread(github.read_file, repo, "package.json")):
+            await self._say(repo, issue_number, SCAFFOLD_DONE, "기본 브랜치에 이미 개발 뼈대(package.json)가 있어 그대로 씁니다.")
+            return
+        pulls = await asyncio.to_thread(github.repo_snapshot, repo)
+        existing = next((p for p in pulls.get("open_pulls", []) if p["title"].startswith("chore: 개발 뼈대")), None)
+        if existing:
+            pr_number = existing["number"]
+            branch = (await asyncio.to_thread(github.get_pr_info, repo, pr_number))["branch"]
+        else:
+            owner, name = repo.split("/", 1)
+            branch = f"{SCAFFOLD_BRANCH_PREFIX}{int(time.time())}"
+            token = os.getenv("GITHUB_TOKEN", "")
+            agent = self.get_agent(Stage.DEVELOPMENT)
+            workspace = agent.workspace
+
+            def build() -> None:
+                path = workspace.ensure_repo(owner, name, token)
+                workspace.create_branch(path, branch)
+                scaffold.build_scaffold(path, form)
+                workspace.commit_changes(path, f"chore: 개발 뼈대 ({scaffold.framework_of(form)}, {form.package_manager})")
+                workspace.push_branch(path, branch, token)
+
+            await asyncio.to_thread(build)
+            base = await asyncio.to_thread(github.default_branch, repo)
+            pr = await asyncio.to_thread(
+                github.create_pr, repo, f"chore: 개발 뼈대 ({scaffold.framework_of(form)})",
+                f"관련 이슈: #{issue_number}\n\n공식 생성 도구로 만든 개발 뼈대와 CI, `dependabot.yml`입니다(ihatediv가 자동으로 만듦).",
+                branch, base,
+            )
+            pr_number = pr["number"]
+
+        async def progress(message: str):
+            await asyncio.to_thread(github.add_comment, repo, issue_number, f"🏗️ **개발 뼈대**: {message}")
+
+        await progress(f"PR #{pr_number}의 CI를 기다립니다. 실패하면 개발 에이전트가 고칩니다.")
+        result = await DeliveryPipeline(github, self.get_agent(Stage.DEVELOPMENT).fix_pull_request, progress, None).run(
+            repo, issue_number, pr_number, branch
+        )
+        if not result.merged:
+            raise RuntimeError(f"개발 뼈대 PR #{pr_number}을 병합하지 못했습니다: {result.message}")
+        await self._say(repo, issue_number, SCAFFOLD_DONE, f"PR #{pr_number}을 병합했습니다. {result.message}")
+
+    async def _create_plan_items(self, repo: str, issue_number: int):
+        """ROADMAP을 작업 이슈로 쪼개고 첫 작업을 시작한 뒤, 계획 이슈를 닫는다"""
+        roadmap = await asyncio.to_thread(self.github.read_file, repo, "docs/ROADMAP.md")
+        items = plan_items(roadmap)
+        created = []
+        for order, (title, desc) in enumerate(items, 1):
+            body = (
+                f"<!-- plan-item: parent={issue_number} order={order} -->\n{desc}\n\n"
+                f"프로젝트 계획 #{issue_number}의 {order}번째 작업입니다(앞 작업이 끝나면 차례로 시작). "
+                "끝나면 `docs/ROADMAP.md`에서 이 작업의 상태를 완료로 바꿔 주세요."
+            )
+            issue = await asyncio.to_thread(self.github.create_issue, repo, title, body, ["priority/보통", "stage/pending"])
+            created.append(issue["number"])
+        listing = "\n".join(f"{n}. #{num}" for n, num in enumerate(created, 1)) or "(ROADMAP에서 남은 작업을 찾지 못했습니다)"
+        await self._close_without_qa(
+            repo, issue_number, PLAN_DONE,
+            f"`docs/ROADMAP.md`에서 작업 {len(created)}개를 이슈로 만들었습니다. 한 번에 하나씩 차례로 진행합니다.\n\n{listing}",
+        )
+        if created:
+            await self.process_stage("pending", created[0], repo)
+
+    async def start_next_plan_item(self, repo: str, closed_body: Optional[str]):
+        """작업 이슈 하나가 끝나면 같은 계획의 다음 차례를 시작한다"""
+        item = item_of(closed_body)
+        if not item:
+            return
+        opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
+        same = sorted(
+            ((it[1], i["number"]) for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0]),
+        )
+        if same and not self._is_active(repo, same[0][1]):
+            await self.process_stage("pending", same[0][1], repo)
+
+
+async def commit_agents_md(github: Any, repo: str, form: ProjectForm) -> str:
+    """양식으로 만든 AGENTS.md를 PR로 올려 병합한다. 이미 있으면 덮어쓰지 않는다 (결과 안내 문구 반환)"""
+    if (await asyncio.to_thread(github.get_agents_md, repo)).strip():
+        return "저장소에 있던 `AGENTS.md`를 그대로 씁니다(양식 내용으로 덮어쓰지 않음)."
+    content = render_agents_md(repo, form)
+    if not content:
+        raise RuntimeError("templates/AGENTS.md 틀을 읽지 못했습니다")
+    base = await asyncio.to_thread(github.default_branch, repo)
+    # 다시 시도해도 이름이 겹치지 않도록 시각을 붙인다
+    branch = f"chore/agents-md-{int(time.time())}"
+    await asyncio.to_thread(github.create_branch, repo, base, branch)
+    await asyncio.to_thread(github.put_file, repo, "AGENTS.md", content, "docs: 새 프로젝트 양식으로 AGENTS.md 추가", branch)
+    pr = await asyncio.to_thread(
+        github.create_pr, repo, "docs: 새 프로젝트 양식으로 AGENTS.md 추가",
+        "대시보드의 새 프로젝트 양식(기술 스택, 서비스 개요, 주요 기능, 디자인 레퍼런스)으로 만든 에이전트 규칙입니다.", branch, base
+    )
+    merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
+    if not merged.get("merged"):
+        raise RuntimeError(f"AGENTS.md PR #{pr['number']}을 병합하지 못했습니다: {merged.get('message')}")
+    return f"양식으로 만든 `AGENTS.md`를 PR #{pr['number']}로 올려 병합했습니다."
