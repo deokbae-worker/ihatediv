@@ -20,7 +20,7 @@ def _client_with_response(monkeypatch, timeout_env=None):
 async def test_default_timeout_allows_slow_local_models(monkeypatch):
     llm, create = _client_with_response(monkeypatch)
     assert await llm.chat([{"role": "user", "content": "hi"}], model="m") == "ok"
-    assert create.call_args.kwargs["timeout"] == 600.0
+    assert create.call_args.kwargs["timeout"] == 1200.0
 
 
 @pytest.mark.asyncio
@@ -32,9 +32,9 @@ async def test_timeout_is_configurable(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_chat_sends_configured_max_tokens(monkeypatch):
-    """답변이 잘리지 않도록 최대 토큰은 환경변수로 정하고 기본은 16384다"""
+    """답변이 잘리지 않도록 최대 토큰은 환경변수로 정하고 기본은 32768이다"""
     monkeypatch.delenv("LLM_MAX_TOKENS", raising=False)
-    assert LLMClient().max_tokens == 16384
+    assert LLMClient().max_tokens == 32768
     monkeypatch.setenv("LLM_MAX_TOKENS", "2000")
     assert LLMClient().max_tokens == 2000
 
@@ -85,3 +85,14 @@ async def test_calls_run_one_at_a_time(monkeypatch):
     results = await asyncio.gather(a.chat([{"role": "user", "content": "1"}], model="qwen"),
                                    b.chat([{"role": "user", "content": "2"}], model="gemma"))
     assert results == ["qwen", "gemma"] and peak == 1
+
+
+def test_today_is_added_to_system_prompt():
+    """모델이 문서 날짜를 지어내지 않게 system 지시문 끝에 오늘 날짜(한국 시간)를 붙인다"""
+    from datetime import datetime, timedelta, timezone
+    from llm.client import with_today
+    today = datetime.now(timezone(timedelta(hours=9))).strftime("%Y-%m-%d")
+    out = with_today([{"role": "system", "content": "역할"}, {"role": "user", "content": "질문"}])
+    assert out[0]["content"].startswith("역할") and today in out[0]["content"]
+    assert out[1] == {"role": "user", "content": "질문"}
+    assert today in with_today([{"role": "user", "content": "질문"}])[0]["content"]
