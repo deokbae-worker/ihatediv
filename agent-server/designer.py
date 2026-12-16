@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 import agent_runner
+import local_check
 from agents.base import BaseAgent
 from logger import get_logger
 from workspace import WorkspaceManager
@@ -154,6 +155,16 @@ def write_brief(repo: str, title: str, body: str) -> str:
     """화면 작업의 디자인 지시 (못 쓰거나 쓸 수 없는 결과면 빈 문자열: 옛 방식으로 진행한다)"""
     brief = _run(repo, brief_task(title, body)).result.strip()
     return brief if usable(brief) else ""
+
+
+def final_review(repo: str) -> Tuple[bool, str]:
+    """ROADMAP 작업이 다 끝난 뒤 기본 브랜치의 화면 전체를 한 번 검수한다 (작업마다 검수하면 모델 교체와 수정으로 작업당 20분 넘게 더 들었다)"""
+    owner, name = repo.split("/", 1)
+    with _lock:
+        pm = local_check.package_manager(_workspace.ensure_repo(owner, name, os.getenv("GITHUB_TOKEN", "")))
+    title = "화면 전체 (ROADMAP의 모든 화면 작업이 끝난 상태)"
+    result = _run(repo, review_task(title, pm), role="reviewer").result
+    return verdict("" if _FAKE_TOOL.search(result) else result)
 
 
 def review(repo: str, branch: str, title: str, pm: str) -> Tuple[bool, str]:

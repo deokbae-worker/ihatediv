@@ -181,18 +181,7 @@ class DevelopmentAgent(BaseAgent):
         except Exception as e:
             return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
 
-        # 디자인 지시가 있는 화면 작업은 디자이너(gemma)가 완성 화면을 띄워 보고 검수한다. 고칠 점이 있으면 한 번 고친다
-        if agent_task and "## 디자인 문서" in context:
-            notes = await self._visual_review(repo, issue_number, issue, branch_name)
-            if notes:
-                fix_task = self._review_fix_task(issue_number, issue, notes)
-                try:
-                    changed_files = sorted(set(changed_files) | set(await self._publish(
-                        owner, name, token, branch_name, [], f"fix: 이슈 #{issue_number} 디자인 검수 반영", True, system, fix_task
-                    )))
-                except Exception as e:
-                    # 검수 반영에 실패해도 처음 구현은 이미 검사를 통과해 푸시됐으니 PR은 올린다
-                    logger.warning(f"디자인 검수 반영 실패 (처음 구현으로 진행): {e}")
+        # 디자인 검수는 작업마다 하지 않고 ROADMAP이 끝난 뒤 한 번 한다 (project_flow._final_review)
 
         # PR 생성 (CI·CodeRabbit 감시와 병합은 오케스트레이터가 이어받는다)
         try:

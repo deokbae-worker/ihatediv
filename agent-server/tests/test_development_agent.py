@@ -244,24 +244,14 @@ def test_issue_context_gives_full_plan_design_and_rework_reasons():
 
 
 @pytest.mark.asyncio
-async def test_screen_task_gets_design_review_and_one_fix_round(development_agent, mock_github_client):
-    """디자인 지시가 있는 화면 작업은 검수를 받고, 고칠 점이 있으면 같은 브랜치에서 한 번 고친 뒤 PR을 올린다"""
+async def test_screen_task_is_not_reviewed_per_task(development_agent, mock_github_client):
+    """디자인 검수는 작업마다 하지 않는다 (ROADMAP이 끝난 뒤 한 번): 디자인 지시가 있어도 PR까지 바로 간다"""
     mock_github_client.get_comments = Mock(return_value=[{"body": "## 🎨 디자인 문서\n\n카드 3열"}])
     mock_github_client.create_pr = Mock(return_value={"number": 9, "url": "u"})
-    publish = AsyncMock(side_effect=[["src/List.tsx"], ["src/Card.tsx"]])
-    with patch("agent_runner.enabled", return_value=True), \
-         patch.object(development_agent, "_publish", publish), \
-         patch.object(development_agent, "_visual_review", AsyncMock(return_value="판정: 수정 필요\n- 카드 간격이 좁음")):
+    publish = AsyncMock(return_value=["src/List.tsx"])
+    with patch("agent_runner.enabled", return_value=True), patch.object(development_agent, "_publish", publish):
         result = await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
-
-    assert result["status"] == "success"
-    assert result["data"]["files_changed"] == ["src/Card.tsx", "src/List.tsx"]
-    first, second = publish.await_args_list
-    # 두 번째는 같은 브랜치(이어서 고치기)이고, 지시에 검수 지적이 들어간다
-    assert second.args[3] == first.args[3] and second.args[6] is True
-    assert "카드 간격이 좁음" in second.args[8]
-    # 처음 작업 지시를 다시 주지 않고 고칠 점만 준다 (전부 다시 살피느라 느려지지 않게)
-    assert "이미 구현돼 있고" in second.args[8] and "{checks}" in second.args[8]
+    assert result["status"] == "success" and publish.await_count == 1
 
 
 @pytest.mark.asyncio
