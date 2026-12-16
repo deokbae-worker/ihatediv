@@ -133,3 +133,22 @@ def test_designer_roles_use_smaller_context_than_developer():
 def test_final_answer_strips_thought_tag_broken_by_newline():
     log = "> build · g\n<thought\n>\n생각\n</thought>\n# 결과"
     assert agent_runner.final_answer(log) == "# 결과"
+
+
+def test_timeout_keeps_changes_made_so_far(tmp_path, monkeypatch):
+    """시간이 다 돼도 그때까지 바꾼 파일은 가져온다"""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.setattr(agent_runner.local_check, "stage_source", lambda p: tmp_path / "staged")
+    (tmp_path / "staged").mkdir()
+    monkeypatch.setattr(agent_runner.local_check, "package_manager", lambda p: "pnpm")
+    monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
+    monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: ["src/a.ts"])
+
+    def fake_run(cmd, **kw):
+        if cmd[:2] == ["docker", "run"]:
+            raise subprocess.TimeoutExpired(cmd, 1)
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(agent_runner.subprocess, "run", fake_run)
+    result = agent_runner._run_once(repo, "작업", "m", "developer")
+    assert result.changed == ["src/a.ts"] and not result.ok and "끝내지 못했습니다" in result.summary
