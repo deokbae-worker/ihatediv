@@ -44,7 +44,7 @@ SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
 # 한 번에 만드는 작업 이슈 최대 수 (너무 큰 ROADMAP은 앞부분부터)
 MAX_PLAN_ITEMS = int(os.getenv("MAX_PLAN_ITEMS", "30"))
 # 이 말이 들어간 절은 이번 범위가 아니다 (백로그·미정)
-_SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 요약", re.I)
+_SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 요약|변경 이력|history|changelog", re.I)
 _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*system|design\s*token", re.I)
 # 화면이 없는 작업(구조·품질·테스트·CI·데이터 등)은 개발자가 정할 일이라 기획·디자인 없이 바로 개발로 보낸다
 _DEV_TASK = re.compile(

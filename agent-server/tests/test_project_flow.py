@@ -483,3 +483,9 @@ async def test_final_review_runs_only_once_and_passes_quietly():
     with patch("agent_runner.enabled", return_value=True), patch("designer.final_review", return_value=(True, "판정: 통과")):
         await ok._final_review("o/r", 1)
     ok.github.create_issue.assert_not_called()
+
+
+def test_roadmap_history_section_is_not_a_task():
+    """ROADMAP의 변경 이력 절 문장을 작업으로 읽지 않는다 (CineHouse #18이 이렇게 생김)"""
+    md = "## Phase 1\n- [ ] 기반 설정\n\n## 4. 변경 이력 (Roadmap History)\n- [ ] 백엔드 작업을 화면 작업 앞에 배치\n"
+    assert [t for _, t in pf.parse_roadmap(md)] == ["기반 설정"]
