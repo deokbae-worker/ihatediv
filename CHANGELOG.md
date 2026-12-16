@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.1.3 - 2026-12-16
+
+### 수정
+- gemma가 올라와 있는 상태에서 qwen을 부르면 LM Studio가 적재를 중단해 개발이 실패하던 문제(CineHouse #9 두 번째 실패): 모델을 쓰기 전에 다른 모델이 올라와 있으면 `lms unload --all`로 내린다(`LLM_FREE_OTHER_MODELS=0`이면 끔)
+
 ## 1.1.2 - 2026-12-16
 
 ### 수정

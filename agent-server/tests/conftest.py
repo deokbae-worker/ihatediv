@@ -15,6 +15,8 @@ os.environ["LOCAL_CHECK"] = "0"
 os.environ["MAC_NOTIFY"] = "0"
 # 테스트 중에는 OpenCode 에이전트 컨테이너를 돌리지 않는다 (실행기는 test_agent_runner에서 따로 본다)
 os.environ["AGENT_RUNNER"] = "0"
+# 테스트가 실제 LM Studio 모델을 내리지 않게 한다
+os.environ["LLM_FREE_OTHER_MODELS"] = "0"
 # 테스트가 실제 승인 DB(approval_queue.db)에 가짜 요청을 남기지 않도록 임시 파일을 쓴다
 os.environ["APPROVAL_DB_PATH"] = os.path.join(tempfile.mkdtemp(prefix="ihd-approval-"), "approval_queue.db")
 # 오케스트레이터를 만드는 테스트가 실제 에이전트 결과 DB를 열거나 옮기지 않도록 임시 파일을 쓴다

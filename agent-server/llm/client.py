@@ -7,6 +7,9 @@ OpenAI 호환 API 클라이언트 (LM Studio / Ollama)
 import os
 import re
 import asyncio
+import subprocess
+import shutil
+import json
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -45,6 +48,22 @@ def with_today(messages: List[Dict[str, str]]) -> List[Dict[str, str]]:
 # 모델을 쓰는 모든 일(LLM 호출, OpenCode 실행)이 함께 쓰는 잠금. 64GB 맥에 두 모델이 함께 올라가지 못해
 # 기획 모델과 개발 모델을 동시에 부르면 LM Studio의 모델 적재가 중단된다 (OpenCode 실행기는 스레드에서 잡는다)
 MODEL_LOCK = threading.Lock()
+
+
+def free_other_models(model: str) -> None:
+    """다른 모델이 올라와 있으면 내린다. 64GB 맥에 gemma(15.6GB)와 qwen(32GB)이 함께 못 올라가
+    LM Studio가 새 모델 적재를 중단하는 일이 있었다(CineHouse #9 두 번째 실패). lms가 없거나 실패하면 그냥 넘어간다"""
+    if os.getenv("LLM_FREE_OTHER_MODELS", "1") == "0":
+        return
+    lms = shutil.which("lms") or os.path.expanduser("~/.lmstudio/bin/lms")
+    try:
+        out = subprocess.run([lms, "ps", "--json"], capture_output=True, text=True, timeout=30).stdout
+        loaded = [m.get("identifier") or m.get("modelKey") or "" for m in json.loads(out or "[]")]
+        if any(name != model for name in loaded):
+            subprocess.run([lms, "unload", "--all"], capture_output=True, timeout=120)
+            logger.info(f"다른 모델을 내렸습니다({', '.join(loaded)}) → {model}")
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        logger.warning(f"모델 정리를 하지 못했습니다(그대로 진행): {e}")
 
 
 async def hold_model_lock() -> None:
@@ -101,6 +120,7 @@ class LLMClient:
                 async with self._call_lock():
                     await hold_model_lock()
                     try:
+                        await asyncio.to_thread(free_other_models, model)
                         content = await self._stream(model, messages)
                     finally:
                         MODEL_LOCK.release()
