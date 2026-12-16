@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.0.2 - 2026-12-16
+
+### 수정
+- 디자이너(gemma)가 도구를 실제로 부르지 않고 호출을 글(`<playwright_browser_navigate …/>` 등)로 흉내 낸 답변이 그대로 `DESIGN.md`가 되던 문제(CineHouse 재생성): 도구 호출 흉내가 있거나 마크다운 제목이 없는 결과는 쓰지 않고, 디자인 기준은 한 번 다시 한다. 디자인 지시·검수도 같은 결과는 버린다
+- 줄바꿈으로 끊긴 생각 태그(`<thought\n>`)가 마지막 답변에 남던 문제
+
 ## 1.0.1 - 2026-12-16
 
 ### 수정

@@ -134,7 +134,8 @@ def run_script(pm: str, role: str = "developer") -> str:
 _STEP = "> build · "
 # 도구·명령 실행 줄 (읽기·쓰기·명령·실패·생각 표시)
 _TOOL_LINE = re.compile(r"^(⚙|→|←|✗|\$ |thought$)")
-_THOUGHT = re.compile(r"<thought>.*?</thought>", re.S)
+# 생각 블록 (<thought\n> 처럼 태그가 줄바꿈으로 끊겨 나오기도 한다)
+_THOUGHT = re.compile(r"<thought\s*>.*?</thought\s*>", re.S)
 
 
 def final_answer(log: str) -> str:
