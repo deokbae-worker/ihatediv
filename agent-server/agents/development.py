@@ -20,6 +20,8 @@ from pathlib import Path
 from delivery import NO_CI_MARKER
 from workspace import WorkspaceManager, refresh_lockfile
 import local_check
+import agent_runner
+import designer
 from task_types import has_header
 from logger import get_logger
 
@@ -125,7 +127,12 @@ class DevelopmentAgent(BaseAgent):
             previous_results=None,
         )
 
-        if step == 1:
+        agent_task = ""
+        if step == 0 and await asyncio.to_thread(agent_runner.enabled):
+            # 일반 작업은 OpenCode 에이전트가 직접 읽고·고치고·검사한다 (파일 전체를 한 번에 쓰게 하지 않는다)
+            agent_task = self._agent_task(issue_number, issue, context)
+            changes = []
+        elif step == 1:
             # 문답 기록은 모델이 고쳐 쓰지 않고 코멘트를 그대로 AGENTS.md 끝에 덧붙인다 (기존 내용 보존)
             comments = await self.gh("get_comments", repo, issue_number)
             record = onboarding.build_qna_record(comments)
@@ -142,7 +149,7 @@ class DevelopmentAgent(BaseAgent):
             if step in (2, 3) and changes:
                 changes = self._fix_onboarding_docs(changes, step)
 
-        if not changes:
+        if not changes and not agent_task:
             saved = self._save_unparsed(repo, issue_number, locals().get("response", ""))
             logger.warning(f"모델 응답에서 파일 변경을 읽지 못했습니다: {saved}")
             return {"status": "error", "message": f"코드 변경이 없습니다. 모델 응답을 서버의 {saved}에 남겼습니다.", "data": None}
@@ -160,10 +167,23 @@ class DevelopmentAgent(BaseAgent):
             # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
             changed_files = await self._publish(
                 owner, name, token, branch_name, changes,
-                f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}", False, system
+                f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}", False, system, agent_task
             )
         except Exception as e:
             return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
+
+        # 디자인 지시가 있는 화면 작업은 디자이너(gemma)가 완성 화면을 띄워 보고 검수한다. 고칠 점이 있으면 한 번 고친다
+        if agent_task and "## 디자인 문서" in context:
+            notes = await self._visual_review(repo, issue_number, issue, branch_name)
+            if notes:
+                fix_task = f"{agent_task}\n\n## 디자이너 검수에서 나온 고칠 점 (모두 반영하세요)\n{notes}"
+                try:
+                    changed_files = sorted(set(changed_files) | set(await self._publish(
+                        owner, name, token, branch_name, [], f"fix: 이슈 #{issue_number} 디자인 검수 반영", True, system, fix_task
+                    )))
+                except Exception as e:
+                    # 검수 반영에 실패해도 처음 구현은 이미 검사를 통과해 푸시됐으니 PR은 올린다
+                    logger.warning(f"디자인 검수 반영 실패 (처음 구현으로 진행): {e}")
 
         # PR 생성 (CI·CodeRabbit 감시와 병합은 오케스트레이터가 이어받는다)
         try:
@@ -191,6 +211,21 @@ class DevelopmentAgent(BaseAgent):
             },
         }
 
+    async def _visual_review(self, repo: str, issue_number: int, issue: Dict[str, Any], branch: str) -> str:
+        """푸시한 브랜치의 화면을 디자이너가 검수한다. 고칠 점(없으면 빈 문자열). 검수가 실패해도 작업을 막지 않는다"""
+        if not await asyncio.to_thread(agent_runner.enabled, "designer"):
+            return ""
+        owner, name = repo.split("/", 1)
+        try:
+            pm = local_check.package_manager(self.workspace.repo_path(owner, name))
+            passed, result = await asyncio.to_thread(designer.review, repo, branch, issue["title"], pm)
+        except Exception as e:
+            logger.warning(f"디자인 검수를 하지 못했습니다 (검수 없이 진행): {e}")
+            return ""
+        if result:
+            await self.gh("add_comment", repo, issue_number, f"## 🔍 디자인 검수\n\n{result}")
+        return "" if passed else result
+
     @staticmethod
     def _fix_onboarding_docs(changes: List[Dict[str, Any]], step: int) -> List[Dict[str, Any]]:
         """온보딩 2·3번 결과를 규칙대로 바로잡는다: ROADMAP·DEPLOYMENT·DEVELOPMENT는 docs/ 아래, CLAUDE.md는 고정 한 줄(3번)"""
@@ -205,15 +240,71 @@ class DevelopmentAgent(BaseAgent):
         return list(fixed.values())
 
     async def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str,
-                       existing: bool, system: str = "") -> List[str]:
-        """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다)"""
+                       existing: bool, system: str = "", agent_task: str = "") -> List[str]:
+        """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
+        agent_task가 있으면 변경을 받아 적는 대신 OpenCode 에이전트가 작업 폴더 사본에서 직접 작업한다(docs/REDESIGN.md)"""
         # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
         repo_path = await asyncio.to_thread(self._prepare_branch, owner, name, token, branch, existing)
-        changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
-        changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt)
+        if agent_task:
+            changed = await self._run_agent(repo_path, agent_task)
+        else:
+            changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
+        changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt, agent_task)
         await asyncio.to_thread(self.workspace.commit_changes, repo_path, message)
         await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
         return changed
+
+    @staticmethod
+    def _agent_task(issue_number: int, issue: Dict[str, Any], context: str) -> str:
+        """에이전트에게 줄 작업 지시. {checks}는 실행 직전에 저장소 CI의 검사 명령으로 바뀐다"""
+        return "\n".join([
+            "이 저장소의 AGENTS.md 규칙을 따르세요.",
+            "",
+            f"## 작업: 이슈 #{issue_number} {issue['title']}",
+            (issue.get("body") or "").strip(),
+            "",
+            f"## 기획·디자인 지시와 대표의 요청\n{context}" if context else "",
+            "## 해야 할 일",
+            "- 필요한 파일을 직접 읽고 고쳐서 작업을 끝까지 구현하세요. docs/DESIGN.md가 있으면 그 디자인 기준을 따르세요.",
+            "- 패키지가 필요하면 패키지 매니저의 add 명령으로 설치하세요(잠금 파일도 함께 바뀝니다).",
+            "- 끝내기 전에 {checks}를 직접 실행해 모두 통과시키세요. 실패하면 고치고 다시 실행하세요.",
+            "- 이 작업이 docs/ROADMAP.md에 있으면 상태를 완료로 바꾸세요.",
+            "- git commit과 git push는 하지 마세요(서버가 합니다).",
+            "- 마지막에 바꾼 내용을 세 줄로 요약하세요.",
+        ])
+
+    @staticmethod
+    def _agent_fix_task(issue_number: int, issue: Dict[str, Any], failures: List[str], feedback: List[Dict[str, Any]]) -> str:
+        """PR 수정 지시: 무엇을 하던 작업인지와 CI 실패·리뷰 지적"""
+        lines = [
+            "이 저장소의 AGENTS.md 규칙을 따르세요.",
+            "",
+            f"## 이 브랜치의 작업: 이슈 #{issue_number} {issue['title']}",
+            (issue.get("body") or "").strip()[:1500],
+            "",
+            "## 이 작업의 PR에서 발견된 문제 (모두 고치세요)",
+        ]
+        lines += [f"- CI 실패: {x}" for x in failures]
+        lines += [f"- 코드 리뷰 지적 {f.get('path')}:{f.get('line')}: {(f.get('body') or '')[:800]}" for f in feedback]
+        lines += [
+            "",
+            "## 해야 할 일",
+            "- 관련 파일을 직접 읽고 원인을 찾아 고치세요. 지적이 틀렸다고 판단되면 고치지 말고 요약에 이유를 적으세요.",
+            "- 끝내기 전에 {checks}를 직접 실행해 모두 통과시키세요.",
+            "- git commit과 git push는 하지 마세요(서버가 합니다).",
+            "- 마지막에 고친 내용을 세 줄로 요약하세요.",
+        ]
+        return "\n".join(lines)
+
+    async def _run_agent(self, repo_path, task: str) -> List[str]:
+        """OpenCode 에이전트로 작업하고 바뀐 파일 목록을 돌려준다 (아무것도 바꾸지 못하면 예외: 실패 코멘트로 남는다)"""
+        checks = local_check.ci_scripts(repo_path, local_check._scripts(repo_path)) if (repo_path / "package.json").exists() else []
+        pm = local_check.package_manager(repo_path)
+        full = task.replace("{checks}", ", ".join(f"{local_check.RUN[pm]} {c}" for c in checks) or "저장소의 검사 스크립트")
+        result = await asyncio.to_thread(agent_runner.run, repo_path, full, self.model)
+        if not result.changed:
+            raise RuntimeError(f"에이전트가 파일을 바꾸지 못했습니다. 실행 기록 끝부분:\n{result.summary[-1500:]}")
+        return result.changed
 
     @staticmethod
     def _dirty_files(repo_path) -> List[str]:
@@ -229,7 +320,7 @@ class DevelopmentAgent(BaseAgent):
             self.workspace.create_branch(repo_path, branch)
         return repo_path
 
-    async def _check_and_fix(self, repo_path, changed: List[str], system: str) -> List[str]:
+    async def _check_and_fix(self, repo_path, changed: List[str], system: str, agent_task: str = "") -> List[str]:
         """푸시 전 검사(Docker 안에서 설치·lint·typecheck·test·build): 실패하면 출력을 모델에게 보여 주고 고치게 한 뒤
         다시 검사한다(최대 LOCAL_FIX_ROUNDS번). 끝내 실패해도 푸시는 한다: CI와 PR 감시가 이어받는다"""
         if not local_check.enabled():
@@ -255,6 +346,18 @@ class DevelopmentAgent(BaseAgent):
             if round_no == LOCAL_FIX_ROUNDS:
                 logger.warning(f"푸시 전 검사가 {LOCAL_FIX_ROUNDS}번 고친 뒤에도 실패해 그대로 푸시합니다(CI·PR 감시가 이어받음)")
                 return changed
+            if agent_task:
+                # 에이전트 방식: 검사 출력을 붙여 에이전트를 다시 돌린다 (파일을 직접 읽고 고치고 다시 검사한다)
+                retry = (f"{agent_task}\n\n## 서버의 최종 검사가 실패했습니다. 아래 출력의 문제를 고치고 검사를 다시 통과시키세요\n"
+                         f"```\n{report[-3000:]}\n```")
+                try:
+                    changed = sorted(set(changed) | set(await self._run_agent(repo_path, retry)))
+                except RuntimeError as e:
+                    logger.warning(f"최종 검사 실패를 에이전트가 고치지 못해 그대로 푸시합니다: {e}")
+                    return changed
+                await asyncio.to_thread(refresh_lockfile, repo_path)
+                round_no += 1
+                continue
             prompt = (
                 "방금 만든 변경을 CI와 같은 순서(설치 → lint → typecheck → test → build)로 검사했더니 실패했습니다. "
                 "실패를 고치는 변경만 출력하세요.\n\n"
@@ -292,6 +395,16 @@ class DevelopmentAgent(BaseAgent):
                 logger.warning(f"PR 수정: 잠금 파일 푸시 실패: {e}")
                 return False
             logger.info(f"PR 수정: 잠금 파일만 맞춰 모델 없이 푸시했습니다 ({repo}, {branch})")
+            return True
+        if await asyncio.to_thread(agent_runner.enabled):
+            # 에이전트 방식: 실패 기록과 지적을 주고 OpenCode가 직접 읽고 고치고 검사한다
+            task = self._agent_fix_task(issue_number, issue, failures, feedback)
+            system = self.system_with_rules(self.system_prompt, await self.project_rules(repo))
+            try:
+                await self._publish(owner, name, token, branch, [], "fix: CI 실패·코드 리뷰 지적 반영", True, system, task)
+            except Exception as e:
+                logger.warning(f"PR 수정(에이전트) 실패: {e}")
+                return False
             return True
         file_context = self._read_files(repo_path, paths)
         # CI를 새로 만들어야 하는 요청이면, 모델이 명령을 지어내지 않도록 저장소 구조와 설정 파일을 보여 준다

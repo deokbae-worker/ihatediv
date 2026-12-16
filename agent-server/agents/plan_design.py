@@ -4,7 +4,11 @@ ihatediv Plan-and-Design Agent (기획 및 디자인 담당자)
 끝나면 개발 및 배포 단계로 넘긴다.
 """
 
+import asyncio
 from typing import Dict, Any
+
+import agent_runner
+import designer
 from .base import BaseAgent
 from .planning import PlanningAgent
 from .design import DesignAgent
@@ -25,6 +29,18 @@ class PlanDesignAgent(BaseAgent):
     async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
         repo = task.get("repo", "")
         issue_number = task.get("issue_number")
+
+        # 디자이너(gemma)가 DESIGN.md와 레퍼런스를 브라우저로 보고 이 화면의 디자인 지시를 쓴다.
+        # 글로만 쓰던 설계·디자인 문서 두 개를 대신한다 (실행기를 못 쓰거나 결과가 없으면 옛 방식)
+        if await asyncio.to_thread(agent_runner.enabled, "designer"):
+            self.step = "design"
+            issue = await self.gh("get_issue", repo, issue_number)
+            brief = await asyncio.to_thread(designer.write_brief, repo, issue["title"], issue.get("body") or "")
+            if brief:
+                # 개발 에이전트가 이슈 코멘트에서 이 머리말을 찾아 지시로 읽는다
+                await self.gh("add_comment", repo, issue_number, f"## 🎨 디자인 문서\n\n{brief}")
+                await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/development")
+                return {"status": "success", "message": f"디자인 지시 완료 (이슈 #{issue_number})", "data": {"design": brief}}
 
         # 1. 기획: 설계 문서 (step은 대시보드의 "지금 하는 일"이 담당자 이름을 고르는 데 쓴다)
         self.step = "planning"

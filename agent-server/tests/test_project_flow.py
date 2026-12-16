@@ -414,3 +414,15 @@ async def test_setup_records_when_security_updates_were_enabled():
         with pytest.raises(Exception):
             await orch._project_steps("o/r", 1)
     mark.assert_called_once_with("o/r")
+
+
+def test_roadmap_asks_for_bundled_tasks():
+    """ROADMAP 지시는 설정을 하나로 묶고 전체 8~12개로 쓰게 한다 (작업마다 PR·CI·리뷰 고정 시간이 든다)"""
+    import onboarding
+    body = onboarding.issue_spec(2)["body"]
+    assert "프로젝트 기반 설정" in body and "8~12개" in body
+
+
+@pytest.mark.parametrize("title", ["프로젝트 기반 설정: 린트·포맷·테스트·CI·환경변수·문서", "백엔드 기반: Supabase 스키마·인증", "품질 고도화: 성능·접근성·SEO"])
+def test_bundled_setup_tasks_go_straight_to_development(title):
+    assert pf.plan_item_stage(title) == "development"

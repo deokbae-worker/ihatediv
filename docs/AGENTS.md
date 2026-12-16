@@ -11,9 +11,9 @@
         │
    대기 ── 순차 맡기(triage): 기획 및 디자인 담당자가 먼저, 안 맡으면 개발자가 맡을지 판단
         │
-   기획 및 디자인 ── plan_design 에이전트 (기획 → 디자인 순서로 실행)
+   기획 및 디자인 ── 디자이너(gemma + 브라우저)가 DESIGN.md·레퍼런스를 보고 디자인 지시
         │
-   개발 및 배포 ── development 에이전트 (코드 → PR)
+   개발 및 배포 ── development 에이전트: OpenCode(qwen)로 구현·검사 → (화면) 디자인 검수 → PR
         │
    (자동 QA) ── 보통·낮음은 병합으로, 높음은 기본 브랜치 CI 확인으로 종료. 판단할 수 없을 때만 QA에서 대표가 종료/대기
         │
@@ -33,13 +33,16 @@
 ### 2. 기획 및 디자인 (Plan-Design Agent)
 **역할 지침**: [skills/planning/SKILL.md](../agent-server/skills/planning/SKILL.md), [skills/design/SKILL.md](../agent-server/skills/design/SKILL.md)
 
-- 이슈 분석, 설계 문서(요구사항, user story, acceptance criteria), 디자인 문서(UI/UX, 간단한 웹 퍼블리싱 소스 포함 가능)를 순서대로 작성해 이슈 코멘트로 남김
+- v1.0.0: 디자이너(`designer.py`)가 OpenCode로 `docs/DESIGN.md`(준비 때 브라우저로 레퍼런스를 직접 보고 쓴 기준)를 읽고 그 화면의 디자인 지시를 `## 🎨 디자인 문서` 코멘트로 남김. 지시는 코드에 있다(`designer.brief_task`), 위 SKILL.md는 옛 방식에서만 쓴다
+- 디자이너의 다른 일: 새 프로젝트 준비 때 `docs/DESIGN.md` 작성, 화면 작업 뒤 디자인 검수(`## 🔍 디자인 검수`, 첫 줄 판정)
+- 실행기를 쓸 수 없으면 옛 방식: 설계 문서(요구사항, user story, acceptance criteria) → 디자인 문서를 글로 작성
 - 끝나면 개발 및 배포 단계로 전달
 
 ### 3. 개발 및 배포 (Development Agent)
 **역할 지침**: [skills/development/SKILL.md](../agent-server/skills/development/SKILL.md)
 
-- 프론트엔드(React + Vite)와 백엔드(FastAPI) 통합 구현, 브랜치와 PR 생성
+- v1.0.0: OpenCode(`agent_runner.py`, Docker 안)로 저장소 사본을 직접 읽고·고치고·검사(lint·typecheck·test·build)를 돌려 구현. commit·push는 거부되고 서버가 바뀐 파일만 가져와 커밋·PR. 지시는 코드에 있다(`DevelopmentAgent._agent_task`), 위 SKILL.md는 옛 방식(파일 전체를 한 번에 씀)에서만 쓴다
+- 디자인 지시가 있는 화면 작업은 디자인 검수 결과가 수정 필요면 한 번 고친 뒤 PR을 올림
 - PR을 올리면 서버가 감시: CI 실패·CodeRabbit 지적을 반영해 재푸시(최대 3회), CI 통과 시 자동 병합(=배포)
 
 ### 4. QA (자동, 필요할 때만 대표)
@@ -51,7 +54,7 @@
 각 단계는 **이전 단계의 결과**를 컨텍스트로 받습니다:
 
 1. **대기 검토**: 이슈 내용
-2. **기획 및 디자인**: 이슈 내용 → 기획 결과 → (디자인이 이어받음)
+2. **기획 및 디자인**: 이슈 내용 + 저장소의 `docs/DESIGN.md`·`AGENTS.md`(디자이너가 직접 읽음)
 3. **개발 및 배포**: 이슈 코멘트의 최신 설계·디자인 문서 전문과 모든 재작업 사유(QA·자동 QA의 "↩️ 대기로 이동"). 결과 객체가 아니라 코멘트에서 읽어 서버를 다시 켜도 남는다
 
 ## 참고

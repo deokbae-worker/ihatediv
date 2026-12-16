@@ -49,6 +49,8 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ scaffold.py             개발 뼈대(공식 생성 도구 + CI + dependabot.yml + .coderabbit.yaml)
 ├─ project_docs.py         새 프로젝트 기본 문서 5종(서버가 템플릿으로)
 ├─ onboarding.py, project_setup.py  프로젝트 문서 작성 이슈([프로젝트 설정]), 양식 → AGENTS.md
+├─ agent_runner.py         OpenCode 실행기(Docker 안 개발자·디자이너, docs/REDESIGN.md)
+├─ designer.py             디자이너(gemma + 브라우저): DESIGN.md·디자인 지시·디자인 검수
 ├─ agents/                 triage, plan_design, development, onboarding_qna
 ├─ skills/                 에이전트별 역할 지침 SKILL.md (system 프롬프트로 사용)
 ├─ git_client/, llm/       GitHub·LLM 클라이언트
