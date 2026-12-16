@@ -168,6 +168,47 @@ _FOREIGN = re.compile(r"[\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\u0600-\u06FF\u0
 _DEPLOY_TASK = re.compile(r"배포|deploy|vercel|netlify|cloudflare|github pages", re.I)
 
 
+def mark_roadmap_done(md: str, title: str) -> str:
+    """ROADMAP에서 이 작업(이슈 제목) 행의 상태를 DONE으로 바꾼 글을 돌려준다(못 찾으면 그대로).
+    모델이 매번 ROADMAP 상태·진행률을 고치느라 요청을 여러 번 써서 서버가 기계적으로 한다"""
+    want = _clean_text(title)[:120]
+    lines = md.splitlines()
+    task_col = status_col = epic_col = None
+    for i, raw in enumerate(lines):
+        line = raw.strip()
+        if re.match(r"^#{2,4}\s+", line):
+            task_col = status_col = epic_col = None
+            continue
+        if line.startswith("|"):
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if task_col is None:
+                for idx, c in enumerate(cells):
+                    if re.search(r"작업|task", c, re.I) and task_col is None:
+                        task_col = idx
+                    if re.search(r"상태|status", c, re.I):
+                        status_col = idx
+                    if re.search(r"대분류|epic", c, re.I):
+                        epic_col = idx
+                continue
+            if set("".join(cells)) <= set(":- ") or status_col is None or max(task_col, status_col) >= len(cells):
+                continue
+            task = _clean_cell(cells[task_col])
+            epic = _clean_cell(cells[epic_col]) if epic_col is not None and epic_col < len(cells) else ""
+            name = _clean_text(f"{epic}: {task}" if epic else task)[:120]
+            if name == want:
+                # 상태 칸만 바꾸고 나머지 칸과 표 모양은 그대로 둔다
+                cells[status_col] = "DONE"
+                indent = raw[: len(raw) - len(raw.lstrip())]
+                lines[i] = indent + "| " + " | ".join(cells) + " |"
+                break
+            continue
+        check = re.match(r"^(\s*[-*]\s+)\[ \](\s+)(.*)", raw)
+        if check and _clean_text(_clean_cell(check.group(3)))[:120] == want:
+            lines[i] = f"{check.group(1)}[x]{check.group(2)}{check.group(3)}"
+            break
+    return "\n".join(lines) + ("\n" if md.endswith("\n") else "")
+
+
 def _clean_text(text: str) -> str:
     return re.sub(r"\s{2,}", " ", _FOREIGN.sub("", text)).strip()
 

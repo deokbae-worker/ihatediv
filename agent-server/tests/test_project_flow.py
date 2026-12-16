@@ -426,3 +426,18 @@ def test_roadmap_asks_for_bundled_tasks():
 @pytest.mark.parametrize("title", ["프로젝트 기반 설정: 린트·포맷·테스트·CI·환경변수·문서", "백엔드 기반: Supabase 스키마·인증", "품질 고도화: 성능·접근성·SEO", "데이터 계층: 도메인 타입 정의 및 상태 관리 훅"])
 def test_bundled_setup_tasks_go_straight_to_development(title):
     assert pf.plan_item_stage(title) == "development"
+
+
+def test_mark_roadmap_done_changes_only_that_row():
+    md = (
+        "## 1. 기반\n\n| 대분류 | 작업 | 상태 |\n|---|---|---|\n"
+        "| 기반 설정 | Next.js 세팅 | TODO |\n| 디자인 시스템 | 토큰 만들기 | TODO |\n\n"
+        "## 2. 기타\n- [ ] 접근성 점검\n"
+    )
+    done = pf.mark_roadmap_done(md, "디자인 시스템: 토큰 만들기")
+    assert "| 디자인 시스템 | 토큰 만들기 | DONE |" in done and "| 기반 설정 | Next.js 세팅 | TODO |" in done
+    assert "- [x] 접근성 점검" in pf.mark_roadmap_done(md, "접근성 점검")
+    # 못 찾으면 그대로
+    assert pf.mark_roadmap_done(md, "없는 작업") == md
+    # 다시 표시한 작업은 표에서 빠진다 (다음 작업 목록에도 안 나옴)
+    assert "디자인 시스템: 토큰 만들기" not in [t for _, t in pf.parse_roadmap(done)]
