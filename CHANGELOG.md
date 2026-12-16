@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.1.1 - 2026-12-16
+
+### 수정
+- 새 프로젝트의 ROADMAP 작업이 진행 중일 때 자동 점검이 이슈(Dependabot CI 실패, 의존성 경고)를 등록해 작업 사이에 끼어들던 문제(CineHouse #20·#21): 계획 이슈뿐 아니라 ROADMAP 작업 이슈가 열려 있어도 점검 이슈 등록과 봇 PR 정리를 건너뛴다
+
 ## 1.1.0 - 2026-12-16
 
 ### 변경

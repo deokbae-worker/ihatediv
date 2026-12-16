@@ -99,15 +99,19 @@ def _finding_body(repo: str, level: str, text: str, checked_at: str) -> str:
     ])
 
 
-async def _taken_keys(repo: str) -> set:
+def _building(opened: list) -> bool:
+    """새 프로젝트를 만드는 중인지: 계획 이슈나 ROADMAP 작업 이슈가 열려 있다.
+    이때 점검 이슈·봇 PR 수정이 끼어들면 모델 시간을 빼앗고(CineHouse 측정 중 #20·#21이 작업 사이에 끼어듦),
+    봇 PR 병합은 진행 중인 작업 브랜치와 충돌할 수 있다"""
+    return any(project_flow.is_plan(i.get("body")) or project_flow.item_of(i.get("body")) for i in opened)
+
+
+async def _taken_keys(repo: str, opened: list) -> set:
     """새로 등록하지 않을 점검 항목 종류: 열린 점검 이슈와 최근(24시간) 닫힌 점검 이슈의 표식 (저장소당 목록을 한 번씩만 읽는다)"""
-    opened, closed = await asyncio.gather(
-        asyncio.to_thread(orchestrator.github.get_issues, repo, "open"),
-        asyncio.to_thread(orchestrator.github.get_issues, repo, "closed", None, 50),
-    )
-    # 새 프로젝트 준비 중(계획 이슈가 열려 있음)이면 아직 만들어지는 중인 것들(CI·문서·릴리스)을 이슈로 만들지 않는다.
+    closed = await asyncio.to_thread(orchestrator.github.get_issues, repo, "closed", None, 50)
+    # 새 프로젝트를 만드는 중(계획·ROADMAP 작업 이슈가 열려 있음)이면 아직 만들어지는 중인 것들(CI·문서·릴리스)을 이슈로 만들지 않는다.
     # 만들면 개발 에이전트가 뼈대 PR과 겹치는 CI를 따로 올려 충돌한다
-    if any(project_flow.is_plan(i.get("body")) for i in opened):
+    if _building(opened):
         return {"*"}
     keys = {k for k in (inspection_fix.marker_key(i.get("body")) for i in opened) if k}
     now = datetime.now(timezone.utc)
@@ -137,6 +141,15 @@ async def auto_inspect() -> list:
         if repo not in managed:
             continue
         try:
+            # 열린 이슈 목록은 저장소마다 한 번만 읽어 아래에서도 쓴다
+            opened = await asyncio.to_thread(orchestrator.github.get_issues, repo, "open")
+        except Exception as e:
+            logger.warning("자동 점검: 이슈 목록을 읽지 못했습니다", repo=repo, error=str(e))
+            continue
+        # 만드는 중인 저장소는 봇 PR도 점검 이슈도 건드리지 않는다 (ROADMAP 작업이 끝난 뒤 다음 점검에서 정리)
+        if _building(opened):
+            continue
+        try:
             merged, _, _, failing = await inspection_fix.tidy_pulls(orchestrator.github, repo)
             if merged:
                 logger.info("자동 점검: 봇 PR 병합", repo=repo, pulls=merged)
@@ -151,7 +164,7 @@ async def auto_inspect() -> list:
         if not findings:
             continue
         try:
-            taken = await _taken_keys(repo)
+            taken = await _taken_keys(repo, opened)
         except Exception as e:
             logger.warning("자동 점검: 이슈 목록을 읽지 못했습니다", repo=repo, error=str(e))
             continue
