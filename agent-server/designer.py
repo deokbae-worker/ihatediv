@@ -9,6 +9,7 @@ qwen은 이미지를 못 보므로, 눈이 필요한 일만 gemma가 맡는다.
 """
 
 import os
+import re
 import subprocess
 import threading
 from pathlib import Path
@@ -129,18 +130,34 @@ def _run(repo: str, task: str, branch: str = "", role: str = "designer") -> agen
             _reset(path)
 
 
+# 도구를 실제로 부르지 않고 호출을 글로 흉내 낸 흔적 (CineHouse 재생성 때 이 글이 그대로 DESIGN.md가 됐다)
+_FAKE_TOOL = re.compile(r"<(?:playwright_browser_\w+|read|write|edit|bash|thought|system-update)\b", re.I)
+
+
+def usable(text: str) -> bool:
+    """디자이너 결과로 쓸 수 있는 글인지: 도구 호출 흉내가 없고 마크다운 제목이 있다"""
+    return bool(text) and not _FAKE_TOOL.search(text) and bool(re.search(r"^#{1,3} ", text, re.M))
+
+
 def write_design_doc(repo: str, refs: List[str]) -> Optional[str]:
-    """레퍼런스를 보고 DESIGN.md 내용을 만든다 (파일로 못 쓰면 마지막 답변). 결과가 너무 짧으면 None"""
-    content = _run(repo, design_doc_task(refs)).result.strip()
-    # 너무 짧으면 디자인 문서가 아니다 (오류 문구 등)
-    return content + "\n" if len(content) >= 300 else None
+    """레퍼런스를 보고 DESIGN.md 내용을 만든다 (파일로 못 쓰면 마지막 답변). 쓸 수 없는 결과면 한 번 다시 하고, 그래도 안 되면 None"""
+    for attempt in range(2):
+        content = _run(repo, design_doc_task(refs)).result.strip()
+        # 너무 짧거나 도구 호출을 흉내 낸 글은 디자인 문서가 아니다
+        if len(content) >= 300 and usable(content):
+            return content + "\n"
+        logger.warning(f"디자인 기준 결과를 쓸 수 없어 다시 합니다({attempt + 1}/2)")
+    return None
 
 
 def write_brief(repo: str, title: str, body: str) -> str:
-    """화면 작업의 디자인 지시 (못 쓰면 빈 문자열: 개발자가 DESIGN.md만 보고 진행한다)"""
-    return _run(repo, brief_task(title, body)).result.strip()
+    """화면 작업의 디자인 지시 (못 쓰거나 쓸 수 없는 결과면 빈 문자열: 옛 방식으로 진행한다)"""
+    brief = _run(repo, brief_task(title, body)).result.strip()
+    return brief if usable(brief) else ""
 
 
 def review(repo: str, branch: str, title: str, pm: str) -> Tuple[bool, str]:
     """PR 브랜치의 완성 화면 검수 (통과 여부, 결과 글). 결과가 없으면 통과로 본다"""
-    return verdict(_run(repo, review_task(title, pm), branch, role="reviewer").result)
+    result = _run(repo, review_task(title, pm), branch, role="reviewer").result
+    # 판정 줄은 제목이 아니어도 되므로 도구 호출 흉내만 거른다 (쓸 수 없으면 검수 없음 = 통과)
+    return verdict("" if _FAKE_TOOL.search(result) else result)

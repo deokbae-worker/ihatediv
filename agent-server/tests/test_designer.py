@@ -68,3 +68,15 @@ async def test_plan_stage_falls_back_to_old_docs_when_brief_is_empty():
 
     assert result["status"] == "success"
     assert llm.chat.await_count == 2
+
+
+def test_fake_tool_call_text_is_not_a_design_doc():
+    fake = "<thought>\n살펴보겠습니다\n</thought>\n\n<read path=\"AGENTS.md\"/>\n\n<playwright_browser_navigate url=\"https://x\"/>\n" + "가" * 400
+    real = "# 디자인 기준\n\n## 색\n- 배경 `#111111`\n" + "가" * 400
+    calls = iter([Mock(result=fake), Mock(result=real)])
+    with patch.object(designer, "_run", side_effect=lambda *a, **k: next(calls)):
+        assert designer.write_design_doc("o/r", []).startswith("# 디자인 기준")
+    with patch.object(designer, "_run", return_value=Mock(result=fake)):
+        assert designer.write_design_doc("o/r", []) is None
+        assert designer.write_brief("o/r", "화면", "본문") == ""
+        assert designer.review("o/r", "b", "화면", "pnpm") == (True, "")

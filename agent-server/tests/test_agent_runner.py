@@ -128,3 +128,8 @@ def test_designer_roles_use_smaller_context_than_developer():
     dev = agent_runner.opencode_config("q")["providers"]["lmstudio"]["models"]["q"]["limit"]
     rev = agent_runner.opencode_config("g", "reviewer")["providers"]["lmstudio"]["models"]["g"]["limit"]
     assert rev["context"] < dev["context"] and rev["context"] <= 32768
+
+
+def test_final_answer_strips_thought_tag_broken_by_newline():
+    log = "> build · g\n<thought\n>\n생각\n</thought>\n# 결과"
+    assert agent_runner.final_answer(log) == "# 결과"
