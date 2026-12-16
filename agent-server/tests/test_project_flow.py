@@ -441,3 +441,11 @@ def test_mark_roadmap_done_changes_only_that_row():
     assert pf.mark_roadmap_done(md, "없는 작업") == md
     # 다시 표시한 작업은 표에서 빠진다 (다음 작업 목록에도 안 나옴)
     assert "디자인 시스템: 토큰 만들기" not in [t for _, t in pf.parse_roadmap(done)]
+
+
+def test_base_development_doc_has_handoff_section():
+    """첫 작업부터 인수인계를 어디에 적을지 알도록 기본 DEVELOPMENT 문서에 절을 미리 둔다"""
+    import project_docs
+    from project_setup import ProjectForm
+    docs = project_docs.base_docs("o/r", ProjectForm.parse({"package_manager": "pnpm"}), '{"scripts": {"test": "vitest"}}')
+    assert "## 인수인계" in docs["docs/DEVELOPMENT.md"]

@@ -36,6 +36,8 @@ v0.x의 실패 원인은 모델에게 자료를 몰아주고 "파일 전체를 �
 - 대표의 OpenCode 설정처럼 안 쓰는 도구(webfetch·subagent·todo·question·skill·plan·batch·코드 모드)는 끈다. 모델 문맥 한도(100k)와 출력 한도(8192)를 알려 준다: 한도가 없으면 OpenCode가 대화를 요약하지 않아 88k 토큰까지 불어나 LM Studio가 메모리 부족으로 요청을 계속 거절했고(리허설), 출력 한도가 크면 qwen이 본문 없이 생각만 이어 가는 한 번에 몇 분씩 걸렸다
 - gemma는 LM Studio에서 문맥 32768로 올라오므로 디자이너 역할에는 문맥 한도 30000을 알려 준다(`DESIGNER_CONTEXT_TOKENS`). 검수 때 모델이 명령을 백그라운드로 띄우면 OpenCode가 끝나지 않아("waiting for 1 background job") 개발 서버는 실행기가 띄우고 모델에게는 다시 켜지 말라고 한다
 - **속도(2026-12-16 CineHouse 측정)**: 작업 하나에 모델 요청 약 50번, 시간의 80%가 모델 생성(대부분 qwen의 생각)이었다. 그래서 개발 지시에 (1) 생각은 짧게 (2) 서버가 모은 저장소 구조·설정 파일을 지시에 넣고 다시 읽지 말 것 (3) `node_modules` 안 라이브러리 소스를 뒤지지 말 것을 넣고, (4) ROADMAP 상태 표시는 서버가 기계적으로 한다(`project_flow.mark_roadmap_done`). LM Studio(oMLX)는 `reasoning_effort`·`enable_thinking`·`/no_think` 등 생각 끄기 옵션을 따르지 않아(실험) API로는 줄일 수 없다. 푸시 전 검사는 약 18초라 그대로 둔다
+- **인수인계(2026-12-16)**: 작업마다 새 대화로 시작하므로 앞 작업의 결과는 문서로 넘겨받는다. 개발 지시는 시작할 때 `AGENTS.md`·`docs/ROADMAP.md`·`docs/DEVELOPMENT.md`의 `## 인수인계` 절을 먼저 읽고 믿게 하고, 끝낼 때 그 절(만든 것과 파일 위치, 정한 구조·라이브러리 사용법, 다음 작업이 지킬 규칙, 남은 문제)을 꼭 갱신하게 한다. 새 프로젝트 기본 문서에 이 절을 미리 둔다. 인수인계가 불명확하면 다음 작업이 소스를 처음부터 뒤지다 헤맨다(CineHouse 측정)
+- **헤맴 바로잡기**: 서버가 실행 기록을 20초마다 읽어 헤매면(8분 넘게 파일을 안 고침, `node_modules`를 반복해서 읽음, 서식을 파일마다 비교, 같은 실패 반복, 30분 경과) OpenCode를 멈추고 같은 대화를 바로잡는 지시로 이어 간다(`opencode run --continue`, 작업당 최대 2번, `agent_runner.detect_stray`). 사람이 OpenCode를 보다가 끊고 방향을 잡아 주는 일을 대신한다
 - colima는 메모리 8GB로 둔다(16GB면 모델에 남는 메모리가 모자랐다). 디스크 60GB
 - 끝나면 바뀐·새·지운 파일만 작업 폴더로 가져온다(무시 파일·`node_modules`·보호 경로 제외)
 - 디자이너는 이미지 `ihatediv-designer:2.5.1`(Playwright + OpenCode + `playwright-mcp`)을 쓴다. MCP는 코드 모드를 끈다(`codemode: false`, 켜면 gemma가 도구를 잘못 불렀다). 캡처는 `/task/shots/`에 저장되고 gemma가 절대 경로로 읽는다

@@ -125,8 +125,21 @@ def run_script(pm: str, role: str = "developer") -> str:
         "corepack enable >/dev/null 2>&1 || true",
         f"{local_check.INSTALL[pm]} >/task/install.log 2>&1 || echo '의존성 설치 실패(에이전트가 직접 고친다)' >>/task/out.log",
         *serve,
-        'opencode run "$(cat /task/task.txt)" >>/task/out.log 2>&1',
-        "echo $? >/task/exit",
+        # OpenCode를 띄워 두고, 서버가 /task/steer에 바로잡는 지시를 남기면 지금 실행을 멈추고 같은 대화를 그 지시로 이어 간다
+        # (사람이 OpenCode를 보다가 헤매면 끊고 방향을 잡아 주는 것과 같다)
+        'opencode run "$(cat /task/task.txt)" >>/task/out.log 2>&1 &',
+        "pid=$!",
+        "while kill -0 $pid 2>/dev/null; do",
+        "  if [ -f /task/steer ]; then",
+        "    kill $pid; wait $pid 2>/dev/null",
+        "    mv /task/steer /task/steer.now",
+        '    echo "[서버 지시] $(cat /task/steer.now)" >>/task/out.log',
+        '    opencode run --continue "$(cat /task/steer.now)" >>/task/out.log 2>&1 &',
+        "    pid=$!",
+        "  fi",
+        "  sleep 3",
+        "done",
+        "wait $pid; echo $? >/task/exit",
         *nudge,
     ])
 
@@ -209,6 +222,65 @@ def run(repo_path: Path, task: str, model: str, role: str = "developer") -> RunR
     return result
 
 
+# 헤맴 감지 기준
+STEER_POLL_SECONDS = int(os.getenv("AGENT_STEER_POLL_SECONDS", "20"))
+NO_WRITE_SECONDS = int(os.getenv("AGENT_NO_WRITE_SECONDS", "480"))
+WRAP_UP_SECONDS = int(os.getenv("AGENT_WRAP_UP_SECONDS", "1800"))
+MAX_STEERS = 2
+# 상황별 바로잡는 지시
+STEER = {
+    "dig": "라이브러리 내부 소스(node_modules)를 그만 읽으세요. 공식 문서의 일반적인 사용법이나 더 단순한 방법으로 바로 구현하세요.",
+    "format": "서식(prettier) 비교는 그만하세요. 자동 정리 명령을 한 번 돌리고 다음 일로 넘어가세요. 남은 서식은 서버가 고칩니다.",
+    "repeat": "같은 실패가 반복되고 있습니다. 같은 방법을 되풀이하지 말고 다른 방법을 쓰거나, 기능 범위를 좁혀 검사를 통과시키세요.",
+    "no_write": "한동안 파일을 고치지 않고 살펴보기만 하고 있습니다. 지금 아는 것으로 바로 필요한 파일을 고치세요.",
+    "time": "시간이 얼마 남지 않았습니다. 지금까지 만든 것으로 검사를 돌려 통과시키고, 핵심만 마무리한 뒤 요약하세요.",
+}
+
+
+def detect_stray(lines: List[str], idle_seconds: float, elapsed: float, used: set) -> str:
+    """실행 기록의 도구 줄로 헤매는지 판단한다. 바로잡을 이유(STEER의 키) 또는 빈 문자열. 같은 이유는 한 번만"""
+    recent = lines[-15:]
+    checks = [
+        ("time", elapsed >= WRAP_UP_SECONDS),
+        ("dig", sum("node_modules" in l for l in recent) >= 3),
+        ("format", sum("prettier" in l for l in recent) >= 4),
+        ("repeat", any(recent.count(l) >= 3 for l in recent if l.startswith("✗"))),
+        ("no_write", idle_seconds >= NO_WRITE_SECONDS),
+    ]
+    return next((key for key, hit in checks if hit and key not in used), "")
+
+
+def _watch(cmd: List[str], cfg: Path, role: str) -> bool:
+    """컨테이너를 돌리며 실행 기록을 읽어 헤매면 바로잡는 지시를 남긴다(개발자만, 최대 2번). 시간 안에 끝났으면 True"""
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    start = last_write = time.time()
+    writes, used = 0, set()
+    while True:
+        try:
+            proc.wait(timeout=STEER_POLL_SECONDS)
+            return True
+        except subprocess.TimeoutExpired:
+            pass
+        now = time.time()
+        if now - start > TIMEOUT_SECONDS:
+            proc.kill()
+            return False
+        if role != "developer" or len(used) >= MAX_STEERS or (cfg / "steer").exists():
+            continue
+        log = _ANSI.sub("", (cfg / "out.log").read_text(encoding="utf-8", errors="replace")) if (cfg / "out.log").exists() else ""
+        lines = [l.strip() for l in log.splitlines() if _TOOL_LINE.match(l)]
+        count = sum(l.startswith("←") for l in lines)
+        if count > writes:
+            writes, last_write = count, now
+        reason = detect_stray(lines, now - last_write, now - start, used)
+        if reason:
+            used.add(reason)
+            # 지시 뒤에는 고친 것이 없어도 시계를 다시 잰다 (같은 이유로 곧바로 다시 끊지 않게)
+            last_write = now
+            (cfg / "steer").write_text(STEER[reason], encoding="utf-8")
+            logger.info(f"에이전트가 헤매 바로잡는 지시를 보냈습니다({reason})")
+
+
 def _cleanup_stale(folder: Path) -> None:
     """서버가 실행 중에 꺼져 남은 설정 폴더·사본을 지운다 (시간 한도보다 오래된 것만: 지금 도는 실행은 건드리지 않는다)"""
     limit = time.time() - TIMEOUT_SECONDS - 600
@@ -238,13 +310,10 @@ def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
         for volume in local_check.CACHE_VOLUMES:
             cmd += ["-v", volume]
         cmd += [DESIGNER_IMAGE if role in DESIGNER_ROLES else IMAGE, "sh", "/task/run.sh"]
-        timed_out = False
-        try:
-            subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
+        timed_out = not _watch(cmd, cfg, role)
+        if timed_out:
             # 시간이 다 돼도 그때까지 한 작업은 버리지 않는다 (CineHouse #9: 40분 작업을 통째로 버림).
             # 가져온 변경은 푸시 전 검사를 거치고, 실패하면 수정 라운드가 그 코드에서 이어 간다
-            timed_out = True
             subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=60)
         log = _ANSI.sub("", (cfg / "out.log").read_text(encoding="utf-8", errors="replace")) if (cfg / "out.log").exists() else ""
         exit_code = (cfg / "exit").read_text().strip() if (cfg / "exit").exists() else ("시간 초과" if timed_out else "없음")
