@@ -273,3 +273,18 @@ async def test_task_without_design_brief_skips_review(development_agent, mock_gi
          patch.object(development_agent, "_visual_review", review):
         await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
     review.assert_not_called()
+
+
+def test_agent_task_gives_overview_and_speed_rules():
+    task = DevelopmentAgent._agent_task(9, {"title": "기반 설정", "body": "본문"}, "", "### 파일 목록\npackage.json")
+    assert "### 파일 목록" in task and "다시 읽지 마세요" in task and "node_modules" in task
+    # ROADMAP 상태는 서버가 바꾸므로 모델에게 시키지 않는다
+    assert "서버가 바꾸니 건드리지 마세요" in task and "상태를 완료로 바꾸세요" not in task
+
+
+def test_server_marks_roadmap_row_done(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "ROADMAP.md").write_text("| 작업 | 상태 |\n|---|---|\n| 기반 설정 | TODO |\n", encoding="utf-8")
+    assert DevelopmentAgent._mark_roadmap(tmp_path, "기반 설정") == ["docs/ROADMAP.md"]
+    assert "| 기반 설정 | DONE |" in (tmp_path / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
+    assert DevelopmentAgent._mark_roadmap(tmp_path, "없는 작업") == []

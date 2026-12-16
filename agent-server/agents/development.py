@@ -22,6 +22,7 @@ from workspace import WorkspaceManager, refresh_lockfile
 import local_check
 import agent_runner
 import designer
+import project_flow
 from task_types import has_header
 from logger import get_logger
 
@@ -105,6 +106,7 @@ class DevelopmentAgent(BaseAgent):
             context = self._issue_context(await self.gh("get_comments", repo, issue_number))
             if context:
                 templates = f"{context}\n\n{templates}".strip()
+        overview = ""
         if step != 1:
             try:
                 overview = await asyncio.to_thread(self._overview_for, owner, name, os.getenv("GITHUB_TOKEN", ""))
@@ -130,7 +132,7 @@ class DevelopmentAgent(BaseAgent):
         agent_task = ""
         if step == 0 and await asyncio.to_thread(agent_runner.enabled):
             # 일반 작업은 OpenCode 에이전트가 직접 읽고·고치고·검사한다 (파일 전체를 한 번에 쓰게 하지 않는다)
-            agent_task = self._agent_task(issue_number, issue, context)
+            agent_task = self._agent_task(issue_number, issue, context, overview)
             changes = []
         elif step == 1:
             # 문답 기록은 모델이 고쳐 쓰지 않고 코멘트를 그대로 AGENTS.md 끝에 덧붙인다 (기존 내용 보존)
@@ -167,7 +169,9 @@ class DevelopmentAgent(BaseAgent):
             # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
             changed_files = await self._publish(
                 owner, name, token, branch_name, changes,
-                f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}", False, system, agent_task
+                f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}", False, system, agent_task,
+                # ROADMAP 작업 이슈면 서버가 ROADMAP 상태를 DONE으로 바꾼다
+                issue["title"] if project_flow.item_of(issue.get("body")) else "",
             )
         except Exception as e:
             return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
@@ -257,13 +261,15 @@ class DevelopmentAgent(BaseAgent):
         return list(fixed.values())
 
     async def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str,
-                       existing: bool, system: str = "", agent_task: str = "") -> List[str]:
+                       existing: bool, system: str = "", agent_task: str = "", roadmap_title: str = "") -> List[str]:
         """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
         agent_task가 있으면 변경을 받아 적는 대신 OpenCode 에이전트가 작업 폴더 사본에서 직접 작업한다(docs/REDESIGN.md)"""
         # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
         repo_path = await asyncio.to_thread(self._prepare_branch, owner, name, token, branch, existing)
         if agent_task:
             changed = await self._run_agent(repo_path, agent_task)
+            if roadmap_title:
+                changed = sorted(set(changed) | set(self._mark_roadmap(repo_path, roadmap_title)))
         else:
             changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
         changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt, agent_task)
@@ -272,8 +278,22 @@ class DevelopmentAgent(BaseAgent):
         return changed
 
     @staticmethod
-    def _agent_task(issue_number: int, issue: Dict[str, Any], context: str) -> str:
-        """에이전트에게 줄 작업 지시. {checks}는 실행 직전에 저장소 CI의 검사 명령으로 바뀐다"""
+    def _mark_roadmap(repo_path, title: str) -> List[str]:
+        """ROADMAP에서 이 작업을 DONE으로 표시한다 (모델 대신 서버가). 바꿨으면 그 경로"""
+        roadmap = repo_path / "docs" / "ROADMAP.md"
+        if not roadmap.is_file():
+            return []
+        md = roadmap.read_text(encoding="utf-8")
+        done = project_flow.mark_roadmap_done(md, title)
+        if done == md:
+            return []
+        roadmap.write_text(done, encoding="utf-8")
+        return ["docs/ROADMAP.md"]
+
+    @staticmethod
+    def _agent_task(issue_number: int, issue: Dict[str, Any], context: str, overview: str = "") -> str:
+        """에이전트에게 줄 작업 지시. {checks}는 실행 직전에 저장소 CI의 검사 명령으로 바뀐다.
+        시간 대부분이 모델의 생각과 탐색이라(CineHouse 측정: 작업당 요청 50번, 생성 시간이 전체의 80%) 그 둘을 줄이는 규칙을 둔다"""
         return "\n".join([
             "이 저장소의 AGENTS.md 규칙을 따르세요.",
             "",
@@ -285,9 +305,16 @@ class DevelopmentAgent(BaseAgent):
             "- 필요한 파일을 직접 읽고 고쳐서 작업을 끝까지 구현하세요. docs/DESIGN.md가 있으면 그 디자인 기준을 따르세요.",
             "- 패키지가 필요하면 패키지 매니저의 add 명령으로 설치하세요(잠금 파일도 함께 바뀝니다).",
             "- 끝내기 전에 {checks}를 직접 실행해 모두 통과시키세요. 실패하면 고치고 다시 실행하세요.",
-            "- 이 작업이 docs/ROADMAP.md에 있으면 상태를 완료로 바꾸세요.",
             "- git commit과 git push는 하지 마세요(서버가 합니다).",
             "- 마지막에 바꾼 내용을 세 줄로 요약하세요.",
+            "",
+            "## 빠르게 끝내는 규칙",
+            "- 생각은 짧게 하세요. 단계마다 몇 문장만 생각하고 바로 도구를 쓰세요.",
+            "- 아래 '저장소 구조와 설정 파일'은 이미 읽은 것으로 보고 다시 읽지 마세요. 고칠 파일만 여세요.",
+            "- node_modules 안의 라이브러리 소스를 뒤지지 마세요. 공식 문서의 일반적인 사용법대로 쓰고, 막히면 더 단순한 방법을 고르세요.",
+            "- 문서는 CHANGELOG.md에 이번 변경을 짧게 적고 버전을 올리는 것만 하세요. docs/ROADMAP.md의 상태·진행률은 서버가 바꾸니 건드리지 마세요. "
+            "README·docs/DEVELOPMENT.md는 명령이나 폴더 구조가 바뀐 경우에만 고치세요.",
+            f"\n## 저장소 구조와 설정 파일\n{overview}" if overview else "",
         ])
 
     @staticmethod

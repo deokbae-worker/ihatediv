@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.1.0 - 2026-12-16
+
+### 변경
+- 개발 시간 줄이기(CineHouse 측정: 작업당 모델 요청 약 50번, 시간의 80%가 모델 생성): 개발 지시에 저장소 파일 목록·설정 파일을 미리 넣고 다시 읽지 않게 하고, 생각을 짧게, `node_modules` 안 라이브러리 소스를 뒤지지 않게, 문서는 CHANGELOG·버전만 고치게 했다
+- ROADMAP 작업의 상태(DONE) 표시는 모델 대신 서버가 같은 PR에 넣는다
+
 ## 1.0.2 - 2026-12-16
 
 ### 수정
