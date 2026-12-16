@@ -236,13 +236,16 @@ def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
         for volume in local_check.CACHE_VOLUMES:
             cmd += ["-v", volume]
         cmd += [DESIGNER_IMAGE if role in DESIGNER_ROLES else IMAGE, "sh", "/task/run.sh"]
+        timed_out = False
         try:
             subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
+            # 시간이 다 돼도 그때까지 한 작업은 버리지 않는다 (CineHouse #9: 40분 작업을 통째로 버림).
+            # 가져온 변경은 푸시 전 검사를 거치고, 실패하면 수정 라운드가 그 코드에서 이어 간다
+            timed_out = True
             subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=60)
-            return RunResult(False, f"에이전트가 {TIMEOUT_SECONDS // 60}분 안에 끝내지 못했습니다.")
         log = _ANSI.sub("", (cfg / "out.log").read_text(encoding="utf-8", errors="replace")) if (cfg / "out.log").exists() else ""
-        exit_code = (cfg / "exit").read_text().strip() if (cfg / "exit").exists() else "없음"
+        exit_code = (cfg / "exit").read_text().strip() if (cfg / "exit").exists() else ("시간 초과" if timed_out else "없음")
         # 실행 기록은 임시 폴더와 함께 지워지므로 따로 남긴다 (실패 원인을 나중에 볼 수 있게)
         RUN_LOGS.mkdir(parents=True, exist_ok=True)
         install = (cfg / "install.log").read_text(encoding="utf-8", errors="replace")[-3000:] if (cfg / "install.log").exists() else ""
@@ -254,7 +257,10 @@ def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
         ok = exit_code == "0" and bool(changed or result)
         if not ok:
             logger.warning(f"에이전트 실행 결과({role}): 종료 코드 {exit_code}, 바뀐 파일 {len(changed)}개")
-        return RunResult(ok, log[-LOG_TAIL_CHARS:], changed, result)
+        summary = log[-LOG_TAIL_CHARS:]
+        if timed_out:
+            summary = f"에이전트가 {TIMEOUT_SECONDS // 60}분 안에 끝내지 못했습니다(그때까지 바꾼 파일 {len(changed)}개는 가져옴).\n{summary}"
+        return RunResult(ok, summary, changed, result)
     finally:
         shutil.rmtree(staged, ignore_errors=True)
         shutil.rmtree(cfg, ignore_errors=True)
