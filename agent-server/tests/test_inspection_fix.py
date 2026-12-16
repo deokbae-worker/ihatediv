@@ -368,3 +368,14 @@ def test_snapshot_of_brand_new_repo_without_any_pull_requests():
     gh.client = Mock(get_repo=Mock(return_value=repo))
     snap = gh.repo_snapshot("o/new")
     assert snap["open_pulls"] == [] and snap["latest_pull"] is None
+
+
+@pytest.mark.asyncio
+async def test_auto_inspect_leaves_repo_alone_while_roadmap_items_are_open(monkeypatch):
+    """ROADMAP 작업 이슈가 열려 있으면(계획 이슈는 닫힘) 점검 이슈도 봇 PR 정리도 하지 않는다 (작업 사이에 끼어들지 않게)"""
+    from routers import inspection
+    findings = [{"level": "심각", "text": "의존성 보안 경고 높음 이상 1건"}]
+    item = [{"number": 9, "body": "<!-- plan-item: parent=1 order=2 -->\n작업"}]
+    created, create, _ = await _auto(monkeypatch, _health("o/r", findings), open_issues=item)
+    assert created == [] and not create.await_count
+    inspection.inspection_fix.tidy_pulls.assert_not_awaited()
