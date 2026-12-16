@@ -176,7 +176,7 @@ class DevelopmentAgent(BaseAgent):
         if agent_task and "## 디자인 문서" in context:
             notes = await self._visual_review(repo, issue_number, issue, branch_name)
             if notes:
-                fix_task = f"{agent_task}\n\n## 디자이너 검수에서 나온 고칠 점 (모두 반영하세요)\n{notes}"
+                fix_task = self._review_fix_task(issue_number, issue, notes)
                 try:
                     changed_files = sorted(set(changed_files) | set(await self._publish(
                         owner, name, token, branch_name, [], f"fix: 이슈 #{issue_number} 디자인 검수 반영", True, system, fix_task
@@ -210,6 +210,23 @@ class DevelopmentAgent(BaseAgent):
                 "pr_number": pr_data.get("number"),
             },
         }
+
+    @staticmethod
+    def _review_fix_task(issue_number: int, issue: Dict[str, Any], notes: str) -> str:
+        """검수 반영 지시. 처음 작업 지시를 다시 주면 모델이 전부 다시 살피느라 20분 넘게 걸려(리허설 #12) 고칠 점만 준다"""
+        return "\n".join([
+            "이 저장소의 AGENTS.md 규칙을 따르세요.",
+            "",
+            f"이 브랜치에는 이슈 #{issue_number} {issue['title']} 작업이 이미 구현돼 있고 검사도 통과했습니다.",
+            "디자이너가 완성 화면을 보고 아래를 고치라고 했습니다. 관련 파일만 찾아 고치세요(전체를 다시 살피지 마세요).",
+            "",
+            "## 고칠 점",
+            notes.strip(),
+            "",
+            "- 끝내기 전에 {checks}를 직접 실행해 모두 통과시키세요.",
+            "- git commit과 git push는 하지 마세요(서버가 합니다).",
+            "- 마지막에 고친 내용을 세 줄로 요약하세요.",
+        ])
 
     async def _visual_review(self, repo: str, issue_number: int, issue: Dict[str, Any], branch: str) -> str:
         """푸시한 브랜치의 화면을 디자이너가 검수한다. 고칠 점(없으면 빈 문자열). 검수가 실패해도 작업을 막지 않는다"""

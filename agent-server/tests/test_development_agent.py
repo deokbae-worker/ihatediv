@@ -260,6 +260,8 @@ async def test_screen_task_gets_design_review_and_one_fix_round(development_agen
     # 두 번째는 같은 브랜치(이어서 고치기)이고, 지시에 검수 지적이 들어간다
     assert second.args[3] == first.args[3] and second.args[6] is True
     assert "카드 간격이 좁음" in second.args[8]
+    # 처음 작업 지시를 다시 주지 않고 고칠 점만 준다 (전부 다시 살피느라 느려지지 않게)
+    assert "이미 구현돼 있고" in second.args[8] and "{checks}" in second.args[8]
 
 
 @pytest.mark.asyncio
