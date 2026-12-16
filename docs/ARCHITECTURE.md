@@ -53,10 +53,12 @@ agent-server/
 ├── auth.py              # X-API-Key 인증
 ├── webhook.py           # GitHub 웹훅 서명 검증
 ├── health.py, logger.py, policy.py, workspace.py
+├── agent_runner.py      # OpenCode 실행기: Docker 안에서 개발자·디자이너를 돌리고 바뀐 파일만 가져옴 (agent_runner/Dockerfile, designer/Dockerfile)
+├── designer.py          # 디자이너(gemma + 브라우저): DESIGN.md 작성·디자인 지시·디자인 검수 (전용 클론 workspaces-designer/)
 │
 ├── agents/              # 단계별 에이전트 (BaseAgent 상속, async execute)
 │   ├── triage.py        # 대기 검토 (순차 맡기: 기획 및 디자인 → 개발자)
-│   ├── plan_design.py   # 기획 및 디자인 (planning.py → design.py 순서 실행)
+│   ├── plan_design.py   # 기획 및 디자인 (디자이너의 디자인 지시, 실행기를 못 쓰면 planning.py → design.py)
 │   ├── planning.py, design.py, development.py
 │   ├── onboarding_qna.py # 규칙 문답 (대기 단계에서 분류 대신 실행, 새 프로젝트 흐름은 건너뜀)
 │
@@ -106,9 +108,9 @@ frontend/e2e/                # Playwright E2E
    ▼
 대기: 순차 맡기 — gemma(기획 및 디자인)가 먼저 보고, 안 맡으면 qwen(개발)이 보고, 둘 다 안 맡으면 기획부터 (두 판단의 사유를 이슈 코멘트로)
    ▼
-기획 및 디자인: 설계 문서 → 디자인 문서 (이슈 코멘트), 끝나면 개발 및 배포로
+기획 및 디자인: 디자이너(gemma)가 DESIGN.md를 보고 디자인 지시 (이슈 코멘트), 끝나면 개발 및 배포로
    ▼
-개발 및 배포: 코드 생성 → 브랜치·PR → 서버가 PR 감시(delivery.py): CI·CodeRabbit 반영(최대 3회) → CI 통과 시 squash 병합
+개발 및 배포: OpenCode(qwen)로 구현·검사 → 푸시 전 검사 → (화면) 디자인 검수·한 번 수정 → 브랜치·PR → 서버가 PR 감시(delivery.py): CI·CodeRabbit 반영(최대 3회) → CI 통과 시 squash 병합
    ▼ 서버가 바뀐 단계 라벨을 읽어 이어서 실행 (같은 단계 연쇄 최대 3회)
 병합 뒤: 보통·낮음은 바로 종료, 높음은 자동 QA(기본 브랜치 CI) 통과 시 종료·실패 시 사유를 남겨 대기로(재작업, 2번까지)
    ▼ 자동으로 판단할 수 없을 때만
@@ -124,7 +126,7 @@ QA: 대표에게 이슈 코멘트·알림, 대시보드 "QA 대기" 패널
 - 연결이 끊기면 지수 백오프로 재연결하고, 25초마다 ping을 보내 죽은 연결을 감지합니다.
 
 ### 3. 에이전트 간 데이터 흐름
-오케스트레이터가 이슈별 이전 단계 결과(`issue_results`)를 메모리와 SQLite 캐시에 보관하고, 다음 에이전트의 `previous_results`로 넘깁니다. 다만 개발 에이전트는 이 결과 대신 **이슈 코멘트**에서 최신 설계·디자인 문서 전문과 모든 재작업 사유("↩️ 대기로 이동"의 **사유:**)를 읽습니다(결과 객체에는 "완료" 한 줄만 있고, 코멘트는 서버를 다시 켜도 남기 때문).
+오케스트레이터가 이슈별 이전 단계 결과(`issue_results`)를 메모리와 SQLite 캐시에 보관하고, 다음 에이전트의 `previous_results`로 넘깁니다. 다만 개발 에이전트는 이 결과 대신 **이슈 코멘트**에서 최신 디자인 지시(옛 방식이면 설계·디자인 문서) 전문과 모든 재작업 사유("↩️ 대기로 이동"의 **사유:**)를 읽습니다(결과 객체에는 "완료" 한 줄만 있고, 코멘트는 서버를 다시 켜도 남기 때문).
 
 ## 에이전트 구조
 

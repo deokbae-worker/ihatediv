@@ -34,7 +34,7 @@ FORM = {
     "stack": ["React", "TypeScript", "Tailwind CSS", "Vitest"],
     "package_manager": "pnpm",
     "features": "할 일 추가와 삭제\n완료 표시와 남은 개수 보기",
-    "design_refs": "",
+    "design_refs": "https://todomvc.com/examples/react/dist/",
     "apis": "",
 }
 

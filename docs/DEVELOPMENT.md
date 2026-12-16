@@ -32,6 +32,18 @@ cp .env.example .env
 uvicorn main:app --reload
 ```
 
+### 에이전트 실행기 이미지 (v1.0.0, `docs/REDESIGN.md`)
+개발자(qwen)와 디자이너(gemma)는 OpenCode를 Docker 안에서 돌린다. 이미지가 없으면 옛 방식(파일 전체를 한 번에 씀)으로 돈다.
+```bash
+cd agent-server/agent_runner
+docker build -t ihatediv-agent:2.5.1 .                 # 개발자: node 22 + OpenCode 2.5.1
+docker build -t ihatediv-designer:2.5.1 designer/      # 디자이너: Playwright + OpenCode + playwright-mcp
+```
+- LM Studio는 컨테이너에서 `http://host.docker.internal:1234/v1`로 닿는다(`AGENT_LLM_URL`). colima는 홈 폴더만 마운트하므로 작업 폴더는 홈 아래에 둔다.
+- 환경변수: `AGENT_RUNNER=0`(끄기), `AGENT_IMAGE`, `DESIGNER_IMAGE`, `AGENT_TIMEOUT_SECONDS`(기본 2400), `DESIGNER_WORKSPACE_ROOT`(디자이너 전용 클론, 기본 `workspaces-designer/`), `AGENT_RUN_LOGS`(실행 기록, 기본 `agent-server/logs/agent-runs/`), `AGENT_LOAD_RETRY_SECONDS`(모델 적재 실패 뒤 다시 하기 전 대기, 30), `AGENT_CONTEXT_TOKENS`(OpenCode에 알려 줄 문맥 한도, 100000), `AGENT_OUTPUT_TOKENS`(한 번 답의 출력 한도, 8192).
+- colima는 `colima start --memory 8 --disk 60`으로 둔다. 메모리를 크게 주면 LM Studio의 모델에 남는 메모리가 모자라 요청이 거절된다.
+- 테스트(`conftest.py`)는 `AGENT_RUNNER=0`으로 실행기를 끈다.
+
 ### 리허설 (실제 흐름 끝까지 확인)
 에이전트·서버 흐름을 바꾼 뒤에는 버리는 프로젝트로 등록부터 ROADMAP 작업 N개 완료까지 돌려 본다. 모델이 하나라 도는 동안 다른 프로젝트 작업은 멈춘다.
 ```bash

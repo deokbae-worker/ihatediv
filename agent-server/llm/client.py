@@ -7,6 +7,7 @@ OpenAI 호환 API 클라이언트 (LM Studio / Ollama)
 import os
 import re
 import asyncio
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from openai import AsyncOpenAI, APIError, APITimeoutError, RateLimitError
@@ -39,6 +40,17 @@ def with_today(messages: List[Dict[str, str]]) -> List[Dict[str, str]]:
     if messages and messages[0].get("role") == "system":
         return [{**messages[0], "content": messages[0]["content"] + note}, *messages[1:]]
     return [{"role": "system", "content": note.strip()}, *messages]
+
+
+# 모델을 쓰는 모든 일(LLM 호출, OpenCode 실행)이 함께 쓰는 잠금. 64GB 맥에 두 모델이 함께 올라가지 못해
+# 기획 모델과 개발 모델을 동시에 부르면 LM Studio의 모델 적재가 중단된다 (OpenCode 실행기는 스레드에서 잡는다)
+MODEL_LOCK = threading.Lock()
+
+
+async def hold_model_lock() -> None:
+    """MODEL_LOCK을 이벤트 루프를 막지 않고 잡는다 (기다리는 중 취소돼도 잠금이 새지 않게 직접 시도한다)"""
+    while not MODEL_LOCK.acquire(blocking=False):
+        await asyncio.sleep(1)
 
 
 class LLMClient:
@@ -87,7 +99,11 @@ class LLMClient:
             try:
                 # 비동기 클라이언트로 호출해 응답 대기 중에도 이벤트 루프(WebSocket·API)가 멈추지 않게 한다
                 async with self._call_lock():
-                    content = await self._stream(model, messages)
+                    await hold_model_lock()
+                    try:
+                        content = await self._stream(model, messages)
+                    finally:
+                        MODEL_LOCK.release()
                 return strip_foreign(content) if content else content
                 
             except RateLimitError as e:

@@ -15,6 +15,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+import agent_runner
 import onboarding
 import inspection_fix
 import mac_notify
@@ -35,6 +36,7 @@ SETUP_DONE = "## 🏗️ 저장소 설정을 마쳤어요"
 SCAFFOLD_DONE = "## 🏗️ 개발 뼈대를 병합했어요"
 AGENTS_DONE = "## 🏗️ AGENTS.md를 준비했어요"
 BASE_DOCS_DONE = "## 🏗️ 기본 문서를 준비했어요"
+DESIGN_DOC_DONE = "## 🎨 디자인 기준을 정했어요"
 DOCS_STARTED = "## 🏗️ 프로젝트 문서를 작성하고 있어요"
 PLAN_DONE = "## 🗺️ 로드맵 작업을 등록했어요"
 SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
@@ -46,7 +48,7 @@ _SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 
 _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*system|design\s*token", re.I)
 # 화면이 없는 작업(구조·품질·테스트·CI·데이터 등)은 개발자가 정할 일이라 기획·디자인 없이 바로 개발로 보낸다
 _DEV_TASK = re.compile(
-    r"아키텍처|구조|코드\s*품질|린트|포맷|테스트|빌드|문서|데이터\s*모델|타입|성능|관측|모니터링|로깅|"
+    r"아키텍처|구조|기반|품질|린트|포맷|테스트|빌드|문서|데이터\s*(?:모델|계층)|상태\s*관리|타입|성능|관측|모니터링|로깅|"
     r"인프라|설정|환경|의존성|보안|백엔드|데이터베이스|\b(?:lint|tests?|ci|cd|build|docs|seo|api|db)\b",
     re.I,
 )
@@ -63,7 +65,7 @@ def plan_body(form_data: Dict[str, Any], description: str) -> str:
         f"{PLAN_MARKER}\n<!-- project-form: {json.dumps(form_data, ensure_ascii=False)} -->\n"
         # 사람이 읽는 부분은 짧게: 무엇을 만드는지와 진행 순서 한 줄 (양식 값은 위 숨은 표식에 있다)
         f"**서비스:** {description or '(없음)'}\n\n"
-        "서버가 자동 진행: 저장소 설정 → 개발 뼈대 → AGENTS.md → 문서(ROADMAP·기본 문서) → ROADMAP 작업 차례로 개발\n"
+        "서버가 자동 진행: 저장소 설정 → 개발 뼈대 → AGENTS.md → 기본 문서 → 디자인 기준 → ROADMAP → ROADMAP 작업 차례로 개발\n"
     )
 
 
@@ -247,6 +249,11 @@ class ProjectMixin:
             note = await commit_base_docs(github, repo, form)
             await self._say(repo, issue_number, BASE_DOCS_DONE, note)
 
+        if DESIGN_DOC_DONE not in done:
+            # 디자이너(gemma)가 레퍼런스를 브라우저로 직접 열어 보고 docs/DESIGN.md를 쓴다 (이후 모든 화면의 기준)
+            note = await self._commit_design_doc(repo, form)
+            await self._say(repo, issue_number, DESIGN_DOC_DONE, note)
+
         if DOCS_STARTED not in done:
             # 문답(1단계)은 양식이, 기본 문서(3단계)는 위 단계가 대신하므로 ROADMAP(2단계)만 모델이 쓴다.
             # 끝나면 이 이슈를 대기로 다시 시작한다 (finish_onboarding_step이 3단계를 건너뜀)
@@ -307,6 +314,32 @@ class ProjectMixin:
         if not result.merged:
             raise RuntimeError(f"개발 뼈대 PR #{pr_number}을 병합하지 못했어요: {result.message}")
         await self._say(repo, issue_number, SCAFFOLD_DONE, f"PR #{pr_number}을 병합했어요. {result.message}")
+
+    async def _commit_design_doc(self, repo: str, form: ProjectForm) -> str:
+        """디자이너가 쓴 DESIGN.md를 PR로 올려 바로 병합한다 (문서라 리뷰를 기다리지 않는다). 이미 있으면 그대로 쓴다"""
+        import designer
+
+        github = self.github
+        if (await asyncio.to_thread(github.read_file, repo, designer.DESIGN_PATH)).strip():
+            return f"저장소에 `{designer.DESIGN_PATH}`가 이미 있어 그대로 써요."
+        content = None
+        if await asyncio.to_thread(agent_runner.enabled, "designer"):
+            content = await asyncio.to_thread(designer.write_design_doc, repo, form.design_refs)
+        if not content:
+            # 디자이너를 못 돌리면 막지 않는다: ROADMAP 첫 작업(디자인 기준)에서 개발자가 정한다
+            return "디자이너를 실행하지 못해 디자인 기준은 첫 작업에서 정해요."
+        base = await asyncio.to_thread(github.default_branch, repo)
+        branch = f"docs/design-{int(time.time())}"
+        await asyncio.to_thread(github.create_branch, repo, base, branch)
+        await asyncio.to_thread(github.put_file, repo, designer.DESIGN_PATH, content, "docs: 디자인 기준(DESIGN.md) 추가", branch)
+        pr = await asyncio.to_thread(
+            github.create_pr, repo, "docs: 디자인 기준(DESIGN.md) 추가",
+            "디자이너 에이전트가 디자인 레퍼런스를 브라우저로 열어 보고 쓴 디자인 기준입니다.", branch, base,
+        )
+        merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
+        if not merged.get("merged"):
+            raise RuntimeError(f"디자인 기준 PR #{pr['number']}을 병합하지 못했어요: {merged.get('message')}")
+        return f"디자인 레퍼런스를 직접 보고 `{designer.DESIGN_PATH}`를 써서 PR #{pr['number']}로 병합했어요."
 
     async def _create_plan_items(self, repo: str, issue_number: int):
         """ROADMAP을 작업 이슈로 쪼개고 첫 작업을 시작한 뒤, 계획 이슈를 닫는다"""
