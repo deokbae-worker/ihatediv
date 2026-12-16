@@ -148,3 +148,22 @@ async def test_content_before_limit_is_returned_whole(monkeypatch):
     llm, create = _client_with_response(monkeypatch)
     create.return_value = FakeStream([None, "===FILE: a===", "\nx\n===END_FILE==="])
     assert await llm.chat([{"role": "user", "content": "hi"}], model="m") == "===FILE: a===\nx\n===END_FILE==="
+
+
+def test_free_other_models_unloads_only_when_another_model_is_loaded(monkeypatch):
+    import json, subprocess
+    from llm import client
+    monkeypatch.setenv("LLM_FREE_OTHER_MODELS", "1")
+    calls = []
+
+    def fake(cmd, **kw):
+        calls.append(cmd[1:])
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps([{"identifier": loaded}]))
+    monkeypatch.setattr(client.subprocess, "run", fake)
+    loaded = "gemma"
+    client.free_other_models("qwen")
+    assert ["unload", "--all"] in calls
+    calls.clear()
+    loaded = "qwen"
+    client.free_other_models("qwen")
+    assert ["unload", "--all"] not in calls

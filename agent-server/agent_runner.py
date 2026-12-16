@@ -19,7 +19,7 @@ from typing import List
 
 import local_check
 import policy
-from llm.client import MODEL_LOCK
+from llm.client import MODEL_LOCK, free_other_models
 from logger import get_logger
 
 logger = get_logger("agent_runner")
@@ -199,10 +199,12 @@ def run(repo_path: Path, task: str, model: str, role: str = "developer") -> RunR
     """작업 하나를 OpenCode로 돌리고 변경을 작업 폴더에 반영한다 (role: developer=qwen 구현, designer=gemma 디자인·검수).
     모델을 쓰는 다른 일과 겹치지 않게 MODEL_LOCK을 잡고, 모델 적재가 실패하면 한 번 다시 한다"""
     with MODEL_LOCK:
+        free_other_models(model)
         result = _run_once(repo_path, task, model, role)
         if not result.ok and _LOAD_FAILED in result.summary:
             logger.warning(f"모델 적재 실패로 다시 실행합니다({role})")
             time.sleep(LOAD_RETRY_SECONDS)
+            free_other_models(model)
             result = _run_once(repo_path, task, model, role)
     return result
 
