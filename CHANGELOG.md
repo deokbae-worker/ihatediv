@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 1.3.1 - 2026-12-16
+
+### 수정
+- ROADMAP의 변경 이력 절 문장("백엔드 작업을 화면 작업 앞에 배치…")이 작업 이슈로 만들어지던 문제(CineHouse #18): 변경 이력·history·changelog 절은 건너뛴다
+
 ## 1.3.0 - 2026-12-16
 
 ### 변경
