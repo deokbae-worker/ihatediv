@@ -100,3 +100,31 @@ def test_designer_script_nudges_once_when_no_result():
     script = agent_runner.run_script("pnpm", "designer")
     assert "opencode run --continue" in script and "/task/result.md" in script
     assert "--continue" not in agent_runner.run_script("pnpm")
+
+
+def test_script_links_task_dir_for_relative_paths_and_hides_it_from_git():
+    script = agent_runner.run_script("pnpm", "designer")
+    assert "ln -sfn /task /app/task" in script and ".git/info/exclude" in script
+
+
+def test_cleanup_removes_only_old_leftovers(tmp_path):
+    import os, time
+    old, new = tmp_path / ".agent-cfg-old", tmp_path / ".check-repo-new"
+    old.mkdir(), new.mkdir()
+    past = time.time() - agent_runner.TIMEOUT_SECONDS - 3600
+    os.utime(old, (past, past))
+    agent_runner._cleanup_stale(tmp_path)
+    assert not old.exists() and new.exists()
+
+
+def test_reviewer_gets_browser_and_app_started_before_opencode():
+    script = agent_runner.run_script("pnpm", "reviewer")
+    assert script.index("nohup pnpm run dev") < script.index('opencode run "$(cat /task/task.txt)"')
+    assert "nohup" not in agent_runner.run_script("pnpm", "designer")
+    assert "playwright" in agent_runner.opencode_config("g", "reviewer")["mcp"]["servers"]
+
+
+def test_designer_roles_use_smaller_context_than_developer():
+    dev = agent_runner.opencode_config("q")["providers"]["lmstudio"]["models"]["q"]["limit"]
+    rev = agent_runner.opencode_config("g", "reviewer")["providers"]["lmstudio"]["models"]["g"]["limit"]
+    assert rev["context"] < dev["context"] and rev["context"] <= 32768

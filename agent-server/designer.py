@@ -79,10 +79,14 @@ def review_task(title: str, pm: str) -> str:
         "당신은 이 프로젝트의 UI/UX 디자이너이고, 방금 개발된 화면을 검수합니다. 먼저 `docs/DESIGN.md`를 읽으세요.",
         # 의존성은 이미 설치돼 있다. 개발 서버는 백그라운드로 띄워야 다음 도구를 쓸 수 있다
         f"검수할 작업: {title}\n"
-        f"앱 띄우기: `nohup {pm} run dev > /tmp/dev.log 2>&1 &`로 개발 서버를 백그라운드로 켜고, "
-        "몇 초 뒤 `cat /tmp/dev.log`로 주소(localhost 포트)를 확인합니다. 이 작업이 만든 화면의 경로로 들어가세요.\n"
+        # 개발 서버는 실행기가 미리 띄워 둔다(`{pm} run dev`, 기록은 /tmp/dev.log)
+        f"앱은 이미 개발 서버(`{pm} run dev`)로 켜져 있습니다. `cat /tmp/dev.log`로 주소(localhost 포트)를 확인하고, "
+        "이 작업이 만든 화면의 경로로 들어가세요. 서버를 다시 켜지 말고, 명령을 백그라운드(&)로 실행하지 마세요"
+        "(백그라운드 작업이 남으면 끝나지 않습니다).\n"
         + _CAPTURE_STEPS,
         "DESIGN.md와 비교해 색·글꼴·간격·레이아웃·컴포넌트 모양·모바일 배치·대비를 보세요. 깨진 화면, 빈 화면, 겹침도 봅니다.",
+        # 리허설에서 다음 작업(목록 표시)에 들어갈 기능이 없다고 지적했다. 범위 밖 지적은 개발자가 엉뚱한 일을 하게 만든다
+        "이 작업 범위만 봅니다. `docs/ROADMAP.md`에서 뒤 작업으로 남은 기능이 아직 없는 것은 지적하지 마세요.",
         f"결과 첫 줄은 `{PASS}` 또는 `{FAIL}` 중 하나로 쓰고, 수정 필요면 고칠 점을 구체적으로(어느 부분, 지금 모습, 바라는 모습) 적으세요. "
         "작은 취향 차이는 통과로 봅니다. 파일은 고치지 마세요. 결과는 `/task/result.md`에 저장하고 마지막 답변으로도 출력하세요.",
         _KOREAN,
@@ -106,7 +110,7 @@ def _reset(repo_path: Path) -> None:
     subprocess.run(["git", "clean", "-fdq"], cwd=repo_path, capture_output=True)
 
 
-def _run(repo: str, task: str, branch: str = "") -> agent_runner.RunResult:
+def _run(repo: str, task: str, branch: str = "", role: str = "designer") -> agent_runner.RunResult:
     """디자이너 클론을 기본 브랜치(또는 검수할 PR 브랜치) 최신으로 맞추고 OpenCode로 돌린다"""
     owner, name = repo.split("/", 1)
     with _lock:
@@ -115,7 +119,7 @@ def _run(repo: str, task: str, branch: str = "") -> agent_runner.RunResult:
         try:
             if branch:
                 _workspace.checkout_remote_branch(path, branch)
-            result = agent_runner.run(path, task, model(), role="designer")
+            result = agent_runner.run(path, task, model(), role=role)
             doc = path / DESIGN_PATH
             # DESIGN.md를 파일로 썼으면 그 내용을 결과로 쓴다 (지우기 전에 읽는다)
             if DESIGN_PATH in result.changed and doc.is_file():
@@ -139,4 +143,4 @@ def write_brief(repo: str, title: str, body: str) -> str:
 
 def review(repo: str, branch: str, title: str, pm: str) -> Tuple[bool, str]:
     """PR 브랜치의 완성 화면 검수 (통과 여부, 결과 글). 결과가 없으면 통과로 본다"""
-    return verdict(_run(repo, review_task(title, pm), branch).result)
+    return verdict(_run(repo, review_task(title, pm), branch, role="reviewer").result)

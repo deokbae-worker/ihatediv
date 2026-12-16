@@ -25,6 +25,8 @@ from logger import get_logger
 logger = get_logger("agent_runner")
 
 IMAGE = os.getenv("AGENT_IMAGE", "ihatediv-agent:2.5.1")
+# 브라우저가 든 디자이너 이미지를 쓰는 역할 (designer: 디자인 기준·지시, reviewer: 완성 화면 검수)
+DESIGNER_ROLES = ("designer", "reviewer")
 # 디자이너(gemma) 이미지: 브라우저와 Playwright MCP가 들어 있어 레퍼런스·완성 화면을 직접 열고 캡처해서 본다
 DESIGNER_IMAGE = os.getenv("DESIGNER_IMAGE", "ihatediv-designer:2.5.1")
 # 컨테이너에서 맥의 LM Studio에 닿는 주소
@@ -35,6 +37,16 @@ LOG_TAIL_CHARS = 4000
 # 모델 적재 실패 표식과 다시 하기 전 기다리는 시간 (앞 모델이 내려갈 여유)
 _LOAD_FAILED = "Failed to load model"
 LOAD_RETRY_SECONDS = int(os.getenv("AGENT_LOAD_RETRY_SECONDS", "30"))
+# 안 쓰는 OpenCode 도구 (대표 설정: webfetch·task·todo·question·skill·plan·batch 끔. execute는 코드 모드)
+_UNUSED_TOOLS = ("webfetch", "websearch", "subagent", "task", "todowrite", "todoread", "question", "skill",
+                 "plan_enter", "plan_exit", "batch", "execute")
+# OpenCode에 알려 줄 문맥 한도(토큰). 너무 작으면 요약이 잦아 파일을 다시 읽느라 느려지고(60000에서 확인),
+# 너무 크면 LM Studio가 메모리 부족으로 거절한다(88k에서 colima 16GB일 때). colima 8GB 기준 100000
+CONTEXT_TOKENS = int(os.getenv("AGENT_CONTEXT_TOKENS", "100000"))
+DESIGNER_CONTEXT_TOKENS = int(os.getenv("DESIGNER_CONTEXT_TOKENS", "30000"))
+# 한 번 답의 출력 한도(생각 포함). qwen이 본문 없이 생각만 한도까지 이어 가는 일이 있어(리허설 #11, 16384토큰에 약 5분)
+# 짧게 둔다. 한도에 닿으면 OpenCode가 "작게 나눠 하라"며 이어서 진행한다
+OUTPUT_TOKENS = int(os.getenv("AGENT_OUTPUT_TOKENS", "8192"))
 # 실행 기록 보관 위치
 RUN_LOGS = Path(os.getenv("AGENT_RUN_LOGS", str(Path(__file__).resolve().parent / "logs" / "agent-runs")))
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -53,7 +65,7 @@ def enabled(role: str = "developer") -> bool:
     """실행기를 쓸 수 있는지 (끄지 않았고, Docker와 그 역할의 이미지가 있다)"""
     if os.getenv("AGENT_RUNNER", "1") == "0" or not shutil.which("docker"):
         return False
-    image = DESIGNER_IMAGE if role == "designer" else IMAGE
+    image = DESIGNER_IMAGE if role in DESIGNER_ROLES else IMAGE
     try:
         return subprocess.run(["docker", "image", "inspect", image], capture_output=True, timeout=30).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
@@ -73,9 +85,17 @@ def opencode_config(model: str, role: str = "developer") -> dict:
             {"action": "read", "resource": "*", "effect": "allow"},
             {"action": "shell", "resource": "git commit *", "effect": "deny"},
             {"action": "shell", "resource": "git push *", "effect": "deny"},
+            # 대표의 OpenCode 설정처럼 안 쓰는 도구를 끈다. 도구 설명이 매 요청에 붙어 문맥을 키운다
+            *({"action": t, "resource": "*", "effect": "deny"} for t in _UNUSED_TOOLS),
         ],
+        # 문맥 한도를 알려야 OpenCode가 넘기 전에 대화를 요약한다(없으면 요약하지 않아 88k 토큰까지 불어나
+        # LM Studio가 메모리 부족으로 요청을 계속 거절했다, 리허설)
+        "compaction": {"auto": True},
     }
-    if role == "designer":
+    # gemma는 LM Studio에서 문맥 32768로 올라온다(lms ps). 그보다 크게 알려 주면 요약 전에 모델이 넘친다
+    context = DESIGNER_CONTEXT_TOKENS if role in DESIGNER_ROLES else CONTEXT_TOKENS
+    cfg["providers"]["lmstudio"]["models"] = {model: {"limit": {"context": context, "input": context, "output": OUTPUT_TOKENS}}}
+    if role in DESIGNER_ROLES:
         cfg["mcp"] = {"servers": {"playwright": {
             "type": "local", "codemode": False,
             "command": ["playwright-mcp", "--headless", "--no-sandbox", "--browser", "chromium", "--output-dir", "/task/shots"],
@@ -94,12 +114,17 @@ def run_script(pm: str, role: str = "developer") -> str:
     nudge = [
         '[ -f /task/result.md ] || [ -n "$(git status --porcelain docs/DESIGN.md)" ] || '
         f'opencode run --continue "{NUDGE}" >>/task/out.log 2>&1',
-    ] if role == "designer" else []
+    ] if role in DESIGNER_ROLES else []
+    # 검수는 앱이 떠 있어야 한다. 모델이 직접 띄우다 헤맨 적이 있어(리허설) 의존성 설치 뒤 서버가 먼저 띄운다
+    serve = [f"nohup {pm} run dev >/tmp/dev.log 2>&1 &", "sleep 8"] if role == "reviewer" else []
     return "\n".join([
         "cd /app",
         "git init -q && git add -A && git commit -qm base",
+        # 모델이 /task를 상대 경로(task/shots, task/result.md)로 쓰는 일이 잦아 /app/task를 /task로 잇는다. git에서 빼 저장소로 가져오지 않는다
+        "ln -sfn /task /app/task && echo task >> .git/info/exclude",
         "corepack enable >/dev/null 2>&1 || true",
         f"{local_check.INSTALL[pm]} >/task/install.log 2>&1 || echo '의존성 설치 실패(에이전트가 직접 고친다)' >>/task/out.log",
+        *serve,
         'opencode run "$(cat /task/task.txt)" >>/task/out.log 2>&1',
         "echo $? >/task/exit",
         *nudge,
@@ -181,7 +206,19 @@ def run(repo_path: Path, task: str, model: str, role: str = "developer") -> RunR
     return result
 
 
+def _cleanup_stale(folder: Path) -> None:
+    """서버가 실행 중에 꺼져 남은 설정 폴더·사본을 지운다 (시간 한도보다 오래된 것만: 지금 도는 실행은 건드리지 않는다)"""
+    limit = time.time() - TIMEOUT_SECONDS - 600
+    for path in [*folder.glob(".agent-cfg-*"), *folder.glob(".check-*")]:
+        try:
+            if path.is_dir() and path.stat().st_mtime < limit:
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            pass
+
+
 def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
+    _cleanup_stale(repo_path.parent)
     staged = local_check.stage_source(repo_path)
     cfg = repo_path.parent / f".agent-cfg-{uuid.uuid4().hex[:8]}"
     cfg.mkdir()
@@ -197,7 +234,7 @@ def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
                "-v", f"{(cfg / 'opencode.json').resolve()}:/root/.config/opencode/opencode.json:ro"]
         for volume in local_check.CACHE_VOLUMES:
             cmd += ["-v", volume]
-        cmd += [DESIGNER_IMAGE if role == "designer" else IMAGE, "sh", "/task/run.sh"]
+        cmd += [DESIGNER_IMAGE if role in DESIGNER_ROLES else IMAGE, "sh", "/task/run.sh"]
         try:
             subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:

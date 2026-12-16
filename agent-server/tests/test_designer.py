@@ -15,7 +15,7 @@ def test_instructions_put_korean_first_and_use_absolute_capture_path():
 
 def test_review_starts_app_and_asks_for_verdict_line():
     task = designer.review_task("영화 목록 화면", "pnpm")
-    assert "nohup pnpm run dev" in task and designer.PASS in task and designer.FAIL in task
+    assert "pnpm run dev" in task and "/tmp/dev.log" in task and designer.PASS in task and designer.FAIL in task
 
 
 @pytest.mark.parametrize("result, passed", [

@@ -40,7 +40,8 @@ docker build -t ihatediv-agent:2.5.1 .                 # 개발자: node 22 + Op
 docker build -t ihatediv-designer:2.5.1 designer/      # 디자이너: Playwright + OpenCode + playwright-mcp
 ```
 - LM Studio는 컨테이너에서 `http://host.docker.internal:1234/v1`로 닿는다(`AGENT_LLM_URL`). colima는 홈 폴더만 마운트하므로 작업 폴더는 홈 아래에 둔다.
-- 환경변수: `AGENT_RUNNER=0`(끄기), `AGENT_IMAGE`, `DESIGNER_IMAGE`, `AGENT_TIMEOUT_SECONDS`(기본 2400), `DESIGNER_WORKSPACE_ROOT`(디자이너 전용 클론, 기본 `workspaces-designer/`), `AGENT_RUN_LOGS`(실행 기록, 기본 `agent-server/logs/agent-runs/`), `AGENT_LOAD_RETRY_SECONDS`(모델 적재 실패 뒤 다시 하기 전 대기, 30).
+- 환경변수: `AGENT_RUNNER=0`(끄기), `AGENT_IMAGE`, `DESIGNER_IMAGE`, `AGENT_TIMEOUT_SECONDS`(기본 2400), `DESIGNER_WORKSPACE_ROOT`(디자이너 전용 클론, 기본 `workspaces-designer/`), `AGENT_RUN_LOGS`(실행 기록, 기본 `agent-server/logs/agent-runs/`), `AGENT_LOAD_RETRY_SECONDS`(모델 적재 실패 뒤 다시 하기 전 대기, 30), `AGENT_CONTEXT_TOKENS`(OpenCode에 알려 줄 문맥 한도, 100000), `AGENT_OUTPUT_TOKENS`(한 번 답의 출력 한도, 8192).
+- colima는 `colima start --memory 8 --disk 60`으로 둔다. 메모리를 크게 주면 LM Studio의 모델에 남는 메모리가 모자라 요청이 거절된다.
 - 테스트(`conftest.py`)는 `AGENT_RUNNER=0`으로 실행기를 끈다.
 
 ### 리허설 (실제 흐름 끝까지 확인)

@@ -48,7 +48,7 @@ _SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 
 _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*system|design\s*token", re.I)
 # 화면이 없는 작업(구조·품질·테스트·CI·데이터 등)은 개발자가 정할 일이라 기획·디자인 없이 바로 개발로 보낸다
 _DEV_TASK = re.compile(
-    r"아키텍처|구조|기반|품질|린트|포맷|테스트|빌드|문서|데이터\s*모델|타입|성능|관측|모니터링|로깅|"
+    r"아키텍처|구조|기반|품질|린트|포맷|테스트|빌드|문서|데이터\s*(?:모델|계층)|상태\s*관리|타입|성능|관측|모니터링|로깅|"
     r"인프라|설정|환경|의존성|보안|백엔드|데이터베이스|\b(?:lint|tests?|ci|cd|build|docs|seo|api|db)\b",
     re.I,
 )
