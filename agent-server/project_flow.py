@@ -49,7 +49,8 @@ _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*sy
 # 화면이 없는 작업(구조·품질·테스트·CI·데이터 등)은 개발자가 정할 일이라 기획·디자인 없이 바로 개발로 보낸다
 _DEV_TASK = re.compile(
     r"아키텍처|구조|기반|품질|린트|포맷|테스트|빌드|문서|데이터\s*(?:모델|계층)|상태\s*관리|타입|성능|관측|모니터링|로깅|"
-    r"인프라|설정|환경|의존성|보안|백엔드|데이터베이스|\b(?:lint|tests?|ci|cd|build|docs|seo|api|db)\b",
+    r"인프라|설정|환경|의존성|보안|백엔드|데이터베이스|인증|인가|세션|권한|스키마|마이그레이션|서버|"
+    r"\b(?:lint|tests?|ci|cd|build|docs|seo|api|db|auth)\b",
     re.I,
 )
 DESIGN_ITEM = (
@@ -418,6 +419,31 @@ class ProjectMixin:
         if same and not self._is_active(repo, same[0][1]["number"]):
             nxt = same[0][1]
             await self.process_stage(_stage_label(nxt) or "pending", nxt["number"], repo)
+        elif not same:
+            # 마지막 작업이 끝났다: 화면 전체를 한 번 검수한다 (작업마다 하던 검수를 모았다)
+            await self._final_review(repo, item[0])
+
+    async def _final_review(self, repo: str, parent: int):
+        """ROADMAP이 끝난 뒤 디자이너가 화면 전체를 한 번 검수하고, 고칠 점이 있으면 반영 작업 하나를 바로 개발로 보낸다(한 번만)"""
+        import designer
+
+        marker = f"<!-- final-review: parent={parent} -->"
+        issues = await asyncio.to_thread(self.github.get_issues, repo, "all")
+        if any(marker in (i.get("body") or "") for i in issues) or not await asyncio.to_thread(agent_runner.enabled, "designer"):
+            return
+        try:
+            passed, result = await asyncio.to_thread(designer.final_review, repo)
+        except Exception as e:
+            logger.warning(f"마지막 디자인 검수를 하지 못했어요 ({repo}): {e}")
+            return
+        if passed or not result:
+            await asyncio.to_thread(self.github.add_comment, repo, parent, f"## 🔍 마지막 디자인 검수: 통과\n\n{result or '(검수 결과 없음)'}")
+            return
+        body = f"{marker}\n마지막 디자인 검수에서 나온 고칠 점을 반영합니다.\n\n{result}"
+        issue = await asyncio.to_thread(
+            self.github.create_issue, repo, "디자인 검수 반영: 화면 전체", body, ["priority/보통", "stage/development"],
+        )
+        await self.process_stage("development", issue["number"], repo)
 
     async def prepare_next_plan_item(self, repo: str, current_body: Optional[str]):
         """앞 작업이 PR 감시(CI·리뷰 대기)에 들어가면, 다음 작업 하나의 대기 검토·기획·디자인을 미리 시작한다.

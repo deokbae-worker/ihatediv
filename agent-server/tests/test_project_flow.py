@@ -417,10 +417,10 @@ async def test_setup_records_when_security_updates_were_enabled():
 
 
 def test_roadmap_asks_for_bundled_tasks():
-    """ROADMAP 지시는 설정을 하나로 묶고 전체 8~12개로 쓰게 한다 (작업마다 PR·CI·리뷰 고정 시간이 든다)"""
+    """ROADMAP 지시는 설정을 하나로 묶고 전체 6~8개로 쓰게 한다 (작업마다 PR·CI·리뷰 고정 시간이 든다)"""
     import onboarding
     body = onboarding.issue_spec(2)["body"]
-    assert "프로젝트 기반 설정" in body and "8~12개" in body
+    assert "프로젝트 기반 설정" in body and "6~8개" in body
 
 
 @pytest.mark.parametrize("title", ["프로젝트 기반 설정: 린트·포맷·테스트·CI·환경변수·문서", "백엔드 기반: Supabase 스키마·인증", "품질 고도화: 성능·접근성·SEO", "데이터 계층: 도메인 타입 정의 및 상태 관리 훅"])
@@ -449,3 +449,37 @@ def test_base_development_doc_has_handoff_section():
     from project_setup import ProjectForm
     docs = project_docs.base_docs("o/r", ProjectForm.parse({"package_manager": "pnpm"}), '{"scripts": {"test": "vitest"}}')
     assert "## 인수인계" in docs["docs/DEVELOPMENT.md"]
+
+
+class _FinalFlow(pf.ProjectMixin):
+    def __init__(self, issues):
+        self.github = Mock()
+        self.github.get_issues = Mock(return_value=issues)
+        self.github.create_issue = Mock(return_value={"number": 30})
+        self.started = []
+
+    async def process_stage(self, stage, number, repo):
+        self.started.append((stage, number))
+
+
+@pytest.mark.asyncio
+async def test_final_review_creates_one_fix_issue_when_needed():
+    flow = _FinalFlow([])
+    with patch("agent_runner.enabled", return_value=True), \
+         patch("designer.final_review", return_value=(False, "판정: 수정 필요\n- 대비가 낮음")):
+        await flow._final_review("o/r", 1)
+    title, body, labels = flow.github.create_issue.call_args.args[1:]
+    assert "디자인 검수 반영" in title and "<!-- final-review: parent=1 -->" in body and "stage/development" in labels
+    assert flow.started == [("development", 30)]
+
+
+@pytest.mark.asyncio
+async def test_final_review_runs_only_once_and_passes_quietly():
+    done = _FinalFlow([{"body": "<!-- final-review: parent=1 -->"}])
+    with patch("agent_runner.enabled", return_value=True), patch("designer.final_review") as review:
+        await done._final_review("o/r", 1)
+    review.assert_not_called()
+    ok = _FinalFlow([])
+    with patch("agent_runner.enabled", return_value=True), patch("designer.final_review", return_value=(True, "판정: 통과")):
+        await ok._final_review("o/r", 1)
+    ok.github.create_issue.assert_not_called()
