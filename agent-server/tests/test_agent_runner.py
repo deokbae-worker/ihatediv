@@ -1,3 +1,4 @@
+import pytest
 """에이전트 실행기: OpenCode를 컨테이너에서 돌리고, 사본의 변경(수정·새 파일·삭제·이름 바꿈)을 작업 폴더에 반영하는지"""
 import subprocess
 from pathlib import Path
@@ -99,7 +100,8 @@ def test_run_retries_once_when_model_failed_to_load(monkeypatch):
 def test_designer_script_nudges_once_when_no_result():
     script = agent_runner.run_script("pnpm", "designer")
     assert "opencode run --continue" in script and "/task/result.md" in script
-    assert "--continue" not in agent_runner.run_script("pnpm")
+    # 개발자는 결과 재촉이 없고, 서버의 바로잡는 지시가 있을 때만 이어 간다
+    assert "/task/result.md" not in agent_runner.run_script("pnpm")
 
 
 def test_script_links_task_dir_for_relative_paths_and_hides_it_from_git():
@@ -145,10 +147,28 @@ def test_timeout_keeps_changes_made_so_far(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
     monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: ["src/a.ts"])
 
-    def fake_run(cmd, **kw):
-        if cmd[:2] == ["docker", "run"]:
-            raise subprocess.TimeoutExpired(cmd, 1)
-        return subprocess.CompletedProcess(cmd, 0)
-    monkeypatch.setattr(agent_runner.subprocess, "run", fake_run)
+    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role: False)
+    monkeypatch.setattr(agent_runner.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))
     result = agent_runner._run_once(repo, "작업", "m", "developer")
     assert result.changed == ["src/a.ts"] and not result.ok and "끝내지 못했습니다" in result.summary
+
+
+def test_script_continues_same_conversation_when_server_steers():
+    script = agent_runner.run_script("pnpm")
+    assert "/task/steer" in script and 'opencode run --continue "$(cat /task/steer.now)"' in script
+
+
+@pytest.mark.parametrize("lines, idle, elapsed, expected", [
+    (["$ cat node_modules/a/x.js", "$ sed -n 1,9p node_modules/a/y.js", "$ grep x node_modules/b"], 0, 60, "dig"),
+    (["$ pnpm exec prettier --check a.md"] * 4, 0, 60, "format"),
+    (["✗ pnpm test failed"] * 3, 0, 60, "repeat"),
+    (["→ Read a.ts"], 600, 700, "no_write"),
+    (["← Write a.ts"], 0, 1900, "time"),
+    (["→ Read a.ts", "← Write a.ts"], 30, 120, ""),
+])
+def test_detect_stray(lines, idle, elapsed, expected):
+    assert agent_runner.detect_stray(lines, idle, elapsed, set()) == expected
+
+
+def test_detect_stray_uses_each_reason_once():
+    assert agent_runner.detect_stray(["→ Read a"], 600, 700, {"no_write"}) == ""

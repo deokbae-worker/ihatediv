@@ -280,6 +280,8 @@ def test_agent_task_gives_overview_and_speed_rules():
     assert "### 파일 목록" in task and "다시 읽지 마세요" in task and "node_modules" in task
     # ROADMAP 상태는 서버가 바꾸므로 모델에게 시키지 않는다
     assert "서버가 바꾸니 건드리지 마세요" in task and "상태를 완료로 바꾸세요" not in task
+    # 시작할 때 인수인계를 읽고, 끝낼 때 꼭 갱신한다
+    assert "인수인계를 믿고" in task and "꼭 갱신하세요" in task
 
 
 def test_server_marks_roadmap_row_done(tmp_path):

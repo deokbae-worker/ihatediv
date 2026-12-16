@@ -105,6 +105,12 @@ def base_docs(repo: str, form: ProjectForm, package_json: Optional[str], today: 
 - 프로젝트 규칙은 [AGENTS.md](../AGENTS.md)를 따릅니다(커밋 규칙, 버전, 테스트, 접근성 등).
 - `main`에 직접 커밋하지 않고 작업 브랜치 → PR → CI 통과 → 병합 순서로 진행합니다.
 - PR마다 `package.json`과 `CHANGELOG.md`의 버전을 함께 올립니다.
+
+## 인수인계
+작업마다 새로 시작하는 개발 에이전트가 소스를 처음부터 다시 뒤지지 않도록, 작업을 끝낼 때마다 아래를 짧게 갱신합니다.
+만든 것과 파일 위치, 정한 구조와 라이브러리 사용법, 다음 작업이 지킬 규칙·주의점, 남은 문제.
+
+- (아직 없음: 첫 작업이 채웁니다)
 """
 
     checks = [s for s in ("lint", "typecheck", "test", "build") if s in scripts]
