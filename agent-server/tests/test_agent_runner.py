@@ -126,6 +126,22 @@ def test_reviewer_gets_browser_and_app_started_before_opencode():
     assert "playwright" in agent_runner.opencode_config("g", "reviewer")["mcp"]["servers"]
 
 
+def test_reviewer_app_gets_dummy_values_for_empty_env_vars(tmp_path):
+    """검수용 개발 서버에는 .env.example의 빈 변수를 가짜 값으로 채운다 (CineHouse: 환경변수가 없어 오류 화면만 보고 검수 실패)"""
+    (tmp_path / ".env.example").write_text(
+        "# 설명\nNEXT_PUBLIC_SUPABASE_URL=\nNEXT_PUBLIC_SUPABASE_ANON_KEY=\nPORT=3000\n", encoding="utf-8"
+    )
+    out = subprocess.run(["sh", "-c", f"{agent_runner.DUMMY_ENV}\nenv"], cwd=tmp_path, capture_output=True, text=True).stdout
+    assert "NEXT_PUBLIC_SUPABASE_URL=https://example.com" in out
+    assert "NEXT_PUBLIC_SUPABASE_ANON_KEY=dummy" in out
+    # 값이 이미 있는 변수는 건드리지 않는다
+    assert "PORT=dummy" not in out
+    script = agent_runner.run_script("pnpm", "reviewer")
+    assert script.index(agent_runner.DUMMY_ENV) < script.index("nohup pnpm run dev")
+    # .env.example이 없어도 실패하지 않는다
+    assert subprocess.run(["sh", "-c", agent_runner.DUMMY_ENV], cwd=tmp_path / "..", capture_output=True).returncode == 0
+
+
 def test_designer_roles_use_smaller_context_than_developer():
     dev = agent_runner.opencode_config("q")["providers"]["lmstudio"]["models"]["q"]["limit"]
     rev = agent_runner.opencode_config("g", "reviewer")["providers"]["lmstudio"]["models"]["g"]["limit"]

@@ -1,4 +1,5 @@
 """새 프로젝트 자동 진행: ROADMAP 쪼개기, 차례 실행, 단계 이어 가기, 프로젝트 등록 API"""
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -340,6 +341,9 @@ def test_plan_items_drop_foreign_letters_and_deploy_tasks():
     ("테스트: Playwright E2E 환경 구성", "development"),
     ("CI/CD: GitHub Actions CI 잡 정리", "development"),
     ("데이터 모델: 테이프 타입 정의 및 목 데이터", "development"),
+    # CineHouse #12는 분류가 "외부 연동"이라 화면 작업으로 가서 쓸모없는 디자인 지시를 받았다
+    ("외부 연동: TMDB API 연동 및 데이터 수집·캐싱 파이프라인 구축", "development"),
+    ("결제 통합: 토스페이먼츠 연동", "development"),
     ("디자인 시스템: Tailwind CSS 4 @theme 토큰", "planning"),
     ("진열: 홈 랜딩 페이지", "planning"),
     ("검색: 검색·필터 및 URL 상태 동기화", "planning"),
@@ -421,6 +425,8 @@ def test_roadmap_asks_for_bundled_tasks():
     import onboarding
     body = onboarding.issue_spec(2)["body"]
     assert "프로젝트 기반 설정" in body and "6~8개" in body
+    # 화면 둘을 한 작업으로 묶으면 40분 실행 한도를 넘는다 (CineHouse #22 메인+검색: 한도 3번 초과, 2시간 15분)
+    assert "화면 하나" in body and "40분" in body
 
 
 @pytest.mark.parametrize("title", ["프로젝트 기반 설정: 린트·포맷·테스트·CI·환경변수·문서", "백엔드 기반: Supabase 스키마·인증", "품질 고도화: 성능·접근성·SEO", "데이터 계층: 도메인 타입 정의 및 상태 관리 훅"])
@@ -485,7 +491,25 @@ async def test_final_review_runs_only_once_and_passes_quietly():
     ok.github.create_issue.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_final_review_without_result_is_not_recorded_as_pass():
+    """검수 결과가 비면(앱이 오류 화면이라 결과를 못 씀) 통과로 적지 않는다 (CineHouse 마지막 검수가 '통과(검수 결과 없음)'으로 기록됨)"""
+    flow = _FinalFlow([])
+    with patch("agent_runner.enabled", return_value=True), patch("designer.final_review", return_value=(False, "")):
+        await flow._final_review("o/r", 1)
+    comment = flow.github.add_comment.call_args.args[2]
+    assert "통과" not in comment.splitlines()[0] and "결과를 얻지 못" in comment
+    flow.github.create_issue.assert_not_called()
+
+
 def test_roadmap_history_section_is_not_a_task():
     """ROADMAP의 변경 이력 절 문장을 작업으로 읽지 않는다 (CineHouse #18이 이렇게 생김)"""
     md = "## Phase 1\n- [ ] 기반 설정\n\n## 4. 변경 이력 (Roadmap History)\n- [ ] 백엔드 작업을 화면 작업 앞에 배치\n"
     assert [t for _, t in pf.parse_roadmap(md)] == ["기반 설정"]
+
+
+def test_project_rules_template_requires_real_e2e_and_static_public_env():
+    """새 프로젝트 규칙: E2E는 h1만 보지 않고 흐름을 검사, 공개 환경변수는 정적으로 읽기 (CineHouse: 테스트는 통과했지만 브라우저에서 깨짐)"""
+    text = (Path(__file__).resolve().parents[2] / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+    assert "주요 기능 흐름" in text and "h1" in text
+    assert "정적으로" in text and "process.env[name]" in text

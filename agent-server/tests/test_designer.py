@@ -29,6 +29,19 @@ def test_verdict(result, passed):
     assert designer.verdict(result)[0] is passed
 
 
+def test_final_review_retries_once_and_empty_result_is_not_a_pass():
+    """마지막 검수는 결과가 비면 한 번 다시 하고, 그래도 비면 통과가 아니다 (거짓 통과 방지)"""
+    empty = Mock(result="")
+    with patch("designer._run", return_value=empty) as run, \
+         patch("designer._workspace.ensure_repo"), patch("designer.local_check.package_manager", return_value="pnpm"):
+        assert designer.final_review("o/r") == (False, "")
+    assert run.call_count == 2
+
+    with patch("designer._run", side_effect=[empty, Mock(result="판정: 통과\n좋음")]), \
+         patch("designer._workspace.ensure_repo"), patch("designer.local_check.package_manager", return_value="pnpm"):
+        assert designer.final_review("o/r") == (True, "판정: 통과\n좋음")
+
+
 def test_design_doc_too_short_is_rejected():
     with patch.object(designer, "_run", return_value=Mock(result="오류")):
         assert designer.write_design_doc("o/r", []) is None

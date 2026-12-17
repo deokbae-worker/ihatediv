@@ -108,6 +108,15 @@ NUDGE = ("아직 결과가 없습니다. 캡처를 찍었다면 /task/shots/ 아
          "지시한 결과를 한국어로 /task/result.md에 저장한 뒤 마지막 답변으로도 그대로 출력하세요.")
 
 
+# 검수용 개발 서버에 줄 가짜 환경변수: .env.example에서 값이 빈 변수만 골라 이름에 URL이 들어가면 주소 모양, 나머지는 dummy로 채운다.
+# 실제 키가 없는 컨테이너에서 앱이 "환경변수 없음" 오류 화면만 보여 검수가 결과를 못 쓴 일이 있다(CineHouse 마지막 검수)
+DUMMY_ENV = (
+    "[ -f .env.example ] && export $(sed -nE "
+    "-e 's#^([A-Za-z_][A-Za-z0-9_]*URL[A-Za-z0-9_]*)=$#\\1=https://example.com#p' "
+    "-e 's#^([A-Za-z_][A-Za-z0-9_]*)=$#\\1=dummy#p' .env.example) || true"
+)
+
+
 def run_script(pm: str, role: str = "developer") -> str:
     """컨테이너 안에서 돌릴 순서: 기준 커밋(에이전트가 git diff로 자기 변경을 보게) → 의존성 설치 → OpenCode.
     디자이너는 result.md도 DESIGN.md도 없이 끝나면 같은 세션을 한 번 이어서 결과를 요구한다"""
@@ -116,7 +125,8 @@ def run_script(pm: str, role: str = "developer") -> str:
         f'opencode run --continue "{NUDGE}" >>/task/out.log 2>&1',
     ] if role in DESIGNER_ROLES else []
     # 검수는 앱이 떠 있어야 한다. 모델이 직접 띄우다 헤맨 적이 있어(리허설) 의존성 설치 뒤 서버가 먼저 띄운다
-    serve = [f"nohup {pm} run dev >/tmp/dev.log 2>&1 &", "sleep 8"] if role == "reviewer" else []
+    # 키가 없는 컨테이너에서도 화면이 뜨도록 빈 환경변수를 가짜 값으로 채운 뒤 띄운다
+    serve = [DUMMY_ENV, f"nohup {pm} run dev >/tmp/dev.log 2>&1 &", "sleep 8"] if role == "reviewer" else []
     return "\n".join([
         "cd /app",
         "git init -q && git add -A && git commit -qm base",
