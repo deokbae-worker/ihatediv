@@ -175,7 +175,8 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
               <span className={`shrink-0 inline-flex items-center border-2 px-2 py-0.5 text-sm ${LEVEL_CLASS[r.level]}`}>{r.level}</span>
             </div>
 
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            {/* minmax(0,1fr): 긴 PR 제목이 열을 늘려 카드 밖으로 넘치지 않고 말줄임되게 한다 */}
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
               <dt className="text-crt-dim">현재 버전</dt>
               <dd>{r.version ? `v${r.version}` : '없음'}</dd>
               <dt className="text-crt-dim">CI</dt>
@@ -183,14 +184,15 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
               <dt className="text-crt-dim">열린 PR</dt>
               <dd>{r.open_pull_count === 0 ? '없음' : `${r.open_pull_count}개`}</dd>
               <dt className="text-crt-dim">최신 PR</dt>
-              <dd className="min-w-0">
+              {/* 번호·상태 옆 같은 줄에 제목을 두고, 길면 제목만 말줄임한다 (다음 줄로 떨어지지 않게) */}
+              <dd className="min-w-0 flex gap-1">
                 {r.latest_pull ? (
                   <>
-                    <a href={r.latest_pull.url} target="_blank" rel="noreferrer" className="underline">
+                    <a href={r.latest_pull.url} target="_blank" rel="noreferrer" className="shrink-0 underline">
                       #{r.latest_pull.number}
-                    </a>{' '}
-                    <span className="text-crt-dim">({PR_STATE[r.latest_pull.state] ?? r.latest_pull.state})</span>
-                    <span className="block truncate" title={r.latest_pull.title}>{r.latest_pull.title}</span>
+                    </a>
+                    <span className="shrink-0 text-crt-dim">({PR_STATE[r.latest_pull.state] ?? r.latest_pull.state})</span>
+                    <span className="min-w-0 truncate" title={r.latest_pull.title}>{r.latest_pull.title}</span>
                   </>
                 ) : (
                   '없음'
