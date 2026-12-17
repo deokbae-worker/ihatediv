@@ -1,7 +1,7 @@
 #!/bin/bash
-# 모델 상시 적재 (선택): agent-server/.env에 KEEP_MODELS_LOADED=1이면 기획·개발 모델을 둘 다 올려 둔다.
-# LM Studio는 자동(JIT) 적재 때 앞 모델을 내리므로(unloadPreviousJITModelOnLoad) 단계가 바뀔 때마다 모델을 다시 올린다.
-# lms load로 명시해 올린 모델은 그 규칙을 받지 않아 전환 시간이 없어진다. 대신 두 모델 메모리(약 48GB)를 계속 쓴다.
+# 모델 상시 적재 (선택): agent-server/.env에 KEEP_MODELS_LOADED=1이면 모델(DEVELOPMENT_MODEL, qwen 하나)을 문맥 131072로 올려 둔다.
+# 처음 부를 때의 자동(JIT) 적재 시간(30초~1분)이 없어진다. 대신 모델 메모리(약 32GB)를 계속 쓴다.
+# 추론 preset(Qwen4 35B A3B)은 lms load로 고를 수 없어 LM Studio에서 모델 기본 preset으로 지정해 둔다(서버가 쓰기 전에 확인).
 # start-servers.sh start와 watchdog.sh가 부른다. 꺼져 있으면(기본) 아무것도 하지 않는다.
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,11 +19,11 @@ try:
 except Exception:
     pass')
 
-for model in "$(env_value PLANNING_MODEL)" "$(env_value DEVELOPMENT_MODEL)"; do
+for model in "$(env_value DEVELOPMENT_MODEL)"; do
   [ -n "$model" ] || continue
   if ! printf '%s\n' "$loaded" | grep -qxF "$model"; then
     # 식별자를 서버가 부르는 이름과 같게 둔다 (API 요청의 model 값과 맞아야 그 인스턴스를 쓴다)
-    if "$LMS" load "$model" --identifier "$model" -y >/dev/null 2>&1; then
+    if "$LMS" load "$model" --identifier "$model" -c 131072 -y >/dev/null 2>&1; then
       echo "모델 상시 적재: $model"
     else
       echo "모델 상시 적재 실패: $model (메모리가 부족하면 KEEP_MODELS_LOADED=0으로 끄세요)"

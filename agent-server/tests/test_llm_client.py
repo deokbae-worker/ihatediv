@@ -167,3 +167,39 @@ def test_free_other_models_unloads_only_when_another_model_is_loaded(monkeypatch
     loaded = "qwen"
     client.free_other_models("qwen")
     assert ["unload", "--all"] not in calls
+
+
+def _fake_lmstudio(tmp_path, monkeypatch, preset_value):
+    """가짜 LM Studio 설정 폴더: preset 하나와, 모델 기본 설정에 preset_value를 지정"""
+    import json
+    import subprocess
+    import llm.client as c
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "Qwen4 35B A3B")
+    monkeypatch.setattr(c, "LMSTUDIO_HOME", tmp_path)
+    (tmp_path / "config-presets").mkdir(exist_ok=True)
+    (tmp_path / "config-presets" / "q.preset.json").write_text(json.dumps({"identifier": "@local:q", "name": "Qwen4 35B A3B"}))
+    cfg = tmp_path / ".internal" / "user-concrete-model-default-config" / "pub"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "Qwen.json").write_text(json.dumps({"preset": preset_value}))
+    listing = json.dumps([{"modelKey": "qwen", "path": "pub/Qwen"}])
+    monkeypatch.setattr(c.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing))
+    c._preset_cache.clear()
+    return c
+
+
+@pytest.mark.parametrize("preset_value, ok", [("", False), ("@local:other", False), ("@local:q", True), ("Qwen4 35B A3B", True)])
+def test_model_must_use_required_preset(tmp_path, monkeypatch, preset_value, ok):
+    """모델 기본 preset이 Qwen4 35B A3B(식별자나 이름)일 때만 쓴다 (v2.0.0 대표 결정)"""
+    c = _fake_lmstudio(tmp_path, monkeypatch, preset_value)
+    assert (c.preset_problem("qwen") == "") is ok
+    if not ok:
+        with pytest.raises(RuntimeError, match="preset"):
+            c.ensure_preset("qwen")
+
+
+def test_preset_check_reports_unknown_model_and_can_be_turned_off(tmp_path, monkeypatch):
+    c = _fake_lmstudio(tmp_path, monkeypatch, "@local:q")
+    assert "찾지 못했어요" in c.preset_problem("other-model")
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "")
+    c._preset_cache.clear()
+    assert c.preset_problem("other-model") == ""
