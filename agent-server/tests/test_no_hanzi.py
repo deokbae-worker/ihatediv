@@ -4,7 +4,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HANZI = re.compile(r"[一-鿿]")
-SKIP = {"node_modules", ".git", "dist", "venv", "workspaces", "logs", "test-results", "playwright-report"}
+# workspaces·workspaces-designer는 서버가 받아 둔 관리 대상 저장소 사본이라 이 저장소의 글이 아니다
+SKIP = {"node_modules", ".git", "dist", "venv", "workspaces", "workspaces-designer", "logs", "test-results", "playwright-report"}
 SUFFIXES = {".md", ".py", ".ts", ".tsx", ".yml", ".yaml", ".sh", ".json"}
 
 

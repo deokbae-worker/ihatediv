@@ -163,8 +163,14 @@ def final_review(repo: str) -> Tuple[bool, str]:
     with _lock:
         pm = local_check.package_manager(_workspace.ensure_repo(owner, name, os.getenv("GITHUB_TOKEN", "")))
     title = "화면 전체 (ROADMAP의 모든 화면 작업이 끝난 상태)"
-    result = _run(repo, review_task(title, pm), role="reviewer").result
-    return verdict("" if _FAKE_TOOL.search(result) else result)
+    for attempt in range(2):
+        result = _run(repo, review_task(title, pm), role="reviewer").result
+        result = "" if _FAKE_TOOL.search(result) else result.strip()
+        if result:
+            return verdict(result)
+        logger.warning(f"마지막 디자인 검수 결과가 없어 다시 합니다({attempt + 1}/2)")
+    # 작업별 검수와 달리 마지막 검수는 결과가 없으면 통과가 아니다 (CineHouse: 오류 화면만 보고 결과 없이 끝나 '통과'로 기록됨)
+    return (False, "")
 
 
 def review(repo: str, branch: str, title: str, pm: str) -> Tuple[bool, str]:

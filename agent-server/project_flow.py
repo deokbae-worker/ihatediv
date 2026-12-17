@@ -50,7 +50,9 @@ _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*sy
 _DEV_TASK = re.compile(
     r"아키텍처|구조|기반|품질|린트|포맷|테스트|빌드|문서|데이터\s*(?:모델|계층)|상태\s*관리|타입|성능|관측|모니터링|로깅|"
     r"인프라|설정|환경|의존성|보안|백엔드|데이터베이스|인증|인가|세션|권한|스키마|마이그레이션|서버|"
-    r"\b(?:lint|tests?|ci|cd|build|docs|seo|api|db|auth)\b",
+    # 외부 서비스 연동·데이터 수집도 화면이 없다 (CineHouse #12 "외부 연동: TMDB…"가 디자인 지시를 받음)
+    r"연동|통합|파이프라인|수집|캐싱|동기화|"
+    r"\b(?:lint|tests?|ci|cd|build|docs|seo|api|db|auth|integration|sync)\b",
     re.I,
 )
 DESIGN_ITEM = (
@@ -436,8 +438,17 @@ class ProjectMixin:
         except Exception as e:
             logger.warning(f"마지막 디자인 검수를 하지 못했어요 ({repo}): {e}")
             return
-        if passed or not result:
-            await asyncio.to_thread(self.github.add_comment, repo, parent, f"## 🔍 마지막 디자인 검수: 통과\n\n{result or '(검수 결과 없음)'}")
+        if passed:
+            await asyncio.to_thread(self.github.add_comment, repo, parent, f"## 🔍 마지막 디자인 검수: 통과\n\n{result}")
+            return
+        if not result:
+            # 결과가 없으면 통과로 적지 않는다: 앱이 뜨지 않았거나 검수가 끝까지 못 간 것이라 대표가 화면을 직접 봐야 한다
+            logger.warning(f"마지막 디자인 검수 결과를 얻지 못했어요 ({repo})")
+            await asyncio.to_thread(
+                self.github.add_comment, repo, parent,
+                "## 🔍 마지막 디자인 검수: 결과 없음\n\n두 번 시도했지만 검수 결과를 얻지 못했어요. "
+                "앱이 뜨지 않았거나(환경변수·빌드 오류) 검수가 끝까지 가지 못했을 수 있어요. 화면을 직접 확인해 주세요.",
+            )
             return
         body = f"{marker}\n마지막 디자인 검수에서 나온 고칠 점을 반영합니다.\n\n{result}"
         issue = await asyncio.to_thread(
