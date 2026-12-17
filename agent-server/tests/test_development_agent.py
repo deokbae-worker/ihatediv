@@ -295,9 +295,10 @@ async def test_screen_task_stops_when_browser_image_is_missing(development_agent
     _screen_setup(mock_github_client, "메인 화면: 테이프 진열")
     publish = AsyncMock(return_value=["a.ts"])
     with patch("agent_runner.enabled", side_effect=lambda role="developer": role != "screen"), \
-         patch.object(development_agent, "_publish", publish):
+         patch("agent_runner.problems", return_value=["실행 이미지 `ihatediv-designer`가 없어요"]), \
+         patch("mac_notify.notify"), patch.object(development_agent, "_publish", publish):
         result = await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
-    assert result["status"] == "error" and "브라우저" in result["message"]
+    assert result["status"] == "error" and "ihatediv-designer" in result["message"]
     publish.assert_not_called()
 
 
@@ -469,3 +470,31 @@ def test_agent_tasks_forbid_workflow_changes():
     issue = {"title": "x", "body": ""}
     assert ".github/workflows" in DevelopmentAgent._agent_task(1, issue, "")
     assert ".github/workflows" in DevelopmentAgent._agent_fix_task(1, issue, ["lint 실패"], [])
+
+
+@pytest.mark.asyncio
+async def test_development_stops_instead_of_falling_back_when_runner_is_down(development_agent, mock_github_client, monkeypatch):
+    """실행기를 못 쓰면 옛 방식(파일 전체를 한 번에 씀)으로 조용히 넘어가지 않고 멈춘다 (test-web·test-2: Colima가 꺼진 채 옛 방식으로 돌았다)"""
+    monkeypatch.setenv("AGENT_RUNNER", "1")
+    _screen_setup(mock_github_client, "README 제목 수정")
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", return_value=False), \
+         patch("agent_runner.problems", return_value=["Docker(Colima)에 연결할 수 없어요"]), \
+         patch("mac_notify.notify"), patch.object(development_agent, "_publish", publish):
+        result = await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    assert result["status"] == "error" and "Docker" in result["message"]
+    publish.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_pr_fix_stops_instead_of_falling_back_when_runner_is_down(development_agent, monkeypatch, tmp_path):
+    """PR 수정도 실행기를 못 쓰면 옛 방식으로 고치지 않고 실패로 돌려준다 (PR 감시가 멈추고 알림)"""
+    monkeypatch.setenv("AGENT_RUNNER", "1")
+    development_agent.gh = AsyncMock(return_value={"title": "x", "body": ""})
+    with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch("agents.development.refresh_lockfile", return_value=False), \
+         patch("agent_runner.enabled", return_value=False), \
+         patch("agent_runner.problems", return_value=["Docker(Colima)에 연결할 수 없어요"]), \
+         patch("mac_notify.notify"), patch.object(development_agent, "_ask", AsyncMock()) as ask:
+        assert await development_agent.fix_pull_request("o/r", "b", 3, ["lint 실패"], []) is False
+    ask.assert_not_called()

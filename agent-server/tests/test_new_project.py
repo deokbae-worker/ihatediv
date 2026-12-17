@@ -242,6 +242,7 @@ def test_project_api_stores_cleaned_form_without_keys():
     try:
         with patch.object(main.orchestrator.github, "create_repo", return_value="me/new"), \
              patch.object(main.orchestrator.github, "create_issue", return_value={"number": 1}) as issue, \
+             patch("agent_runner.problems", return_value=[]), \
              patch.object(common, "start_agent"):
             res = TestClient(main.app).post("/api/projects", json={
                 "name": "new", "project": {"apis": "X ghp_A1b2C3d4E5f6G7h8I9j0K1", "evil": 1},
@@ -265,3 +266,19 @@ def test_api_field_drops_assigned_keys_and_keys_at_the_length_limit():
     assert form.apis[1] == "Maps https://maps.example.com/js?key=[키 삭제됨]&v=3"
     assert "A1A1" not in form.apis[2]
     assert form.apis[3] == "TMDB https://developer.themoviedb.org/reference/a1b2c3d4e5f6g7h8i9j0k1"
+
+
+def test_project_api_refuses_to_start_when_runner_is_not_ready():
+    """Docker나 실행 이미지가 없으면 저장소를 만들기 전에 거부한다 (test-2: Colima가 꺼진 채 시작해 옛 방식으로 돌았다)"""
+    from fastapi.testclient import TestClient
+    import main
+    from auth import verify_api_key
+    main.app.dependency_overrides[verify_api_key] = lambda: True
+    try:
+        with patch("agent_runner.problems", return_value=["Docker(Colima)에 연결할 수 없어요"]), \
+             patch.object(main.orchestrator.github, "create_repo") as create:
+            res = TestClient(main.app).post("/api/projects", json={"name": "new"})
+        assert res.status_code == 503 and "Docker" in res.json()["detail"]
+        create.assert_not_called()
+    finally:
+        main.app.dependency_overrides.clear()

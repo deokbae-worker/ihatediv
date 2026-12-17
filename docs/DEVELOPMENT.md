@@ -8,7 +8,7 @@
 - Node.js 20.x 이상 (LTS 권장)
 - Python 3.11 이상
 - LM Studio 또는 Ollama (LLM 서버)
-- Docker(이 맥은 colima): 개발 에이전트의 **푸시 전 검사**가 모델이 쓴 코드를 컨테이너 안에서만 돌린다. 없으면 검사를 건너뛰고 CI가 확인한다. colima는 홈 폴더만 컨테이너에 연결하므로 작업 폴더(`workspaces/`)는 홈 아래에 둔다
+- Docker(이 맥은 colima): 개발 에이전트의 **푸시 전 검사**가 모델이 쓴 코드를 컨테이너 안에서만 돌린다. 개발 실행기도 Docker 안에서 돌므로 Docker가 꺼지면 개발이 멈춘다(프로젝트 생성은 시작 전에 거부). `./scripts/start-servers.sh status`로 Docker와 실행 이미지 2개를 확인하고, watchdog이 꺼진 Colima를 다시 켠다. colima는 홈 폴더만 컨테이너에 연결하므로 작업 폴더(`workspaces/`)는 홈 아래에 둔다
 
 ### 프론트엔드 (React + Vite)
 ```bash
@@ -33,7 +33,7 @@ uvicorn main:app --reload
 ```
 
 ### 에이전트 실행기 이미지 (v2.0.0, `docs/REDESIGN.md`)
-개발자(qwen)는 OpenCode를 Docker 안에서 돌린다. 화면 작업과 디자인 기준(`DESIGN.md`) 작성은 브라우저가 든 이미지에서, 나머지는 개발 이미지에서 돈다. 이미지가 없으면 옛 방식(파일 전체를 한 번에 씀)으로 돈다.
+개발자(qwen)는 OpenCode를 Docker 안에서 돌린다. 화면 작업과 디자인 기준(`DESIGN.md`) 작성은 브라우저가 든 이미지에서, 나머지는 개발 이미지에서 돈다. Docker가 꺼졌거나 이미지가 없으면 옛 방식으로 넘어가지 않고 멈추고 알린다. 옛 방식(파일 전체를 한 번에 씀)은 `AGENT_RUNNER=0`으로 일부러 끈 경우에만 쓴다.
 ```bash
 cd agent-server/agent_runner
 docker build -t ihatediv-agent:2.5.1 .                 # 개발자: node 22 + OpenCode 2.5.1
@@ -121,7 +121,7 @@ https://ryushin0-macbookpro.tail82a564.ts.net/
 개발 서버(`npm run dev`)는 `/api`, `/ws`를 백엔드로 프록시하며, API 인증용으로 `IHATEDIV_API_KEY` 환경변수를 읽는다.
 
 ### 자동 시작·재시작 감시 (2026-12-15)
-launchd가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 실행한다. 백엔드(8000)나 대시보드(8080)가 응답하지 않으면 `start-servers.sh restart --force`로 다시 켜고, LM Studio 서버가 꺼져 있으면 켠다. 재부팅 뒤 자동 시작과 서버가 죽었을 때의 재시작을 함께 맡으며, 기록은 `logs/watchdog.log`에 남는다.
+launchd가 로그인할 때와 2분마다 `scripts/watchdog.sh`를 실행한다. 백엔드(8000)나 대시보드(8080)가 응답하지 않으면 `start-servers.sh restart --force`로 다시 켜고, LM Studio 서버나 Docker(Colima)가 꺼져 있으면 켠다. 재부팅 뒤 자동 시작과 서버가 죽었을 때의 재시작을 함께 맡으며, 기록은 `logs/watchdog.log`에 남는다.
 
 프로젝트가 `~/Documents` 아래라 macOS 폴더 접근 제한이 있으므로 먼저 **시스템 설정 > 개인정보 보호 및 보안 > 전체 디스크 접근 권한**에 `/bin/bash`를 추가한다(`+` 버튼, `Cmd+Shift+G`로 `/bin/bash` 입력). 그다음:
 ```bash

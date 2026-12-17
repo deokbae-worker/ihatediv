@@ -369,9 +369,13 @@ class ProjectMixin:
         content = None
         if await asyncio.to_thread(agent_runner.enabled, "designer"):
             content = await asyncio.to_thread(designer.write_design_doc, repo, form.design_refs)
+        elif os.getenv("AGENT_RUNNER", "1") != "0":
+            # 실행기가 꺼진 것(Colima 종료 등)은 건너뛰지 않고 멈춘다: 디자인 기준 없이 이후 작업이 모두 진행된다 (test-2)
+            reasons = " / ".join(await asyncio.to_thread(agent_runner.problems)) or "브라우저 실행 이미지를 쓸 수 없어요"
+            raise RuntimeError(f"디자인 기준을 쓰지 못했어요: {reasons}")
         if not content:
-            # 브라우저 이미지를 못 돌리면 막지 않는다: ROADMAP 첫 작업(디자인 기준)에서 개발자가 정한다
-            return "브라우저 실행기를 쓸 수 없어 디자인 기준은 첫 작업에서 정해요."
+            # 일부러 끈 경우나 모델이 쓰지 못한 경우는 막지 않는다: ROADMAP 첫 작업(디자인 기준)에서 개발자가 정한다
+            return "디자인 기준을 쓰지 못해 첫 작업에서 정해요."
         base = await asyncio.to_thread(github.default_branch, repo)
         branch = f"docs/design-{int(time.time())}"
         await asyncio.to_thread(github.create_branch, repo, base, branch)

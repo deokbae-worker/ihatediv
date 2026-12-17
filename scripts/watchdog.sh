@@ -33,6 +33,12 @@ if [ -x "$LMS" ] && ! "$LMS" server status 2>&1 | grep -q "running"; then
   if "$LMS" server start --port 1234 >/dev/null 2>&1; then log "LM Studio 서버를 켰습니다"; else log "LM Studio 서버를 켜지 못했습니다"; fi
 fi
 
+# Docker(Colima): 꺼져 있으면 켠다. 개발 실행기가 Docker 안에서 돌아 꺼지면 모든 개발이 멈춘다
+# (2026-12-17: Colima 가상 머신이 비정상 종료된 채 1시간 넘게 아무도 켜지 않았다)
+if command -v colima >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
+  if colima start >/dev/null 2>&1; then log "Docker(Colima)를 켰습니다"; else log "Docker(Colima)를 켜지 못했습니다 (colima status 확인)"; fi
+fi
+
 # 모델 상시 적재(KEEP_MODELS_LOADED=1일 때만): 내려간 모델이 있으면 다시 올린다
 models_note=$("$PROJECT_DIR/scripts/ensure-models.sh" 2>&1)
 [ -n "$models_note" ] && log "$models_note"

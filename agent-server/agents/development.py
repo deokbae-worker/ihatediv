@@ -156,10 +156,11 @@ class DevelopmentAgent(BaseAgent):
 
         agent_task = ""
         role = "screen" if screen else "developer"
-        if screen and os.getenv("AGENT_RUNNER", "1") != "0" and not await asyncio.to_thread(agent_runner.enabled, "screen"):
-            # 레퍼런스를 보는 것이 화면 작업의 핵심이라, 브라우저 이미지가 없으면 레퍼런스 없이 진행하지 않는다 (대표 결정)
-            message = ("화면 작업인데 브라우저가 든 실행 이미지(`ihatediv-designer`)를 쓸 수 없어 멈췄어요. "
-                       "Docker와 이미지를 확인한 뒤 카드를 개발로 다시 옮겨 주세요.")
+        if step == 0 and os.getenv("AGENT_RUNNER", "1") != "0" and not await asyncio.to_thread(agent_runner.enabled, role):
+            # 실행기를 못 쓰면 옛 방식(파일 전체를 한 번에 씀)으로 조용히 넘어가지 않고 멈춘다.
+            # test-web·test-2: Colima가 꺼진 채 옛 방식으로 돌아 CI 설정을 깨뜨리고 검사 없이 푸시했다. 화면 작업은 레퍼런스도 볼 수 없다
+            reasons = " / ".join(await asyncio.to_thread(agent_runner.problems)) or f"실행 이미지({role})를 쓸 수 없어요"
+            message = f"개발 실행기를 쓸 수 없어 멈췄어요: {reasons}. 고친 뒤 카드를 개발로 다시 옮겨 주세요."
             mac_notify.notify(f"작업 멈춤: {name}#{issue_number}", message, key=f"stop:{repo}#{issue_number}")
             return {"status": "error", "message": message, "data": None}
         if step == 0 and await asyncio.to_thread(agent_runner.enabled, role):
@@ -525,6 +526,12 @@ class DevelopmentAgent(BaseAgent):
                 return False
             logger.info(f"PR 수정: 잠금 파일만 맞춰 모델 없이 푸시했습니다 ({repo}, {branch})")
             return True
+        if os.getenv("AGENT_RUNNER", "1") != "0" and not await asyncio.to_thread(agent_runner.enabled):
+            # 개발과 같이 옛 방식으로 넘어가지 않는다: 실패로 돌려주면 PR 감시가 멈추고 알린다
+            reasons = " / ".join(await asyncio.to_thread(agent_runner.problems)) or "실행 이미지를 쓸 수 없어요"
+            logger.warning(f"PR 수정: 개발 실행기를 쓸 수 없어 고치지 않아요 ({repo}#{issue_number}): {reasons}")
+            mac_notify.notify(f"PR 수정 멈춤: {name}#{issue_number}", f"개발 실행기를 쓸 수 없어요: {reasons}", key=f"stop:{repo}#{issue_number}")
+            return False
         if await asyncio.to_thread(agent_runner.enabled):
             # 에이전트 방식: 실패 기록과 지적을 주고 OpenCode가 직접 읽고 고치고 검사한다
             task = self._agent_fix_task(issue_number, issue, failures, feedback)

@@ -169,6 +169,21 @@ case "${1:-start}" in
       echo "  ❌ Caddy (포트 8080): 중지됨"
     fi
 
+    # Docker와 개발 실행 이미지: 없으면 개발·디자인 기준 작성이 멈춘다 (서버의 시작 전 점검과 같은 항목)
+    if docker info >/dev/null 2>&1; then
+      echo "  ✅ Docker: 연결됨"
+      images=$(docker image ls --format '{{.Repository}}' 2>/dev/null)
+      for image in ihatediv-agent ihatediv-designer; do
+        if echo "$images" | grep -qx "$image"; then
+          echo "  ✅ 실행 이미지 $image: 있음"
+        else
+          echo "  ❌ 실행 이미지 $image: 없음 (개발이 멈춤)"
+        fi
+      done
+    else
+      echo "  ❌ Docker: 연결 안 됨 (colima start, 개발이 멈춤)"
+    fi
+
     # Tailscale: Serve(tailnet 전용)만 켜져 있어야 하고, Funnel(인터넷 공개)은 꺼져 있어야 한다
     if tailscale funnel status 2>/dev/null | grep -q "Funnel on"; then
       echo "  ⚠️  Tailscale Funnel: 켜져 있음 (인터넷에 공개됨, 끄세요)"

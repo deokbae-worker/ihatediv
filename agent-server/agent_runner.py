@@ -94,6 +94,23 @@ def enabled(role: str = "developer") -> bool:
         return False
 
 
+def problems() -> List[str]:
+    """시작 전 점검: 실행기를 쓸 수 없는 이유 목록 (빈 목록이면 정상).
+    일부러 끈 경우(AGENT_RUNNER=0)는 옛 방식을 쓰겠다는 뜻이라 점검하지 않는다"""
+    if os.getenv("AGENT_RUNNER", "1") == "0":
+        return []
+    if not shutil.which("docker"):
+        return ["docker 명령이 없어요"]
+    try:
+        # 데몬이 꺼져 있으면(Colima 종료 등) 이미지 확인도 실패하므로 연결부터 본다
+        if subprocess.run(["docker", "info"], capture_output=True, timeout=30).returncode != 0:
+            return ["Docker(Colima)에 연결할 수 없어요. `colima start`로 켜 주세요"]
+        return [f"실행 이미지 `{image}`가 없어요" for image in (IMAGE, DESIGNER_IMAGE)
+                if subprocess.run(["docker", "image", "inspect", image], capture_output=True, timeout=30).returncode != 0]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [f"Docker 상태를 확인하지 못했어요: {e}"]
+
+
 def opencode_config(model: str, role: str = "developer") -> dict:
     """OpenCode 설정: LM Studio 모델, 읽기·쓰기·명령 허용, commit·push 거부 (커밋·푸시는 서버가 한다).
     브라우저 역할에는 브라우저 도구를 준다. 코드 모드를 끄면 모델이 도구를 직접 부른다(켜면 모델이 도구 사용법을 헷갈린 적이 있다)"""

@@ -2,7 +2,7 @@ import pytest
 """에이전트 실행기: OpenCode를 컨테이너에서 돌리고, 사본의 변경(수정·새 파일·삭제·이름 바꿈)을 작업 폴더에 반영하는지"""
 import subprocess
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import agent_runner
 
@@ -212,3 +212,17 @@ def test_config_sends_required_preset_in_every_request(monkeypatch):
     assert settings["extraBody"] == {"preset": "Qwen4 35B A3B"}
     monkeypatch.setenv("LLM_REQUIRED_PRESET", "")
     assert "extraBody" not in agent_runner.opencode_config("q")["providers"]["lmstudio"]["settings"]
+
+
+def test_problems_reports_docker_down_and_missing_images(monkeypatch):
+    """시작 전 점검: Docker 연결과 실행 이미지 두 개를 확인한다 (일부러 끈 AGENT_RUNNER=0이면 점검하지 않는다)"""
+    monkeypatch.setenv("AGENT_RUNNER", "1")
+    down = Mock(returncode=1)
+    with patch("agent_runner.shutil.which", return_value="/bin/docker"), patch("agent_runner.subprocess.run", return_value=down):
+        assert any("Docker" in p for p in agent_runner.problems())
+    def only_agent(cmd, **k):
+        return Mock(returncode=0 if cmd[1] == "info" or cmd[-1] == agent_runner.IMAGE else 1)
+    with patch("agent_runner.shutil.which", return_value="/bin/docker"), patch("agent_runner.subprocess.run", side_effect=only_agent):
+        assert agent_runner.problems() == [f"실행 이미지 `{agent_runner.DESIGNER_IMAGE}`가 없어요"]
+    monkeypatch.setenv("AGENT_RUNNER", "0")
+    assert agent_runner.problems() == []
