@@ -321,3 +321,13 @@ describe('IssueModal', () => {
     await waitFor(() => expect(window.history.state?.popup).toBe(before));
   });
 });
+
+describe('IssueModal 스크롤 잠금', () => {
+  it('팝업이 열린 동안 뒤 화면이 스크롤되지 않고, 닫으면 원래대로 돌아온다', () => {
+    document.documentElement.style.overflow = '';
+    const { rerender } = render(<IssueModal isOpen onClose={() => {}} />);
+    expect(document.documentElement.style.overflow).toBe('hidden');
+    rerender(<IssueModal isOpen={false} onClose={() => {}} />);
+    expect(document.documentElement.style.overflow).toBe('');
+  });
+});

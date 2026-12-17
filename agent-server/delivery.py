@@ -104,6 +104,8 @@ class DeliveryPipeline:
         self.github = github
         # False면 CodeRabbit 리뷰를 기다리지도 반영하지도 않는다 (서버가 정해진 방식으로 만드는 초기 세팅 PR: CI만 본다)
         self.use_review = use_review
+        # CodeRabbit 수동 리뷰를 요청한 커밋 → 요청 시각 (커밋마다 한 번만 요청한다)
+        self._review_requested: Dict[str, float] = {}
         self.fixer = fixer
         self._progress = progress
         self._is_active = is_active
@@ -219,11 +221,25 @@ class DeliveryPipeline:
 
             # 검사가 하나도 안 보이면 등록될 시간을 준다 (그냥 "검사 없음"으로 보고 병합하지 않도록)
             ci_done = status["ci"] in ("success", "failure") or (status["ci"] == "none" and elapsed >= cfg["ci_grace"])
-            review_done = not self.use_review or (
-                status["review"] == "done"
-                or (status["review"] == "none" and elapsed >= cfg["review_grace"])
-                or elapsed >= cfg["review_timeout"]
-            )
+            sha = info["head_sha"]
+            if self.use_review and status.get("review_skipped") and sha not in self._review_requested:
+                # 자동 리뷰를 건너뛴 저장소(별 10개 미만 공개 저장소): 이 커밋의 리뷰를 수동으로 요청한다
+                await asyncio.to_thread(self.github.add_comment, repo, pr_number, "@coderabbitai review")
+                self._review_requested[sha] = time.monotonic()
+                await self._say("CodeRabbit이 자동 리뷰를 건너뛰어(별 10개 미만 공개 저장소) 리뷰를 직접 요청했어요.")
+            requested = self._review_requested.get(sha)
+            if not self.use_review:
+                review_done = True
+            elif requested is not None:
+                # 요청한 리뷰는 건너뜀이 아닌 결과가 나오거나, 요청한 때부터 최대 대기 시간이 지나면 끝난 것으로 본다
+                review_done = (status["review"] == "done" and not status.get("review_skipped")) \
+                    or time.monotonic() - requested >= cfg["review_timeout"]
+            else:
+                review_done = (
+                    status["review"] == "done"
+                    or (status["review"] == "none" and elapsed >= cfg["review_grace"])
+                    or elapsed >= cfg["review_timeout"]
+                )
             if ci_done and review_done:
                 return {**status, "timed_out": False}
             if elapsed >= cfg["ci_timeout"]:

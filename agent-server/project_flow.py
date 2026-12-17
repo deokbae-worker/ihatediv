@@ -45,6 +45,8 @@ SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
 MAX_PLAN_ITEMS = int(os.getenv("MAX_PLAN_ITEMS", "30"))
 # 이 말이 들어간 절은 이번 범위가 아니다 (백로그·미정)
 _SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 요약|변경 이력|history|changelog", re.I)
+# MVP 뒤 단계(고도화·베타·출시·운영, Phase 2 이후): 작업 이슈로 만들지 않는다. MVP를 화면으로 확인하고 방향을 정한 뒤 사람이 시작한다 (2026-12-17 대표 결정)
+_ADVANCED_SECTION = re.compile(r"고도화|베타|정식 출시|출시|운영|phase\s*[2-9]", re.I)
 _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*system|design\s*token", re.I)
 # 화면이 없는 작업(구조·품질·테스트·CI·데이터 등): 브라우저 없는 이미지에서 레퍼런스 분석 없이 개발한다
 _DEV_TASK = re.compile(
@@ -219,7 +221,7 @@ def _clean_text(text: str) -> str:
 def plan_items(md: str) -> List[Tuple[str, str]]:
     """만들 작업 이슈 (제목, 설명): 다른 나라 글자는 지우고 배포 작업은 빼며, 디자인 기준 작업이 없으면 맨 앞에 넣는다"""
     tasks = [(_clean_text(s), _clean_text(t)) for s, t in parse_roadmap(md)]
-    tasks = [(s, t) for s, t in tasks if t and not _DEPLOY_TASK.search(t)]
+    tasks = [(s, t) for s, t in tasks if t and not _DEPLOY_TASK.search(t) and not _ADVANCED_SECTION.search(s)]
     # 제목에는 접두사 없이 작업 내용만 쓴다 (어느 절의 작업인지는 본문에 남긴다)
     # 화면에는 작업 내용만 보이고, 어느 절의 작업인지는 숨은 표식으로 남긴다 (모델은 읽는다)
     items = [(t[:120], f"<!-- roadmap-section: {s} -->\n{t}") for s, t in tasks]
@@ -406,7 +408,8 @@ class ProjectMixin:
         listing = "\n".join(f"{n}. #{num}" for n, num in enumerate(created, 1)) or "(ROADMAP에서 남은 작업을 찾지 못했어요)"
         await self._close_without_qa(
             repo, issue_number, PLAN_DONE,
-            f"`docs/ROADMAP.md`에서 작업 {len(created)}개를 이슈로 만들었어요. 한 번에 하나씩 차례로 진행하고 있어요.\n\n{listing}",
+            f"`docs/ROADMAP.md`에서 MVP 작업 {len(created)}개를 이슈로 만들었어요. 한 번에 하나씩 차례로 진행하고 있어요.\n\n{listing}\n\n"
+            "고도화(Phase 2 이후)는 MVP가 끝난 뒤 화면을 확인하고 방향을 정해 시작해요.",
         )
         if created:
             await self.process_stage("pending", created[0], repo)

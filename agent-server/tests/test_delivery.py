@@ -497,3 +497,16 @@ def test_review_wait_is_capped_at_three_minutes_by_default(monkeypatch):
     import delivery
     monkeypatch.delenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", raising=False)
     assert delivery._cfg()["review_timeout"] == 180
+
+
+@pytest.mark.asyncio
+async def test_skipped_coderabbit_review_is_requested_once_and_awaited():
+    """별 10개 미만 공개 저장소는 CodeRabbit이 자동 리뷰를 건너뛴다: 커밋마다 한 번 수동으로 요청하고 리뷰를 기다린다 (test-3)"""
+    skipped = {"ci": "success", "review": "done", "review_skipped": True, "failures": []}
+    gh = make_github([skipped, skipped, OK])
+    gh.add_comment = Mock()
+    result = await pipeline(gh).run("o/r", 1, 7, "b")
+    assert result.merged
+    gh.add_comment.assert_called_once_with("o/r", 7, "@coderabbitai review")
+    # 건너뜀을 본 뒤 리뷰가 끝날 때까지 상태를 더 읽었다
+    assert gh.get_ci_status.call_count >= 3
