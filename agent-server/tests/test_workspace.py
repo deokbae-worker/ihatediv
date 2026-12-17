@@ -93,3 +93,51 @@ def test_default_branch_follows_origin_head(tmp_path):
     clone = tmp_path / "c"
     git(tmp_path, "clone", "-q", str(origin), str(clone))
     assert WorkspaceManager.default_branch(clone) == "master"
+
+
+def _remote_main_change(tmp_path, name: str, text: str):
+    """다른 사본에서 main을 고쳐 원격에 올린다 (보관 브랜치가 갈라진 뒤 다른 이슈가 병합된 상황)"""
+    other = tmp_path / f"other-{name}"
+    git(tmp_path, "clone", "-q", str(tmp_path / "remote.git"), str(other))
+    (other / name).write_text(text)
+    git(other, "add", "-A")
+    git(other, "commit", "-q", "-m", "main 변경")
+    git(other, "push", "-q", "origin", "main")
+
+
+def test_이어_가기_전에_최신_기본_브랜치를_합친다(manager, tmp_path):
+    path = manager.ensure_repo("owner", "repo")
+    manager.create_branch(path, "agent/issue-3-paused")
+    (path / "a.txt").write_text("보관한 작업\n")
+    manager.commit_changes(path, "wip")
+    _remote_main_change(tmp_path, "b.txt", "높음 이슈 변경\n")
+
+    assert manager.merge_default(path) == []
+    assert (path / "b.txt").read_text() == "높음 이슈 변경\n"
+
+
+def test_합칠_때_충돌하면_충돌_파일을_돌려주고_해결_뒤_병합_커밋으로_남긴다(manager, tmp_path):
+    """끼어들기 리허설(rehearsal-1217 #14): 보관 브랜치와 높음 이슈가 같은 파일을 고쳐 PR이 충돌로 멈췄다"""
+    path = manager.ensure_repo("owner", "repo")
+    manager.create_branch(path, "agent/issue-3-paused")
+    (path / "README.md").write_text("보관한 작업\n")
+    manager.commit_changes(path, "wip")
+    _remote_main_change(tmp_path, "README.md", "높음 이슈 변경\n")
+
+    assert manager.merge_default(path) == ["README.md"]
+    assert "<<<<<<<" in (path / "README.md").read_text()
+    # 개발자가 충돌을 해결하면 평소처럼 커밋해 병합 커밋이 된다
+    (path / "README.md").write_text("둘 다 반영\n")
+    manager.commit_changes(path, "feat: 이어서 완료")
+    assert len(git(path, "log", "-1", "--format=%P").split()) == 2
+
+
+def test_합치기를_취소하면_충돌_표시가_사라진다(manager, tmp_path):
+    path = manager.ensure_repo("owner", "repo")
+    manager.create_branch(path, "agent/issue-3-paused")
+    (path / "README.md").write_text("보관한 작업\n")
+    manager.commit_changes(path, "wip")
+    _remote_main_change(tmp_path, "README.md", "높음 이슈 변경\n")
+    assert manager.merge_default(path) == ["README.md"]
+    manager.abort_merge(path)
+    assert (path / "README.md").read_text() == "보관한 작업\n"

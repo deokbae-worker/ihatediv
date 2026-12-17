@@ -1,5 +1,7 @@
 """Development Agent 테스트"""
 
+from pathlib import Path
+
 import pytest
 from unittest.mock import Mock, AsyncMock, patch
 from agents.development import DevelopmentAgent
@@ -349,3 +351,29 @@ def test_server_marks_roadmap_row_done(tmp_path):
     assert DevelopmentAgent._mark_roadmap(tmp_path, "기반 설정") == ["docs/ROADMAP.md"]
     assert "| 기반 설정 | DONE |" in (tmp_path / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     assert DevelopmentAgent._mark_roadmap(tmp_path, "없는 작업") == []
+
+
+@pytest.mark.asyncio
+async def test_paused_work_merges_latest_default_branch_before_resuming(development_agent, mock_github_client):
+    """이어 갈 때는 보관 브랜치에 최신 기본 브랜치를 먼저 합친다 (그사이 병합된 높음 이슈와 충돌하지 않게)"""
+    from task_types import PAUSED_HEADER
+    _screen_setup(mock_github_client, "외부 연동: TMDB 수집")
+    mock_github_client.get_comments = Mock(return_value=[{"body": f"{PAUSED_HEADER}\n<!-- paused-branch: agent/issue-3-x -->"}])
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", return_value=True), patch.object(development_agent, "_publish", publish):
+        await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    assert publish.await_args.kwargs["merge_default"] is True
+
+
+@pytest.mark.asyncio
+async def test_merge_conflicts_are_handed_to_the_agent(development_agent):
+    """합칠 때 충돌한 파일은 개발 지시에 붙여 양쪽 변경을 모두 살려 해결하게 한다"""
+    development_agent.workspace = Mock(merge_default=Mock(return_value=["index.html"]))
+    run_agent = AsyncMock(return_value=["index.html"])
+    with patch.object(development_agent, "_prepare_branch", return_value=Path("/tmp/x")), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        await development_agent._publish("o", "r", "t", "agent/issue-3-x", [], "feat: x", True, "", "작업 지시",
+                                         merge_default=True)
+    task = run_agent.await_args.args[1]
+    assert task.startswith("작업 지시") and "index.html" in task and "<<<<<<<" in task

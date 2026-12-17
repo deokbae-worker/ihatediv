@@ -205,7 +205,8 @@ class DevelopmentAgent(BaseAgent):
                 f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}", bool(paused_branch), system, agent_task,
                 # ROADMAP 작업 이슈면 서버가 ROADMAP 상태를 DONE으로 바꾼다
                 issue["title"] if project_flow.item_of(issue.get("body")) else "",
-                role=role, preemptible=bool(agent_task),
+                # 이어 가기면 그사이 병합된 이슈(끼어든 높음 이슈 등)와 충돌하지 않게 최신 기본 브랜치를 먼저 합친다
+                role=role, preemptible=bool(agent_task), merge_default=bool(paused_branch),
             )
         except Preempted as p:
             return await self._pause(repo, issue_number, p)
@@ -273,11 +274,22 @@ class DevelopmentAgent(BaseAgent):
 
     async def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str,
                        existing: bool, system: str = "", agent_task: str = "", roadmap_title: str = "",
-                       role: str = "developer", preemptible: bool = False) -> List[str]:
+                       role: str = "developer", preemptible: bool = False, merge_default: bool = False) -> List[str]:
         """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
         agent_task가 있으면 변경을 받아 적는 대신 OpenCode 에이전트가 작업 폴더 사본에서 직접 작업한다(docs/REDESIGN.md)"""
         # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
         repo_path = await asyncio.to_thread(self._prepare_branch, owner, name, token, branch, existing)
+        if merge_default:
+            conflicts = await asyncio.to_thread(self.workspace.merge_default, repo_path)
+            # 충돌 표시가 남은 파일은 개발자가 양쪽 변경을 모두 살려 해결하게 한다 (리허설: 충돌한 PR이 배포에서 멈췄다)
+            if conflicts and agent_task:
+                agent_task += ("\n\n## 기본 브랜치와 충돌한 파일 (먼저 해결하세요)\n"
+                               "멈춘 사이 다른 이슈가 병합되어 아래 파일에 충돌 표시(<<<<<<< ======= >>>>>>>)가 남아 있습니다. "
+                               "양쪽 변경을 모두 살려 합치고 충돌 표시를 모두 지운 뒤 작업을 이어 가세요.\n"
+                               + "\n".join(f"- {path}" for path in conflicts))
+            elif conflicts:
+                # 옛 방식(에이전트 없음)은 충돌을 풀 주체가 없어 합치기를 취소한다 (충돌 표시가 커밋되지 않게)
+                await asyncio.to_thread(self.workspace.abort_merge, repo_path)
         if agent_task:
             try:
                 changed = await self._run_agent(repo_path, agent_task, role, preemptible)
