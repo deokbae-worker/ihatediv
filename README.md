@@ -1,6 +1,6 @@
 # ihatediv
 ![대시보드](docs/images/dashboard.png)
-이슈 등록부터 기획·개발·배포, 저장소 점검까지 로컬 LLM 에이전트가 이어서 처리하는 멀티 에이전트 대시보드
+이슈 등록부터 개발·배포, 저장소 점검까지 로컬 LLM 에이전트가 이어서 처리하는 멀티 에이전트 대시보드
 
 ## 목차
 - [주요 기능](#주요-기능)
@@ -10,11 +10,12 @@
 - [관련 문서](#관련-문서)
 
 ## 주요 기능
-- **5단계 칸반 보드**: 대기 → 기획 및 디자인 → 개발 및 배포 → QA → 종료. 카드를 끌어 옮기면 그 단계의 에이전트가 실행되고 다음 단계가 이어진다
+- **5단계 칸반 보드**: 대기 → 개발 → 배포 → QA → 종료. 등록하면 바로 개발이 시작되고, PR을 올리면 배포(CI·리뷰 반영·병합·릴리스)로 이어진다. 카드를 끌어 옮기면 그 단계가 실행된다
+- **모델 하나**: qwen4-35b-a3b 하나가 개발과 디자인 레퍼런스 분석을 모두 한다. 화면 작업에서는 레퍼런스 URL을 직접 열어 전체 레이아웃을 캡처하고 구조를 분석한 뒤 구현한다(LM Studio preset `Qwen4 35B A3B` 고정)
 - **자동 개발·배포**: 개발 에이전트가 PR을 올리면 서버가 CI·CodeRabbit 지적을 고쳐(최대 3회) 통과하면 squash 병합한다
 - **자동 QA**: 보통·낮음은 병합으로, 높음은 병합된 기본 브랜치 CI 확인(자동 QA)으로 종료한다. 자동으로 판단할 수 없는 일만 QA 대기 패널에서 대표가 종료 또는 대기(재작업)로 응답
 - **스스로 복구**: 복구 순찰이 재시작·장애로 끊긴 작업과 PR 감시를 10분마다 다시 시작한다
-- **새 프로젝트 한 번에**: 등록 창의 프로젝트 탭에서 저장소 이름·기술 스택(백엔드 포함)·디자인 레퍼런스·외부 API를 넣으면 저장소 생성 → 개발 뼈대(공식 생성 도구 + CI) → AGENTS.md → ROADMAP·기본 문서 → ROADMAP 작업을 하나씩 기획·디자인·개발까지 자동으로 진행한다
+- **새 프로젝트 한 번에**: 등록 창의 프로젝트 탭에서 저장소 이름·기술 스택(백엔드 포함)·디자인 레퍼런스·외부 API를 넣으면 저장소 생성 → 개발 뼈대(공식 생성 도구 + CI) → AGENTS.md → ROADMAP·기본 문서 → ROADMAP 작업을 하나씩 개발·배포까지 자동으로 진행한다
 - **점검 탭**: 계정의 저장소마다 현재 버전·열린 PR·최신 PR과 이상(CI 실패·CI 없음·의존성 보안 경고·릴리스 누락·오래된 PR)을 심각·경고·주의·정상으로 보여 주고, 30분마다 새 항목을 스스로 이슈로 등록해 끝까지 처리한다(설정은 GitHub API로 직접, 의존성 보안은 Dependabot 보안 업데이트, CI가 통과한 봇 PR은 병합, 실패한 봇 PR은 개발 에이전트가 수정)
 - **비서**: 좌측 하단에서 이상(서버·LM Studio·연결), 긴급(QA 대기, 중요도 높음), 병목(오래 실행, 멈춘 이슈)을 알린다
 - **실시간 갱신**: WebSocket 알림과 브라우저에 보관한 목록으로 화면을 바로 보여 준다
@@ -22,7 +23,7 @@
 ## 기술 스택
 - **프론트엔드:** React 19, Vite, TypeScript, Tailwind CSS, `@dnd-kit/react`, Zod
 - **에이전트 서버:** Python 3.11+, FastAPI, PyGithub, SQLite
-- **LLM:** LM Studio / Ollama (OpenAI 호환, 기획 `PLANNING_MODEL`, 개발 `DEVELOPMENT_MODEL`)
+- **LLM:** LM Studio / Ollama (OpenAI 호환, 모델 `DEVELOPMENT_MODEL` 하나: qwen4-35b-a3b, 문맥 131072, preset `Qwen4 35B A3B`)
 - **테스트:** Vitest, Testing Library, axe, Playwright, pytest
 - **배포:** GitHub Actions(CI), Caddy + Tailscale Serve(tailnet 전용)
 
@@ -49,9 +50,9 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ scaffold.py             개발 뼈대(공식 생성 도구 + CI + dependabot.yml + .coderabbit.yaml)
 ├─ project_docs.py         새 프로젝트 기본 문서 5종(서버가 템플릿으로)
 ├─ onboarding.py, project_setup.py  프로젝트 문서 작성 이슈([프로젝트 설정]), 양식 → AGENTS.md
-├─ agent_runner.py         OpenCode 실행기(Docker 안 개발자·디자이너, docs/REDESIGN.md)
-├─ designer.py             디자이너(gemma + 브라우저): DESIGN.md·디자인 지시·디자인 검수
-├─ agents/                 triage, plan_design, development, onboarding_qna
+├─ agent_runner.py         OpenCode 실행기(Docker 안, 화면 작업은 브라우저 이미지, docs/REDESIGN.md)
+├─ designer.py             디자인 기준(DESIGN.md) 작성: qwen이 브라우저로 레퍼런스를 캡처·분석
+├─ agents/                 development, onboarding_qna
 ├─ skills/                 에이전트별 역할 지침 SKILL.md (system 프롬프트로 사용)
 ├─ git_client/, llm/       GitHub·LLM 클라이언트
 └─ tests/                  pytest

@@ -2,7 +2,7 @@
 
 ## 시스템 개요
 
-ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동화하는 시스템입니다. 이슈는 GitHub Issues에 저장되고, 단계는 `stage/*` 라벨(5단계: 대기 → 기획 및 디자인 → 개발 및 배포 → QA → 종료), 중요도는 `priority/*` 라벨로 표현합니다. 단계별 정의와 구현 현황은 [WORKFLOW.md](WORKFLOW.md)를 보세요.
+ihatediv는 이슈 등록부터 배포까지를 단계별 에이전트로 자동화하는 시스템입니다. 이슈는 GitHub Issues에 저장되고, 단계는 `stage/*` 라벨(5단계: 대기 → 개발 → 배포 → QA → 종료), 중요도는 `priority/*` 라벨로 표현합니다. 단계별 정의와 구현 현황은 [WORKFLOW.md](WORKFLOW.md)를 보세요.
 
 ## 전체 구조
 
@@ -42,7 +42,7 @@ agent-server/
 ├── project_flow.py      # 새 프로젝트 자동 진행 (Orchestrator가 물려받음)
 ├── scaffold.py          # 개발 뼈대: 공식 생성 도구 + 잠금 파일 + CI + dependabot.yml + .coderabbit.yaml
 ├── project_docs.py      # 새 프로젝트 기본 문서 5종 (양식·package.json으로, 모델 없음)
-├── delivery.py          # 개발 및 배포: PR의 CI·CodeRabbit 감시, 수정 요청, 병합 (CI가 없으면 병합 대신 CI 추가 요청)
+├── delivery.py          # 배포: PR의 CI·CodeRabbit 감시, 수정 요청, 병합·릴리스 (CI가 없으면 병합 대신 CI 추가 요청)
 ├── auto_qa.py           # 자동 QA: 중요도 높음 이슈 병합 뒤 기본 브랜치 CI 확인
 ├── inspection_fix.py    # 점검 이슈 자동 처리: 재점검, 설정 API 조치, Dependabot 보안 업데이트, 봇 PR 정리
 ├── repos.py             # 처음 이슈를 등록한 저장소 기억 (known_repos.json)
@@ -53,13 +53,11 @@ agent-server/
 ├── auth.py              # X-API-Key 인증
 ├── webhook.py           # GitHub 웹훅 서명 검증
 ├── health.py, logger.py, policy.py, workspace.py
-├── agent_runner.py      # OpenCode 실행기: Docker 안에서 개발자·디자이너를 돌리고 바뀐 파일만 가져옴 (agent_runner/Dockerfile, designer/Dockerfile)
-├── designer.py          # 디자이너(gemma + 브라우저): DESIGN.md 작성·디자인 지시·디자인 검수 (전용 클론 workspaces-designer/)
+├── agent_runner.py      # OpenCode 실행기: Docker 안에서 개발자를 돌리고 바뀐 파일만 가져옴. 화면 작업은 브라우저 이미지(designer/Dockerfile), 나머지는 agent_runner/Dockerfile
+├── designer.py          # 디자인 기준 작성: qwen이 브라우저로 레퍼런스를 캡처·분석해 DESIGN.md (전용 클론 workspaces-designer/)
 │
 ├── agents/              # 단계별 에이전트 (BaseAgent 상속, async execute)
-│   ├── triage.py        # 대기 검토 (순차 맡기: 기획 및 디자인 → 개발자)
-│   ├── plan_design.py   # 기획 및 디자인 (디자이너의 디자인 지시, 실행기를 못 쓰면 planning.py → design.py)
-│   ├── planning.py, design.py, development.py
+│   ├── development.py
 │   ├── onboarding_qna.py # 규칙 문답 (대기 단계에서 분류 대신 실행, 새 프로젝트 흐름은 건너뜀)
 │
 ├── skills/<에이전트>/SKILL.md # 에이전트별 역할 지침 (`## 지침` 절이 system 프롬프트, load_skill로 읽음)
@@ -106,19 +104,19 @@ frontend/e2e/                # Playwright E2E
 ```
 대표: 이슈 등록 (POST /api/issues, 중요도 라벨 포함)
    ▼
-대기: 순차 맡기 — gemma(기획 및 디자인)가 먼저 보고, 안 맡으면 qwen(개발)이 보고, 둘 다 안 맡으면 기획부터 (두 판단의 사유를 이슈 코멘트로)
+대기: 등록하면 바로 개발로 (대기 검토 없음)
    ▼
-기획 및 디자인: 디자이너(gemma)가 DESIGN.md를 보고 디자인 지시 (이슈 코멘트), 끝나면 개발 및 배포로
+개발: OpenCode(qwen)로 구현·검사 (화면 작업은 브라우저 이미지에서 레퍼런스 URL을 열어 전체 레이아웃 캡처·구조 분석 뒤 구현) → 푸시 전 검사 → 브랜치·PR → 배포로
    ▼
-개발 및 배포: OpenCode(qwen)로 구현·검사 → 푸시 전 검사 → (화면) 디자인 검수·한 번 수정 → 브랜치·PR → 서버가 PR 감시(delivery.py): CI·CodeRabbit 반영(최대 3회) → CI 통과 시 squash 병합
+배포: 서버가 PR 감시(delivery.py): CI·CodeRabbit 반영(최대 3회, 단계는 배포 그대로) → CI 통과 시 squash 병합·릴리스
    ▼ 서버가 바뀐 단계 라벨을 읽어 이어서 실행 (같은 단계 연쇄 최대 3회)
 병합 뒤: 보통·낮음은 바로 종료, 높음은 자동 QA(기본 브랜치 CI) 통과 시 종료·실패 시 사유를 남겨 대기로(재작업, 2번까지)
    ▼ 자동으로 판단할 수 없을 때만
 QA: 대표에게 이슈 코멘트·알림, 대시보드 "QA 대기" 패널
    ├─ 종료 → stage/closed, GitHub 이슈 닫힘
-   └─ 대기 → stage/pending, 사유 코멘트, 대기 검토 재시작 (재작업)
+   └─ 대기 → stage/pending, 사유 코멘트, 개발 재시작 (재작업)
 ```
-카드를 직접 끌어 옮기면(`POST /api/update-stage`) 해당 단계의 에이전트가 실행됩니다(대기로 옮기면 대기 검토가 다시 돕니다). 끊긴 작업은 복구 순찰이 10분마다 다시 시작합니다. 종료로 옮기면 이슈가 닫히고 다른 단계로 옮기면 다시 열립니다.
+카드를 직접 끌어 옮기면(`POST /api/update-stage`) 해당 단계가 실행됩니다(대기로 옮기면 보류). 끊긴 작업은 복구 순찰이 10분마다 다시 시작합니다. 종료로 옮기면 이슈가 닫히고 다른 단계로 옮기면 다시 열립니다.
 
 ### 2. 실시간 갱신
 - 서버가 `issue_created`, `issue_updated`, `priority_updated`, `approval_updated`, `agent_started`·`agent_finished`·`agent_failed` 등을 방송합니다([API.md](API.md) 참고).
@@ -126,25 +124,23 @@ QA: 대표에게 이슈 코멘트·알림, 대시보드 "QA 대기" 패널
 - 연결이 끊기면 지수 백오프로 재연결하고, 25초마다 ping을 보내 죽은 연결을 감지합니다.
 
 ### 3. 에이전트 간 데이터 흐름
-오케스트레이터가 이슈별 이전 단계 결과(`issue_results`)를 메모리와 SQLite 캐시에 보관하고, 다음 에이전트의 `previous_results`로 넘깁니다. 다만 개발 에이전트는 이 결과 대신 **이슈 코멘트**에서 최신 디자인 지시(옛 방식이면 설계·디자인 문서) 전문과 모든 재작업 사유("↩️ 대기로 이동"의 **사유:**)를 읽습니다(결과 객체에는 "완료" 한 줄만 있고, 코멘트는 서버를 다시 켜도 남기 때문).
+오케스트레이터가 이슈별 이전 단계 결과(`issue_results`)를 메모리와 SQLite 캐시에 보관하고, 다음 에이전트의 `previous_results`로 넘깁니다. 다만 개발 에이전트는 이 결과 대신 **이슈 코멘트**에서 모든 재작업 사유("↩️ 대기로 이동"의 **사유:**)를 읽습니다(결과 객체에는 "완료" 한 줄만 있고, 코멘트는 서버를 다시 켜도 남기 때문).
 
 ## 에이전트 구조
 
 ```python
-class PlanningAgent(BaseAgent):
+class DevelopmentAgent(BaseAgent):
     async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
         issue = await self.gh("get_issue", repo, issue_number)       # 동기 GitHub 호출은 스레드로
-        prompt = self._build_prompt(system=..., user=..., previous_results=task.get("previous_results"))
-        response = await self.llm.chat(prompt, model=self.model)      # AsyncOpenAI
-        await self.gh("add_comment", repo, issue_number, response)    # 결과를 이슈 코멘트로
-        await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/design")
-        return {"status": "success", "message": response, "data": {...}}
+        result = await asyncio.to_thread(agent_runner.run, path, self._agent_task(...), self.model, role)  # OpenCode(qwen)
+        pr = await self.gh("create_pull_request", repo, ...)          # 바뀐 파일만 커밋·PR
+        await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/deploy")
+        return {"status": "success", "message": ..., "data": {"pr_number": pr["number"]}}
 ```
 
-- 모델은 단계 전용(`PLANNING_MODEL`: 대기 검토·기획 및 디자인, `DEVELOPMENT_MODEL`: 개발 및 배포) → `AGENT_MODEL` → `DEFAULT_MODEL` → 코드 기본값 순으로 정합니다.
+- 모델은 하나입니다: `DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL` → 코드 기본값 순으로 정합니다. 쓰기 전에 LM Studio에 그 모델의 기본 preset `Qwen4 35B A3B`가 지정돼 있는지 확인합니다.
 - 모든 에이전트는 실행할 때 대상 저장소의 `AGENTS.md`를 읽어 system 프롬프트에 프로젝트 규칙으로 덧붙입니다(`BaseAgent.project_rules`, `GitHubClient.get_agents_md`).
-- 기획 및 디자인은 `PlanDesignAgent`가 기획과 디자인을 순서대로 실행하고 라벨을 마지막에 한 번만 개발 및 배포로 옮깁니다.
-- QA 에이전트와 배포 에이전트는 없습니다. QA는 병합 뒤 서버가 자동으로 하고(`auto_qa.py`, 판단할 수 없을 때만 대표에게 요청), 배포는 개발 및 배포 단계가 맡습니다.
+- QA 에이전트와 배포 에이전트는 없습니다. QA는 병합 뒤 서버가 자동으로 하고(`auto_qa.py`, 판단할 수 없을 때만 대표에게 요청), 배포는 서버의 PR 감시(`delivery.py`)가 맡습니다.
 
 ## 기술 스택
 
