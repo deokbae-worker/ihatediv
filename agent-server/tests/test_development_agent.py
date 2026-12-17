@@ -377,3 +377,28 @@ async def test_merge_conflicts_are_handed_to_the_agent(development_agent):
                                          merge_default=True)
     task = run_agent.await_args.args[1]
     assert task.startswith("작업 지시") and "index.html" in task and "<<<<<<<" in task
+
+
+@pytest.mark.asyncio
+async def test_conflict_request_merges_default_branch_for_the_agent(development_agent, tmp_path):
+    """PR이 기본 브랜치와 충돌하면 PR 브랜치에 기본 브랜치를 합치고 에이전트가 충돌을 해결한다 (잠금 파일 지름길은 쓰지 않음)"""
+    from delivery import CONFLICT_REQUEST
+    with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch("agents.development.refresh_lockfile", return_value=True) as lockfile, \
+         patch("agent_runner.enabled", return_value=True), \
+         patch.object(development_agent, "_publish", AsyncMock(return_value=["index.html"])) as publish:
+        ok = await development_agent.fix_pull_request("test/repo", "b", 1, [CONFLICT_REQUEST], [])
+    assert ok is True
+    lockfile.assert_not_called()
+    assert publish.await_args.kwargs["merge_default"] is True
+
+
+@pytest.mark.asyncio
+async def test_conflict_request_without_agent_fails(development_agent, tmp_path):
+    """옛 방식(에이전트 없음)은 충돌을 풀 수 없어 실패로 돌려준다 (PR 감시가 멈추고 알림)"""
+    from delivery import CONFLICT_REQUEST
+    with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch("agent_runner.enabled", return_value=False), \
+         patch.object(development_agent, "_publish", AsyncMock()) as publish:
+        assert await development_agent.fix_pull_request("test/repo", "b", 1, [CONFLICT_REQUEST], []) is False
+    publish.assert_not_called()

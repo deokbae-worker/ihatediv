@@ -17,7 +17,7 @@ import policy
 import onboarding
 import subprocess
 from pathlib import Path
-from delivery import NO_CI_MARKER
+from delivery import CONFLICT_MARKER, NO_CI_MARKER
 from workspace import WorkspaceManager, refresh_lockfile
 import local_check
 import agent_runner
@@ -480,7 +480,9 @@ class DevelopmentAgent(BaseAgent):
         # 리뷰 지적이 함께 있으면 쓰지 않는다: 호출자는 지적을 처리한 것으로 기록하므로 건너뛰면 지적이 사라진다
         # CI를 새로 만들어 달라는 요청도 쓰지 않는다: 잠금 파일만 올리고 끝내면 CI 워크플로가 만들어지지 않는다
         ci_request = any(f.startswith(NO_CI_MARKER) for f in failures)
-        if failures and not feedback and not ci_request and await asyncio.to_thread(refresh_lockfile, repo_path):
+        # 충돌 해결 요청: 기본 브랜치를 합쳐 충돌을 풀어야 해서 잠금 파일 지름길을 쓰지 않는다
+        conflict = any(f.startswith(CONFLICT_MARKER) for f in failures)
+        if failures and not feedback and not ci_request and not conflict and await asyncio.to_thread(refresh_lockfile, repo_path):
             try:
                 await asyncio.to_thread(self.workspace.commit_changes, repo_path, "fix: 잠금 파일을 package.json에 맞춤")
                 await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
@@ -495,11 +497,16 @@ class DevelopmentAgent(BaseAgent):
             task = self._agent_fix_task(issue_number, issue, failures, feedback)
             system = self.system_with_rules(self.system_prompt, await self.project_rules(repo))
             try:
-                await self._publish(owner, name, token, branch, [], "fix: CI 실패·코드 리뷰 지적 반영", True, system, task)
+                await self._publish(owner, name, token, branch, [], "fix: CI 실패·코드 리뷰 지적 반영", True, system, task,
+                                    merge_default=conflict)
             except Exception as e:
                 logger.warning(f"PR 수정(에이전트) 실패: {e}")
                 return False
             return True
+        if conflict:
+            # 옛 방식(파일 전체를 다시 씀)은 충돌 표시를 풀 수 없어 실패로 돌려준다 (PR 감시가 멈추고 알림)
+            logger.warning(f"PR 수정: 충돌 해결은 에이전트 실행기가 있어야 해요 ({repo}, {branch})")
+            return False
         file_context = self._read_files(repo_path, paths)
         # CI를 새로 만들어야 하는 요청이면, 모델이 명령을 지어내지 않도록 저장소 구조와 설정 파일을 보여 준다
         if any(f.startswith(NO_CI_MARKER) for f in failures):
