@@ -95,3 +95,15 @@ describe('App', () => {
     expect(window.location.hash).toBe('');
   });
 });
+
+describe('App 현황 탭 자동 갱신', () => {
+  it('점검에서 현황 탭으로 돌아오면 이슈 목록을 다시 읽는다', async () => {
+    const { api } = await import('../services/api');
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('tab', { name: '점검' }));
+    const before = vi.mocked(api.getIssues).mock.calls.length;
+    await user.click(screen.getByRole('tab', { name: '현황' }));
+    await vi.waitFor(() => expect(vi.mocked(api.getIssues).mock.calls.length).toBeGreaterThan(before), { timeout: 3000 });
+  });
+});

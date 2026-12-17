@@ -475,10 +475,14 @@ class GitHubClient:
             ci_states: List[str] = []
             review_states: List[str] = []
             failures: List[str] = []
+            review_skipped = False
 
             for run in commit.get_check_runs():
                 name = run.name or ""
                 is_review = "coderabbit" in name.lower()
+                # 별 10개 미만 공개 저장소는 CodeRabbit이 자동 리뷰를 건너뛴다(conclusion=skipped): PR 감시가 수동으로 요청한다
+                if is_review and run.status == "completed" and run.conclusion == "skipped":
+                    review_skipped = True
                 if run.status != "completed":
                     state = "pending"
                 elif run.conclusion in ("success", "neutral", "skipped"):
@@ -517,6 +521,7 @@ class GitHubClient:
             return {
                 "ci": summarize(ci_states),
                 "review": {"success": "done", "failure": "done"}.get(review, review),
+                "review_skipped": review_skipped,
                 "failures": failures,
             }
         except GithubException as e:

@@ -420,10 +420,10 @@ async def test_setup_records_when_security_updates_were_enabled():
 
 
 def test_roadmap_asks_for_bundled_tasks():
-    """ROADMAP 지시는 설정을 하나로 묶고 전체 6~8개로 쓰게 한다 (작업마다 PR·CI·리뷰 고정 시간이 든다)"""
+    """ROADMAP 지시는 설정을 하나로 묶고 MVP(Phase 0·1)를 4~6개로, 고도화는 Phase 2 이후로 쓰게 한다 (작업마다 PR·CI·리뷰 고정 시간이 든다)"""
     import onboarding
     body = onboarding.issue_spec(2)["body"]
-    assert "프로젝트 기반 설정" in body and "6~8개" in body
+    assert "프로젝트 기반 설정" in body and "4~6개" in body and "Phase 2" in body
     # 화면 둘을 한 작업으로 묶으면 40분 실행 한도를 넘는다 (CineHouse #22 메인+검색: 한도 3번 초과, 2시간 15분)
     assert "화면 하나" in body and "40분" in body
 
@@ -498,3 +498,24 @@ async def test_base_docs_publish_first_release():
     note = await pf.commit_base_docs(gh, "o/r", pf.ProjectForm.parse({}))
     gh.release_from_changelog.assert_called_once_with("o/r")
     assert "v0.1.0" in note
+
+
+def test_plan_items_take_only_mvp_phases():
+    """MVP(Phase 0·1)만 작업 이슈로 만든다. 고도화·출시(Phase 2 이후)는 MVP를 보고 방향을 정한 뒤 한다 (2026-12-17 대표 결정)"""
+    md = """## 2. 작업 분해 구조 (WBS)
+### Phase 0. 프로젝트 기반 구축
+| WBS ID | 대분류 (Epic) | 작업 항목 (Task) | 담당 | 상태 |
+| --- | --- | --- | --- | --- |
+| 0.1 | 기반 | 개발 환경·디자인 시스템 설정 | @frontend | `TODO` |
+### Phase 1. MVP 핵심 기능 개발
+| WBS ID | 대분류 (Epic) | 작업 항목 (Task) | 담당 | 상태 |
+| --- | --- | --- | --- | --- |
+| 1.1 | 메인 | 메인 화면과 검색 | @frontend | `TODO` |
+### Phase 2. 베타 오픈 및 고도화
+| WBS ID | 대분류 (Epic) | 작업 항목 (Task) | 담당 | 상태 |
+| --- | --- | --- | --- | --- |
+| 2.1 | 성능 | 성능·접근성·SEO 정비 | @frontend | `TODO` |
+"""
+    titles = [t for t, _ in pf.plan_items(md)]
+    assert any("메인 화면" in t for t in titles)
+    assert not any("성능" in t for t in titles)

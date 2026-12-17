@@ -46,6 +46,8 @@ function App() {
     // 탭이 실제로 바뀌면 새 탭의 맨 위(탭 바로 아래)로 즉시 옮긴다.
     // 긴 현황 중간에서 짧은 점검으로 넘기면 높이가 줄며 화면이 위로 미끄러지는 모션이 보였다(대표 요청으로 없앰)
     if (next !== tabRef.current && window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' });
+    // 현황 탭으로 들어오면(탭 클릭·스와이프·비서 알림) 이슈 목록을 최신으로 다시 읽는다 (점검 탭의 자동 갱신과 같은 규칙)
+    if (next === 'status' && next !== tabRef.current) window.dispatchEvent(new Event('issues-changed'));
     tabRef.current = next;
     setTab(next);
     if (next === 'inspect') setInspectOpened(true);
@@ -247,6 +249,8 @@ function App() {
               id="panel-status"
               aria-labelledby="tab-status"
               inert={tab !== 'status'}
+              // 내용이 짧아도 화면 아래까지 스와이프가 먹도록 최소 높이를 뷰포트 높이로 둔다 (점검 오류 화면처럼 짧을 때 하단 스와이프가 안 됐다)
+              className="min-h-dvh"
             >
               {/* 현황판: 대기 / 작업 / 종료 이슈 수 */}
               <AgentSummary issues={issues} onSelect={anchor => navigate({ tab: 'status', anchor })} />
@@ -279,7 +283,7 @@ function App() {
               id="panel-inspect"
               aria-labelledby="tab-inspect"
               inert={tab !== 'inspect'}
-              className="px-4 py-6 sm:px-6 lg:px-8"
+              className="min-h-dvh px-4 py-6 sm:px-6 lg:px-8"
             >
               {inspectOpened && (
                 <ErrorBoundary>
