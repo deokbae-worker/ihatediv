@@ -230,7 +230,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `LLM_THINK_LIMIT_SECONDS`(default: 150): 응답을 stream으로 받으며, 본문 없이 생각만 이 시간을 넘기면 끊고 빈 응답으로 돌려준다(개발 에이전트는 "짧게 생각하고 바로 출력하라"며 한 번 다시 묻는다). 0이면 끈다
 - `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 1200, JIT 모델 로드와 긴 답변(32768토큰은 초당 약 58토큰으로 9분 반)을 기다릴 수 있게)
 - `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)
-- `DEVELOPMENT_MODEL`: 모든 단계에서 쓰는 모델명 하나 (예: qwen4-35b-a3b-mlx, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`). LM Studio에서 그 모델의 기본 preset이 `LLM_REQUIRED_PRESET`(기본 `Qwen4 35B A3B`)인지 쓰기 전에 확인하고, 아니면 작업을 멈추고 알린다
+- `DEVELOPMENT_MODEL`: 모든 단계에서 쓰는 모델명 하나 (예: qwen4-35b-a3b-mlx, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`). LM Studio에서 그 모델의 기본 preset이 `LLM_REQUIRED_PRESET`(기본 `Qwen4 35B A3B`)인지 쓰기 전에 확인하고, 아니면 작업을 멈추고 알린다. 서버와 OpenCode의 모든 요청 본문에 `preset`을 싣고 temperature는 보내지 않는다(LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다, 2026-12-17 실측)
 - `DELIVERY_*`: PR 감시 시간·횟수 (`DELIVERY_POLL_SECONDS`=20, `DELIVERY_CI_TIMEOUT_SECONDS`=1200, `DELIVERY_CI_GRACE_SECONDS`=90, `DELIVERY_REVIEW_GRACE_SECONDS`=120, `DELIVERY_REVIEW_TIMEOUT_SECONDS`=180(리뷰는 최대 3분만 기다리고 그 안에 온 지적만 반영), `DELIVERY_MAX_FIX_ROUNDS`=3)
 
 ## 로깅

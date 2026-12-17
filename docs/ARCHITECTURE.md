@@ -138,7 +138,7 @@ class DevelopmentAgent(BaseAgent):
         return {"status": "success", "message": ..., "data": {"pr_number": pr["number"]}}
 ```
 
-- 모델은 하나입니다: `DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL` → 코드 기본값 순으로 정합니다. 쓰기 전에 LM Studio에 그 모델의 기본 preset `Qwen4 35B A3B`가 지정돼 있는지 확인합니다.
+- 모델은 하나입니다: `DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL` → 코드 기본값 순으로 정합니다. 쓰기 전에 LM Studio에 그 모델의 기본 preset `Qwen4 35B A3B`가 지정돼 있는지 확인하고, 요청마다 본문에 `preset`을 싣습니다(LM Studio는 기본 preset을 API 요청에 적용하지 않음).
 - 모든 에이전트는 실행할 때 대상 저장소의 `AGENTS.md`를 읽어 system 프롬프트에 프로젝트 규칙으로 덧붙입니다(`BaseAgent.project_rules`, `GitHubClient.get_agents_md`).
 - QA 에이전트와 배포 에이전트는 없습니다. QA는 병합 뒤 서버가 자동으로 하고(`auto_qa.py`, 판단할 수 없을 때만 대표에게 요청), 배포는 서버의 PR 감시(`delivery.py`)가 맡습니다.
 

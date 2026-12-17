@@ -70,7 +70,7 @@
 - **자동 점검**: 30분마다 관리 저장소를 점검해 새 이상 항목을 이슈로 등록하고 CI가 통과한 봇 PR을 병합하며, CI가 실패한 봇 PR은 개발 에이전트가 고친다(`INSPECTION_AUTO_SECONDS`). PR 감시는 CI가 통과하고 CodeRabbit 지적만 3번 넘게 남으면 병합한다. CodeRabbit 리뷰는 최대 3분만 기다리고 그 안에 온 지적만 반영한다(`DELIVERY_REVIEW_TIMEOUT_SECONDS`, 2026-12-16 대표 결정)
 - **복구 순찰**: 서버가 켜진 20초 뒤와 10분마다 끊긴 작업(멈춘 칸, 끊긴 PR 감시, 빠진 QA 요청)을 다시 시작한다. 같은 단계 3번까지(`docs/WORKFLOW.md`)
 - **자동 진행**: 이슈를 등록하면 바로 개발로 보내고, 에이전트가 끝나면 서버가 바뀐 단계 라벨을 읽어 다음 단계를 이어서 실행한다(같은 단계 연쇄 3회 제한). ROADMAP 작업 이슈(6~8개, 작업 하나에 화면 하나까지)도 모두 바로 개발로 가고, 화면 작업만 브라우저 이미지와 레퍼런스 분석 지시를 받는다. 모든 에이전트 지시문 끝에는 오늘 날짜(한국 시간)가 붙는다.
-- **모델**: `DEVELOPMENT_MODEL`(qwen4-35b-a3b 4-bit) 하나(v2.0.0, gemma 없음). LM Studio에서 문맥 131072, 추론 preset `Qwen4 35B A3B`를 그 모델의 기본 preset으로 고정하고, 서버는 쓰기 전에 지정돼 있는지 확인한다(아니면 멈추고 알림). 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`
+- **모델**: `DEVELOPMENT_MODEL`(qwen4-35b-a3b 4-bit) 하나(v2.0.0, gemma 없음). LM Studio에서 문맥 131072, 추론 preset `Qwen4 35B A3B`를 그 모델의 기본 preset으로 고정하고, 서버는 쓰기 전에 지정돼 있는지 확인한다(아니면 멈추고 알림). 서버와 OpenCode의 모든 요청 본문에도 `preset`을 싣는다(LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다, 2026-12-17 실측). 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`
 - **데이터 소스**: GitHub Issues 연동(단계는 `stage/*`, 중요도는 `priority/*` 라벨). 종료 단계 이슈는 GitHub에서 닫힌다
 - **운영**: 개발자 MacBook Pro에서 `scripts/start-servers.sh`로 실행
 
