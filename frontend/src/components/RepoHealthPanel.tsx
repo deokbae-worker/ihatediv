@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, HEALTH_LEVELS, type ApiIssue, type HealthLevel, type IssuePriority, type RepoHealth } from '../services/api';
 import { displayRepo, issueRef, repoAnchor } from '../services/format';
 import { findingIssue, findingKey, findingMarker } from '../services/inspection';
@@ -22,10 +22,15 @@ interface RepoHealthPanelProps {
   issues: ApiIssue[];
   /** 이미 등록된 이슈를 누르면 현황 탭의 그 카드로 이동한다 */
   onOpenIssue: (repo: string, id: number) => void;
+  /** 점검 탭이 보이는 중인지 (들어올 때마다 최신으로 다시 점검한다) */
+  active?: boolean;
 }
 
+// 탭을 좌우로 오갈 때 GitHub 요청이 쏟아지지 않도록, 이 시간 안에 다시 들어오면 새로 점검하지 않는다
+const REFRESH_GAP_MS = 30_000;
+
 /** 점검 탭: 계정의 저장소마다 버전·열린 PR·최신 PR과 이상 항목(CI·의존성·릴리스·오래된 PR)을 등급별로 보여 주고, 항목마다 이슈를 바로 등록한다 */
-export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
+export function RepoHealthPanel({ issues, onOpenIssue, active = true }: RepoHealthPanelProps) {
   // undefined=처음 읽는 중, null=실패
   const [data, setData] = useState<RepoHealth | null | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
@@ -92,13 +97,21 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
     }
   }, []);
 
+  // 마지막으로 새로 점검을 요청한 시각 (렌더와 상관없는 값이라 ref로 둔다)
+  const lastRefresh = useRef(0);
+
+  // 점검 탭에 들어올 때마다(탭 클릭·스와이프·#inspect) 서버 캐시(5분)를 무시하고 지금 상태로 점검한다
   useEffect(() => {
-    let cancelled = false;
-    void load(false).then(result => !cancelled && setData(result));
-    return () => {
-      cancelled = true;
-    };
-  }, [load]);
+    if (!active || Date.now() - lastRefresh.current < REFRESH_GAP_MS) return;
+    lastRefresh.current = Date.now();
+    setRefreshing(true);
+    // 점검 도중 탭을 떠나도 결과는 반영한다 (취소하면 "점검 중"이 남는다)
+    void load(true).then(result => {
+      // 처음이 아니면 실패해도 이전 결과를 남긴다
+      setData(prev => result ?? (prev === undefined ? null : prev));
+      setRefreshing(false);
+    });
+  }, [active, load]);
 
   // 서버 캐시(5분)를 무시하고 지금 상태로 다시 점검한다
   const refresh = async () => {

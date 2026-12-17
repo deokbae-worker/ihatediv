@@ -462,7 +462,16 @@ async def commit_base_docs(github: Any, repo: str, form: ProjectForm) -> str:
     merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
     if not merged.get("merged"):
         raise RuntimeError(f"기본 문서 PR #{pr['number']}을 병합하지 못했어요: {merged.get('message')}")
-    return f"기본 문서 {len(files)}종({', '.join(files)})을 PR #{pr['number']}로 올려 병합했어요."
+    note = f"기본 문서 {len(files)}종({', '.join(files)})을 PR #{pr['number']}로 올려 병합했어요."
+    # CHANGELOG 0.1.0의 릴리스도 만든다: 없으면 생성 직후 점검이 "릴리스가 하나도 없습니다" 경고를 낸다 (test-web)
+    try:
+        tag = await asyncio.to_thread(github.release_from_changelog, repo)
+        if tag:
+            note += f" 첫 릴리스 `{tag}`도 발행했어요."
+    except Exception as e:
+        # 릴리스는 부가 작업이라 실패해도 준비는 이어 간다 (점검 경고로 다시 드러난다)
+        logger.warning(f"첫 릴리스를 만들지 못했습니다 ({repo}): {e}")
+    return note
 
 
 async def commit_agents_md(github: Any, repo: str, form: ProjectForm) -> str:
