@@ -54,7 +54,7 @@ async def github_webhook(request: Request):
     if action != "labeled":
         return JSONResponse({"status": "ignored", "reason": "not a label event"})
     
-    # 라벨에서 단계 추출 (stage/planning, stage/design, etc.)
+    # 라벨에서 단계 추출 (stage/development, stage/deploy 등)
     label = payload.get("label", {}).get("name", "")
     if not label.startswith("stage/"):
         return JSONResponse({"status": "ignored", "reason": "not a stage label"})

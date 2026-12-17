@@ -134,6 +134,7 @@ async def test_development_success_with_pr_starts_delivery_instead_of_chaining()
     agent.execute.return_value = {"status": "success", "data": {"pr_number": 7, "branch": "agent/x"}}
     task = Task(stage=Stage.DEVELOPMENT, issue_number=3, repo_owner="o", repo_name="r")
 
+    orch.github = Mock(get_issue=Mock(return_value={"title": "작업", "body": "", "labels": ["stage/development"]}))
     with patch.object(orch, "get_agent", return_value=agent), \
          patch.object(orch, "_start_delivery") as start, \
          patch.object(orch, "_advance", new=AsyncMock()) as advance, \
@@ -143,6 +144,8 @@ async def test_development_success_with_pr_starts_delivery_instead_of_chaining()
 
     start.assert_called_once()
     advance.assert_not_called()
+    # PR을 올리면 단계를 배포로 옮긴다 (개발은 PR까지, 배포는 CI·리뷰·병합)
+    orch.github.replace_label_group.assert_called_once_with("o/r", 3, "stage/", "stage/deploy")
 
 
 @pytest.mark.asyncio
@@ -412,12 +415,30 @@ async def test_conflicting_pr_is_updated_from_base_then_merged():
 
 
 @pytest.mark.asyncio
-async def test_conflict_that_cannot_be_updated_stops():
+async def test_conflict_that_cannot_be_updated_is_resolved_by_developer():
+    """GitHub가 자동으로 합치지 못하는 충돌은 개발자에게 기본 브랜치를 합쳐 해결하게 한다
+    (끼어들기 리허설 rehearsal-1217 #14: 멈춘 사이 병합된 높음 이슈와 같은 파일을 고쳐 배포가 멈췄다)"""
+    from delivery import CONFLICT_REQUEST
+    gh = make_github([OK])
+    conflict = {"head_sha": "abc", "branch": "b", "state": "open", "merged": False, "mergeable": False}
+    fine = {"head_sha": "def", "branch": "b", "state": "open", "merged": False, "mergeable": True}
+    gh.get_pr_info = Mock(side_effect=[conflict] + [fine] * 20)
+    gh.update_pr_branch = Mock(return_value=False)
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    fixer.assert_awaited_once_with("o/r", "b", 1, [CONFLICT_REQUEST], [])
+    assert result.merged
+
+
+@pytest.mark.asyncio
+async def test_conflict_left_after_developer_fix_stops():
     gh = make_github([OK])
     gh.get_pr_info = Mock(return_value={"head_sha": "abc", "branch": "b", "state": "open", "merged": False, "mergeable": False})
     gh.update_pr_branch = Mock(return_value=False)
-    result = await pipeline(gh).run("o/r", 1, 10, "b")
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
     assert not result.merged and "충돌" in result.message
+    assert fixer.await_count == 1
     gh.squash_merge_pr.assert_not_called()
 
 

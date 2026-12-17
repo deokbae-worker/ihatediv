@@ -13,7 +13,7 @@ interface NewProjectFieldsProps {
   mode?: 'existing' | 'create';
 }
 
-/** 처음 보는 저장소의 첫 이슈에만 보이는 새 프로젝트 양식. 이 값으로 그 저장소의 AGENTS.md를 만든다 */
+/** 프로젝트 설정 양식 (처음 보는 저장소의 첫 이슈, 프로젝트 탭). 이 값으로 그 저장소의 AGENTS.md를 만든다 */
 export function NewProjectFields({ value, onChange, extraStack, onExtraStackChange, mode = 'existing' }: NewProjectFieldsProps) {
   const set = <K extends keyof ProjectForm>(key: K, v: ProjectForm[K]) => onChange({ ...value, [key]: v });
   const toggle = (name: string) =>
@@ -21,12 +21,13 @@ export function NewProjectFields({ value, onChange, extraStack, onExtraStackChan
 
   return (
     <fieldset className="space-y-4 border-2 border-crt-line p-3">
-      <legend className="px-1 text-sm text-crt-fg">새 프로젝트 설정</legend>
-      <p id="new-project-help" className="text-xs text-crt-dim leading-relaxed">
-        {mode === 'create'
-          ? '고른 기술 스택으로 개발 뼈대를 만들고, 아래 내용으로 프로젝트 규칙 문서(AGENTS.md: 10년 차 시니어 개발자 지침 템플릿)를 채웁니다.'
-          : '처음 보는 저장소입니다. 아래 내용으로 이 저장소의 AGENTS.md를 만들고 프로젝트 문서 작성(규칙 문답 → 전체 작업 계획 → 기본 문서)을 먼저 진행한 뒤, 이 이슈를 자동으로 시작합니다. 저장소에 AGENTS.md가 이미 있으면 그 파일을 그대로 씁니다.'}
-      </p>
+      <legend className="px-1 text-sm text-crt-fg">프로젝트 설정</legend>
+      {/* 프로젝트 탭은 설명 없이 바로 칸을 보여 준다(대표 결정). 이슈 탭에서 처음 보는 저장소일 때만 무엇이 먼저 진행되는지 알린다 */}
+      {mode === 'existing' && (
+        <p id="new-project-help" className="text-xs text-crt-dim leading-relaxed">
+          처음 보는 저장소입니다. 아래 내용으로 이 저장소의 AGENTS.md를 만들고 프로젝트 문서 작성(규칙 문답 → 전체 작업 계획 → 기본 문서)을 먼저 진행한 뒤, 이 이슈를 자동으로 시작합니다. 저장소에 AGENTS.md가 이미 있으면 그 파일을 그대로 씁니다.
+        </p>
+      )}
 
       <div>
         <label htmlFor="project-overview" className="block text-sm text-crt-dim mb-1">서비스 개요</label>

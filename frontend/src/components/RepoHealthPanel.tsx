@@ -49,7 +49,7 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
     return found?.state === 'open' ? found.issue : undefined;
   };
 
-  // 점검 항목으로 이슈를 만든다. 등록하면 대기 검토부터 에이전트가 이어서 처리한다
+  // 점검 항목으로 이슈를 만든다. 등록하면 바로 개발부터 에이전트가 이어서 처리한다
   const createIssue = async (repo: string, level: HealthLevel, text: string) => {
     const key = `${repo}|${findingKey(text)}`;
     setCreating(key);
@@ -71,7 +71,7 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
         type: 'success',
         text: created.existing
           ? `이미 열려 있는 ${issueRef(repo, created.number)}이(가) 있어 새로 만들지 않았습니다.`
-          : `${issueRef(repo, created.number)}을(를) 등록했습니다. 대기 검토부터 진행합니다.`
+          : `${issueRef(repo, created.number)}을(를) 등록했습니다. 바로 개발을 시작합니다.`
       });
       // 현황 탭의 보드가 새 이슈를 바로 읽도록 알린다
       window.dispatchEvent(new Event('issues-changed'));

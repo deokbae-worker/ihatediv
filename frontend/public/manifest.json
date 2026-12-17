@@ -1,7 +1,7 @@
 {
   "name": "ihatediv",
   "short_name": "ihatediv",
-  "description": "이슈 등록부터 기획·개발·배포, 저장소 점검까지 로컬 LLM 에이전트가 이어서 처리하는 대시보드",
+  "description": "이슈 등록부터 개발·배포, 저장소 점검까지 로컬 LLM 에이전트가 이어서 처리하는 대시보드",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#020802",

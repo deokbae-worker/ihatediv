@@ -38,7 +38,7 @@ if [ ! -f "$ENV_FILE" ]; then
   cp "$PROJECT_DIR/agent-server/.env.example" "$ENV_FILE"
   warn ".env가 없어서 예시 파일을 복사했습니다. 아래 값을 채운 뒤 다시 실행하세요"
 fi
-for key in GITHUB_TOKEN IHATEDIV_API_KEY PLANNING_MODEL DEVELOPMENT_MODEL; do
+for key in GITHUB_TOKEN IHATEDIV_API_KEY DEVELOPMENT_MODEL; do
   value=$(grep "^${key}=" "$ENV_FILE" | head -1 | cut -d'=' -f2-)
   case "$value" in
     ""|your_github_token_here|your-secret-api-key-here) warn "$key 값이 비어 있습니다 (agent-server/.env 에 입력)";;

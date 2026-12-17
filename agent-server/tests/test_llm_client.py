@@ -167,3 +167,61 @@ def test_free_other_models_unloads_only_when_another_model_is_loaded(monkeypatch
     loaded = "qwen"
     client.free_other_models("qwen")
     assert ["unload", "--all"] not in calls
+
+
+def _fake_lmstudio(tmp_path, monkeypatch, preset_value):
+    """가짜 LM Studio 설정 폴더: preset 하나와, 모델 기본 설정에 preset_value를 지정"""
+    import json
+    import subprocess
+    import llm.client as c
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "Qwen4 35B A3B")
+    monkeypatch.setattr(c, "LMSTUDIO_HOME", tmp_path)
+    (tmp_path / "config-presets").mkdir(exist_ok=True)
+    (tmp_path / "config-presets" / "q.preset.json").write_text(json.dumps({"identifier": "@local:q", "name": "Qwen4 35B A3B"}))
+    cfg = tmp_path / ".internal" / "user-concrete-model-default-config" / "pub"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "Qwen.json").write_text(json.dumps({"preset": preset_value}))
+    listing = json.dumps([{"modelKey": "qwen", "path": "pub/Qwen"}])
+    monkeypatch.setattr(c.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing))
+    c._preset_cache.clear()
+    return c
+
+
+@pytest.mark.parametrize("preset_value, ok", [("", False), ("@local:other", False), ("@local:q", True), ("Qwen4 35B A3B", True)])
+def test_model_must_use_required_preset(tmp_path, monkeypatch, preset_value, ok):
+    """모델 기본 preset이 Qwen4 35B A3B(식별자나 이름)일 때만 쓴다 (v2.0.0 대표 결정)"""
+    c = _fake_lmstudio(tmp_path, monkeypatch, preset_value)
+    assert (c.preset_problem("qwen") == "") is ok
+    if not ok:
+        with pytest.raises(RuntimeError, match="preset"):
+            c.ensure_preset("qwen")
+
+
+def test_preset_check_reports_unknown_model_and_can_be_turned_off(tmp_path, monkeypatch):
+    c = _fake_lmstudio(tmp_path, monkeypatch, "@local:q")
+    assert "찾지 못했어요" in c.preset_problem("other-model")
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "")
+    c._preset_cache.clear()
+    assert c.preset_problem("other-model") == ""
+
+
+@pytest.mark.asyncio
+async def test_chat_sends_required_preset_in_request(monkeypatch):
+    """LM Studio는 모델 기본 preset을 API 요청에 적용하지 않아(2026-12-17 실측) 요청마다 preset을 싣는다.
+    샘플링 값은 preset을 따르도록 temperature를 따로 보내지 않는다"""
+    from llm import client as client_module
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "Qwen4 35B A3B")
+    monkeypatch.setattr(client_module, "ensure_preset", lambda model: None)
+    llm, create = _client_with_response(monkeypatch)
+    await llm.chat([{"role": "user", "content": "hi"}], model="m")
+    kwargs = create.call_args.kwargs
+    assert kwargs["extra_body"] == {"preset": "Qwen4 35B A3B"}
+    assert "temperature" not in kwargs
+
+
+@pytest.mark.asyncio
+async def test_chat_without_preset_keeps_temperature(monkeypatch):
+    llm, create = _client_with_response(monkeypatch)
+    await llm.chat([{"role": "user", "content": "hi"}], model="m")
+    assert "extra_body" not in create.call_args.kwargs
+    assert "temperature" in create.call_args.kwargs

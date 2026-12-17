@@ -10,9 +10,10 @@ async def test_agent_events_are_broadcast():
     orch = Orchestrator()
     agent = AsyncMock()
     agent.execute.return_value = {"status": "success", "output": {}}
-    task = Task(stage=Stage.PLANNING, issue_number=1, repo_owner="o", repo_name="r")
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=1, repo_owner="o", repo_name="r")
 
     with patch.object(orch, "get_agent", return_value=agent), \
+         patch.object(orch.github, "get_issue", return_value={"body": "", "labels": ["stage/development"]}), \
          patch("websocket.manager.broadcast", new=AsyncMock()) as broadcast, \
          patch.object(orch.cache, "save"):
         await orch._execute_task(task)
@@ -26,9 +27,11 @@ async def test_agent_failure_is_broadcast():
     orch = Orchestrator()
     agent = AsyncMock()
     agent.execute.side_effect = RuntimeError("boom")
-    task = Task(stage=Stage.PLANNING, issue_number=1, repo_owner="o", repo_name="r")
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=1, repo_owner="o", repo_name="r")
 
     with patch.object(orch, "get_agent", return_value=agent), \
+         patch.object(orch.github, "get_issue", return_value={"body": "", "labels": ["stage/development"]}), \
+         patch.object(orch.github, "add_comment"), \
          patch("websocket.manager.broadcast", new=AsyncMock()) as broadcast:
         with pytest.raises(RuntimeError):
             await orch._execute_task(task)
@@ -56,20 +59,20 @@ async def test_qa_stage_only_requests_check_without_agent():
 
 
 @pytest.mark.asyncio
-async def test_agent_label_change_chains_to_next_stage():
-    """에이전트가 단계 라벨을 바꾸면 웹훅 없이도 다음 단계를 이어서 실행한다"""
+async def test_pending_goes_straight_to_development_without_agent():
+    """대기는 대기 검토 없이 바로 개발로 옮긴다 (v2.0.0: 에이전트를 부르지 않는다)"""
     orch = Orchestrator()
-    agent = AsyncMock()
-    agent.execute.return_value = {"status": "success", "output": {}}
-    task = Task(stage=Stage.PLANNING, issue_number=7, repo_owner="o", repo_name="r")
+    task = Task(stage=Stage.PENDING, issue_number=7, repo_owner="o", repo_name="r")
 
-    with patch.object(orch, "get_agent", return_value=agent), \
-         patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development"]}), \
+    with patch.object(orch, "get_agent") as get_agent, \
+         patch.object(orch.github, "get_issue", return_value={"body": "그냥 이슈", "labels": ["stage/pending"]}), \
+         patch.object(orch.github, "replace_label_group") as relabel, \
          patch.object(orch, "process_stage", new=AsyncMock()) as process, \
-         patch("websocket.manager.broadcast", new=AsyncMock()), \
-         patch.object(orch.cache, "save"):
+         patch("websocket.manager.broadcast", new=AsyncMock()):
         await orch._execute_task(task)
 
+    get_agent.assert_not_called()
+    relabel.assert_called_once_with("o/r", 7, "stage/", "stage/development")
     process.assert_awaited_once_with("development", 7, "o/r", chained=True)
 
 
@@ -133,9 +136,10 @@ async def test_agent_exception_is_reported_on_the_issue():
     orch = Orchestrator()
     agent = AsyncMock()
     agent.execute.side_effect = RuntimeError("LLM API 오류: Connection error.")
-    task = Task(stage=Stage.PENDING, issue_number=9, repo_owner="o", repo_name="r")
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=9, repo_owner="o", repo_name="r")
 
     with patch.object(orch, "get_agent", return_value=agent), \
+         patch.object(orch.github, "get_issue", return_value={"body": "", "labels": ["stage/development"]}), \
          patch.object(orch.github, "add_comment") as comment, \
          patch("websocket.manager.broadcast", new=AsyncMock()):
         with pytest.raises(RuntimeError):

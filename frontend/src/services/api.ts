@@ -5,6 +5,7 @@
  */
 
 import { z } from 'zod';
+import { normalizeStage } from './stages';
 
 // 서버 응답은 외부 입력이므로 Zod로 검증한 뒤 타입을 얻는다 (타입 단언 없음)
 export const PRIORITIES = ['높음', '보통', '낮음'] as const;
@@ -14,14 +15,15 @@ const repoInfoSchema = z.object({
   name: z.string(),
   full_name: z.string(),
   private: z.boolean(),
-  // 대시보드가 이미 아는 저장소인지 (모르면 이슈 등록 창이 새 프로젝트 양식을 보여 준다)
+  // 대시보드가 이미 아는 저장소인지 (모르면 이슈 등록 창이 프로젝트 설정 양식을 보여 준다)
   known: z.boolean().optional()
 });
 
 const issueSchema = z.object({
   id: z.number(),
   title: z.string(),
-  stage: z.string(),
+  // 옛 단계(기획 및 디자인) 라벨은 개발로, 모르는 값은 대기로 맞춰 화면 어디서나 같은 단계 id를 쓴다
+  stage: z.string().transform(normalizeStage),
   repo: z.string(),
   labels: z.array(z.string()),
   // 이슈 상세 내용 (상세 창에 표시)
@@ -53,7 +55,7 @@ const pendingApprovalSchema = z.object({
 const serverStatusSchema = z.object({
   llm: z.string(),
   current: z
-    // step: 기획·디자인 단계 안에서 지금 쓰는 문서(planning=설계, design=디자인). 예전 서버 응답에는 없을 수 있다
+    // step: 옛 기획·디자인 단계의 문서 구분. v2.0.0부터 서버는 늘 null을 보낸다 (응답 형식 호환)
     .object({ repo: z.string(), issue: z.number(), stage: z.string(), started_at: z.number(), step: z.string().nullish() })
     .nullable(),
   queued: z.array(z.string()),
@@ -100,7 +102,7 @@ export type HealthLevel = (typeof HEALTH_LEVELS)[number];
 export type RepoHealth = z.infer<typeof repoHealthSchema>;
 export type IssueActivity = z.infer<typeof issueActivitySchema>;
 
-/** 새 프로젝트 양식: 서버가 이 값으로 그 저장소의 AGENTS.md를 만든다 */
+/** 프로젝트 설정 양식: 서버가 이 값으로 그 저장소의 AGENTS.md를 만든다 */
 export interface ProjectForm {
   overview: string;
   stack: string[];

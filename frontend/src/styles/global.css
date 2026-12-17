@@ -243,6 +243,8 @@
   ::placeholder {
     color: var(--crt-dim);
     opacity: 1;
+    /* 안내 글자는 본문과 같은 12px. 터치 기기에서 입력 칸을 16px로 키워도(iOS 확대 방지) 안내 글자만 커 보이지 않게 해요. */
+    font-size: 0.75rem;
   }
 }
 
@@ -397,4 +399,15 @@ html {
 body {
   /* 스크롤 가능 영역 밖으로 드래그할 때의 동작 제어 */
   overscroll-behavior-y: contain;
+}
+
+/*
+ * 11. 탭 스와이프(Swiper) 높이
+ *
+ * Swiper 기본 CSS는 슬라이드 높이가 바뀔 때도 0.3초 동안 서서히 바꿔요(autoHeight).
+ * 긴 현황에서 짧은 점검으로 넘기면 그동안 화면이 위로 미끄러져 보여서, 좌우 이동만 움직이고 높이는 바로 바꿔요.
+ * (탭을 바꾸면 App이 새 탭의 맨 위로 바로 옮겨요.) Swiper CSS보다 앞서도록 main을 붙여 구체성을 높였어요.
+ */
+main .swiper-autoheight .swiper-wrapper {
+  transition-property: transform;
 }

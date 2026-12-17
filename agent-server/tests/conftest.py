@@ -17,6 +17,8 @@ os.environ["MAC_NOTIFY"] = "0"
 os.environ["AGENT_RUNNER"] = "0"
 # 테스트가 실제 LM Studio 모델을 내리지 않게 한다
 os.environ["LLM_FREE_OTHER_MODELS"] = "0"
+# 테스트가 실제 LM Studio 설정(모델 기본 preset)을 읽지 않게 한다 (preset 확인은 test_llm_client에서 가짜 설정으로 본다)
+os.environ["LLM_REQUIRED_PRESET"] = ""
 # 테스트가 실제 승인 DB(approval_queue.db)에 가짜 요청을 남기지 않도록 임시 파일을 쓴다
 os.environ["APPROVAL_DB_PATH"] = os.path.join(tempfile.mkdtemp(prefix="ihd-approval-"), "approval_queue.db")
 # 오케스트레이터를 만드는 테스트가 실제 에이전트 결과 DB를 열거나 옮기지 않도록 임시 파일을 쓴다

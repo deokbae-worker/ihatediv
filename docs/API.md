@@ -45,7 +45,7 @@ GitHub 웹훅 이벤트 처리 (라벨 변경 → 에이전트 트리거)
 {
   "action": "labeled",
   "issue": {"number": 1, "title": "..."},
-  "label": {"name": "stage/planning"},
+  "label": {"name": "stage/development"},
   "repository": {...}
 }
 ```
@@ -72,11 +72,11 @@ GET /api/issues
     {
       "id": 1,
       "title": "US-3: 기기 설치 페이지",
-      "stage": "planning",
+      "stage": "development",
       "repo": "deokbae-worker/ihatediv",
       "priority": "보통",
       "body": "이슈 본문",
-      "labels": ["priority/보통", "stage/planning"]
+      "labels": ["priority/보통", "stage/development"]
     }
   ],
   "repos": ["deokbae-worker/ihatediv"]
@@ -230,8 +230,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `LLM_THINK_LIMIT_SECONDS`(default: 150): 응답을 stream으로 받으며, 본문 없이 생각만 이 시간을 넘기면 끊고 빈 응답으로 돌려준다(개발 에이전트는 "짧게 생각하고 바로 출력하라"며 한 번 다시 묻는다). 0이면 끈다
 - `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 1200, JIT 모델 로드와 긴 답변(32768토큰은 초당 약 58토큰으로 9분 반)을 기다릴 수 있게)
 - `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)
-- `PLANNING_MODEL`: 대기 검토와 기획 및 디자인 모델명 (예: gemma-4-26b-a4b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
-- `DEVELOPMENT_MODEL`: 개발 및 배포 모델명 (예: qwen4-35b-a3b, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`)
+- `DEVELOPMENT_MODEL`: 모든 단계에서 쓰는 모델명 하나 (예: qwen4-35b-a3b-mlx, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`). LM Studio에서 그 모델의 기본 preset이 `LLM_REQUIRED_PRESET`(기본 `Qwen4 35B A3B`)인지 쓰기 전에 확인하고, 아니면 작업을 멈추고 알린다. 서버와 OpenCode의 모든 요청 본문에 `preset`을 싣고 temperature는 보내지 않는다(LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다, 2026-12-17 실측)
 - `DELIVERY_*`: PR 감시 시간·횟수 (`DELIVERY_POLL_SECONDS`=20, `DELIVERY_CI_TIMEOUT_SECONDS`=1200, `DELIVERY_CI_GRACE_SECONDS`=90, `DELIVERY_REVIEW_GRACE_SECONDS`=120, `DELIVERY_REVIEW_TIMEOUT_SECONDS`=180(리뷰는 최대 3분만 기다리고 그 안에 온 지적만 반영), `DELIVERY_MAX_FIX_ROUNDS`=3)
 
 ## 로깅
@@ -276,7 +275,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 ### 이슈 등록 (`POST /api/issues`)
 본문 `{repo, title, description, priority?}`. `priority`는 `높음|보통|낮음`(기본 `보통`)이며 `priority/<값>` 라벨로 저장된다. 그 외 값은 400.
 
-처음 보는 저장소면 첫 이슈를 바로 대기 검토하지 않고, `project`(선택) 양식으로 AGENTS.md를 만든 뒤 프로젝트 문서 작성을 시작한다(응답은 이슈 생성 직후 바로 돌아오고 준비는 뒤에서 진행). 문서 작성이 끝나면 이 이슈의 대기 검토가 자동으로 시작된다.
+처음 보는 저장소면 첫 이슈를 바로 개발하지 않고, `project`(선택) 양식으로 AGENTS.md를 만든 뒤 프로젝트 문서 작성을 시작한다(응답은 이슈 생성 직후 바로 돌아오고 준비는 뒤에서 진행). 문서 작성이 끝나면 이 이슈의 개발이 자동으로 시작된다.
 ```json
 {"repo": "owner/new", "title": "프로젝트 시작", "description": "", "priority": "보통",
  "project": {"overview": "영화 OTT", "stack": ["React", "TypeScript", "Vitest"], "package_manager": "pnpm",
@@ -288,20 +287,20 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 ### 새 프로젝트 (`POST /api/projects`)
 저장소를 새로 만들고 끝까지 자동으로 진행한다. 본문 `{name, private?, description?, project?}`.
 - `name`: 영문·숫자·`.-_` 100자 이하(그 밖이면 400, 저장소를 만들지 않음). `private` 기본 `false`(공개)
-- `project`: `POST /api/issues`의 새 프로젝트 양식과 같다. 이 값으로 `templates/AGENTS.md`를 채운다
+- `project`: `POST /api/issues`의 프로젝트 설정 양식과 같다. 이 값으로 `templates/AGENTS.md`를 채운다
 - 응답 `{status, repo: "owner/name", issue}`. `issue`는 진행을 맡는 "[프로젝트 설정] 준비와 계획" 이슈이며, 서버가 설정 → 개발 뼈대 → AGENTS.md → 프로젝트 문서(ROADMAP·기본 문서) → ROADMAP 작업 이슈 순으로 진행한다([WORKFLOW.md](WORKFLOW.md) 참고)
 
 ### 저장소 목록 (`GET /api/repos`)
-`{repos: [{name, full_name, private, known}]}`. `known`은 대시보드가 이미 아는 저장소(`.env`의 `GITHUB_REPOS` 또는 `known_repos.json`)인지 나타내며, `false`면 등록 창의 이슈 탭이 새 프로젝트 양식을 보여 준다.
+`{repos: [{name, full_name, private, known}]}`. `known`은 대시보드가 이미 아는 저장소(`.env`의 `GITHUB_REPOS` 또는 `known_repos.json`)인지 나타내며, `false`면 등록 창의 이슈 탭이 프로젝트 설정 양식을 보여 준다.
 
 ### 단계 변경 (`POST /api/update-stage`)
-본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. `planning`(기획 및 디자인), `development`(개발 및 배포)는 에이전트가 실행되고, `qa`는 대표에게 화면 확인 요청이 만들어진다. `pending`(대기)으로 옮기면 대기 검토가 다시 돌고, `closed`(종료)는 이슈를 닫는다. `qa`가 아닌 곳으로 옮기면 대기 중이던 QA 요청은 취소된다. 이슈 등록(`POST /api/issues`) 직후에는 대기 검토가 자동으로 시작된다.
+본문 `{issue_id, stage, repo?}`. `repo`가 없으면 기본 저장소. `development`(개발)는 개발 에이전트가 실행되고, `deploy`(배포)는 열린 에이전트 PR의 감시를 시작하며(PR이 없으면 개발부터), `qa`는 대표에게 화면 확인 요청이 만들어진다. `pending`(대기)으로 옮기면 보류하고, `closed`(종료)는 이슈를 닫는다. `qa`가 아닌 곳으로 옮기면 대기 중이던 QA 요청은 취소된다. 이슈 등록(`POST /api/issues`) 직후에는 개발이 자동으로 시작된다. 옛 `planning` 단계는 없다(v2.0.0).
 
 ### 중요도 변경 (`POST /api/update-priority`)
 본문 `{issue_id, repo, priority}`(`repo` 필수). `priority/*` 라벨을 교체하고 `priority_updated`를 방송한다.
 
 ### QA 확인 응답 (종료·대기)
-개발 및 배포가 끝나 `qa` 단계가 되면 대표에게 화면 확인 요청이 만들어집니다. **종료**하면 `closed`로 이동하고 GitHub 이슈를 닫으며, **대기**로 돌리면 `pending`으로 되돌리고 대기 검토를 다시 시작합니다(재작업). 자세한 흐름은 [WORKFLOW.md](WORKFLOW.md).
+배포가 끝나 `qa` 단계가 되면 대표에게 화면 확인 요청이 만들어집니다. **종료**하면 `closed`로 이동하고 GitHub 이슈를 닫으며, **대기**로 돌리면 `pending`으로 되돌리고 개발을 다시 시작합니다(재작업). 자세한 흐름은 [WORKFLOW.md](WORKFLOW.md).
 - `GET /api/approvals`: QA 대기 목록(`issue_number`, `stage`=`qa`, `requested_at`, `repo`)
 - `GET /api/approval/{issue}`: 해당 이슈의 QA 요청 상태 (없으면 404)
 - `POST /api/approval/{issue}/approve`: **종료**. 본문 `{"comment"?, "repo"?}`
@@ -313,9 +312,9 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 ### 비서용 현황 (`GET /api/status`, 2026-12-14)
 대시보드 좌측 하단 비서(30초마다)와 현황판 아래 "지금 하는 일"(10초마다)이 실시간 알림 때도 읽는다.
 ```json
-{"llm": "healthy", "current": {"repo": "owner/repo", "issue": 1, "stage": "planning", "started_at": 1797203558.0, "step": "design"}, "queued": ["owner/repo#1"], "deliveries": ["owner/repo#3"], "fixing": ["owner/repo#3"]}
+{"llm": "healthy", "current": {"repo": "owner/repo", "issue": 1, "stage": "development", "started_at": 1797203558.0, "step": null}, "queued": ["owner/repo#1"], "deliveries": ["owner/repo#3"], "fixing": ["owner/repo#3"]}
 ```
-`current.step`은 기획·디자인 단계 안에서 지금 쓰는 문서(`planning`=설계, `design`=디자인, 그 밖의 단계는 `null`), `fixing`은 모델이 PR을 고치는 중인 이슈, `verifying`은 병합 뒤 자동 QA(기본 브랜치 CI 확인) 중인 이슈다.
+`current.step`은 v2.0.0부터 항상 `null`이다(옛 기획·디자인 단계의 문서 구분), `fixing`은 모델이 PR을 고치는 중인 이슈, `verifying`은 병합 뒤 자동 QA(기본 브랜치 CI 확인) 중인 이슈다.
 - `llm`: LM Studio 상태(`healthy`가 아니면 비서가 이상으로 알림)
 - `current`: 지금 실행 중인 작업(없으면 `null`), `started_at`은 유닉스 초
 - `queued`: 줄 서 있는 이슈, `deliveries`: PR 감시(CI·리뷰 반영·병합) 중인 이슈. 둘 다 `owner/repo#번호`

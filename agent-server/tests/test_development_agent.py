@@ -1,5 +1,7 @@
 """Development Agent 테스트"""
 
+from pathlib import Path
+
 import pytest
 from unittest.mock import Mock, AsyncMock, patch
 from agents.development import DevelopmentAgent
@@ -254,15 +256,84 @@ async def test_screen_task_is_not_reviewed_per_task(development_agent, mock_gith
     assert result["status"] == "success" and publish.await_count == 1
 
 
+AGENTS_WITH_REF = "## 5. 기능\n- **디자인 레퍼런스**:\n  - https://ref.example/\n- **배포**: 나중에\n"
+
+
+def _screen_setup(gh, title):
+    gh.get_issue = Mock(return_value={"title": title, "body": "본문"})
+    gh.get_agents_md = Mock(return_value=AGENTS_WITH_REF)
+    gh.create_pr = Mock(return_value={"number": 9, "url": "u"})
+
+
 @pytest.mark.asyncio
-async def test_task_without_design_brief_skips_review(development_agent, mock_github_client):
-    mock_github_client.create_pr = Mock(return_value={"number": 9, "url": "u"})
-    review = AsyncMock(return_value="")
-    with patch("agent_runner.enabled", return_value=True), \
-         patch.object(development_agent, "_publish", AsyncMock(return_value=["a.ts"])), \
-         patch.object(development_agent, "_visual_review", review):
+async def test_screen_task_captures_reference_and_runs_with_browser(development_agent, mock_github_client):
+    """화면 작업은 레퍼런스 URL을 직접 열어 전체 레이아웃을 캡처·분석하라는 지시와 브라우저 역할로 개발한다 (v2.0.0)"""
+    _screen_setup(mock_github_client, "메인 화면: 테이프 진열")
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", return_value=True), patch.object(development_agent, "_publish", publish):
+        result = await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    assert result["status"] == "success"
+    task = publish.await_args.args[8]
+    assert "https://ref.example/" in task and "fullPage" in task and "구조를 분석" in task
+    assert publish.await_args.kwargs["role"] == "screen" and publish.await_args.kwargs["preemptible"] is True
+
+
+@pytest.mark.asyncio
+async def test_non_screen_task_has_no_reference_step(development_agent, mock_github_client):
+    _screen_setup(mock_github_client, "외부 연동: TMDB 수집")
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", return_value=True), patch.object(development_agent, "_publish", publish):
         await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
-    review.assert_not_called()
+    assert "https://ref.example/" not in publish.await_args.args[8]
+    assert publish.await_args.kwargs["role"] == "developer"
+
+
+@pytest.mark.asyncio
+async def test_screen_task_stops_when_browser_image_is_missing(development_agent, mock_github_client, monkeypatch):
+    """레퍼런스를 보는 것이 화면 작업의 핵심이라, 브라우저 이미지가 없으면 레퍼런스 없이 진행하지 않고 멈춘다 (대표 결정)"""
+    monkeypatch.setenv("AGENT_RUNNER", "1")
+    _screen_setup(mock_github_client, "메인 화면: 테이프 진열")
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", side_effect=lambda role="developer": role != "screen"), \
+         patch.object(development_agent, "_publish", publish):
+        result = await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    assert result["status"] == "error" and "브라우저" in result["message"]
+    publish.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_preempted_work_is_kept_on_branch_and_noted(development_agent, mock_github_client):
+    """중요도 높은 이슈에 양보하면 보관 브랜치를 코멘트(표식 포함)로 남기고 paused를 돌려준다"""
+    from agents.development import Preempted
+    from task_types import PAUSED_HEADER
+    _screen_setup(mock_github_client, "외부 연동: TMDB 수집")
+    with patch("agent_runner.enabled", return_value=True), \
+         patch.object(development_agent, "_publish", AsyncMock(side_effect=Preempted(["a.ts"], "agent/issue-3-x"))):
+        result = await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    assert result["status"] == "paused"
+    body = mock_github_client.add_comment.call_args.args[2]
+    assert body.startswith(PAUSED_HEADER) and "<!-- paused-branch: agent/issue-3-x -->" in body
+
+
+@pytest.mark.asyncio
+async def test_paused_work_resumes_on_kept_branch(development_agent, mock_github_client):
+    """양보로 보관한 브랜치가 있으면 그 브랜치에서 이어 간다 (처음부터 다시 하지 않게)"""
+    from task_types import PAUSED_HEADER
+    _screen_setup(mock_github_client, "외부 연동: TMDB 수집")
+    mock_github_client.get_comments = Mock(return_value=[{"body": f"{PAUSED_HEADER}\n\n...\n<!-- paused-branch: agent/issue-3-x -->"}])
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", return_value=True), patch.object(development_agent, "_publish", publish):
+        await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    args = publish.await_args.args
+    assert args[3] == "agent/issue-3-x" and args[6] is True and "이어서 하기" in args[8]
+
+
+def test_kept_branch_is_ignored_after_its_pr_was_opened():
+    """양보 뒤 PR을 올렸으면(배포 코멘트) 그 브랜치는 이미 PR이라 다시 쓰지 않는다"""
+    from task_types import PAUSED_HEADER
+    comments = [{"body": f"{PAUSED_HEADER}\n<!-- paused-branch: agent/old -->"}, {"body": "🚚 **배포**: PR #9을 올렸어요."}]
+    assert DevelopmentAgent._paused_branch(comments) == ""
+    assert DevelopmentAgent._paused_branch(comments[:1]) == "agent/old"
 
 
 def test_agent_task_gives_overview_and_speed_rules():
@@ -280,3 +351,121 @@ def test_server_marks_roadmap_row_done(tmp_path):
     assert DevelopmentAgent._mark_roadmap(tmp_path, "기반 설정") == ["docs/ROADMAP.md"]
     assert "| 기반 설정 | DONE |" in (tmp_path / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     assert DevelopmentAgent._mark_roadmap(tmp_path, "없는 작업") == []
+
+
+@pytest.mark.asyncio
+async def test_paused_work_merges_latest_default_branch_before_resuming(development_agent, mock_github_client):
+    """이어 갈 때는 보관 브랜치에 최신 기본 브랜치를 먼저 합친다 (그사이 병합된 높음 이슈와 충돌하지 않게)"""
+    from task_types import PAUSED_HEADER
+    _screen_setup(mock_github_client, "외부 연동: TMDB 수집")
+    mock_github_client.get_comments = Mock(return_value=[{"body": f"{PAUSED_HEADER}\n<!-- paused-branch: agent/issue-3-x -->"}])
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", return_value=True), patch.object(development_agent, "_publish", publish):
+        await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    assert publish.await_args.kwargs["merge_default"] is True
+
+
+@pytest.mark.asyncio
+async def test_merge_conflicts_are_handed_to_the_agent(development_agent, tmp_path):
+    """합칠 때 충돌한 파일은 개발 지시에 붙여 양쪽 변경을 모두 살려 해결하게 한다"""
+    development_agent.workspace = Mock(merge_default=Mock(return_value=["index.html"]))
+    run_agent = AsyncMock(return_value=["index.html"])
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        await development_agent._publish("o", "r", "t", "agent/issue-3-x", [], "feat: x", True, "", "작업 지시",
+                                         merge_default=True)
+    task = run_agent.await_args.args[1]
+    assert task.startswith("작업 지시") and "index.html" in task and "<<<<<<<" in task
+
+
+@pytest.mark.asyncio
+async def test_conflict_request_merges_default_branch_for_the_agent(development_agent, tmp_path):
+    """PR이 기본 브랜치와 충돌하면 PR 브랜치에 기본 브랜치를 합치고 에이전트가 충돌을 해결한다 (잠금 파일 지름길은 쓰지 않음)"""
+    from delivery import CONFLICT_REQUEST
+    with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch("agents.development.refresh_lockfile", return_value=True) as lockfile, \
+         patch("agent_runner.enabled", return_value=True), \
+         patch.object(development_agent, "_publish", AsyncMock(return_value=["index.html"])) as publish:
+        ok = await development_agent.fix_pull_request("test/repo", "b", 1, [CONFLICT_REQUEST], [])
+    assert ok is True
+    lockfile.assert_not_called()
+    assert publish.await_args.kwargs["merge_default"] is True
+
+
+@pytest.mark.asyncio
+async def test_conflict_request_without_agent_fails(development_agent, tmp_path):
+    """옛 방식(에이전트 없음)은 충돌을 풀 수 없어 실패로 돌려준다 (PR 감시가 멈추고 알림)"""
+    from delivery import CONFLICT_REQUEST
+    with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch("agent_runner.enabled", return_value=False), \
+         patch.object(development_agent, "_publish", AsyncMock()) as publish:
+        assert await development_agent.fix_pull_request("test/repo", "b", 1, [CONFLICT_REQUEST], []) is False
+    publish.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_agent_runs_even_if_package_json_has_conflict_markers(development_agent, tmp_path):
+    """충돌 표시가 남은 package.json도 에이전트가 고칠 수 있게 실행한다 (리허설: JSON 오류로 충돌 해결이 바로 실패)"""
+    (tmp_path / "package.json").write_text('{\n<<<<<<< HEAD\n  "name": "a"\n=======\n  "name": "b"\n>>>>>>> main\n}\n')
+    run = Mock(return_value=Mock(ok=True, changed=["package.json"], preempted=False))
+    with patch("agent_runner.run", run):
+        assert await development_agent._run_agent(tmp_path, "검사: {checks}") == ["package.json"]
+    assert "저장소의 검사 스크립트" in run.call_args.args[1]
+
+
+def _git_repo(path):
+    """워크플로가 있는 작은 git 저장소"""
+    import subprocess
+    (path / ".github/workflows").mkdir(parents=True)
+    (path / ".github/workflows/ci.yml").write_text("name: CI\n")
+    (path / "README.md").write_text("old\n")
+    for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]):
+        subprocess.run(["git", *cmd], cwd=path, check=True)
+
+
+@pytest.mark.asyncio
+async def test_agent_workflow_changes_are_reverted_unless_ci_task(development_agent, tmp_path):
+    """CI와 상관없는 작업에서 에이전트가 고친 워크플로는 커밋 전에 되돌린다 (test-web #5: ROADMAP 작업이 ci.yml을 깨뜨려 멈춤)"""
+    _git_repo(tmp_path)
+
+    async def run_agent(repo_path, *a, **k):
+        (repo_path / ".github/workflows/ci.yml").write_text("broken\n")
+        (repo_path / ".github/workflows/new.yml").write_text("new\n")
+        (repo_path / "README.md").write_text("new\n")
+        return [".github/workflows/ci.yml", ".github/workflows/new.yml", "README.md"]
+
+    development_agent.workspace = Mock()
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        changed = await development_agent._publish("o", "r", "t", "b", [], "feat: x", False, "", "작업 지시")
+    assert changed == ["README.md"]
+    assert (tmp_path / ".github/workflows/ci.yml").read_text() == "name: CI\n"
+    assert not (tmp_path / ".github/workflows/new.yml").exists()
+
+
+@pytest.mark.asyncio
+async def test_ci_task_may_change_workflows(development_agent, tmp_path):
+    """CI를 만들거나 고치는 작업은 워크플로를 바꿀 수 있다"""
+    _git_repo(tmp_path)
+
+    async def run_agent(repo_path, *a, **k):
+        (repo_path / ".github/workflows/ci.yml").write_text("fixed\n")
+        return [".github/workflows/ci.yml"]
+
+    development_agent.workspace = Mock()
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        changed = await development_agent._publish("o", "r", "t", "b", [], "fix: x", False, "", "작업 지시",
+                                                   allow_workflows=True)
+    assert changed == [".github/workflows/ci.yml"]
+    assert (tmp_path / ".github/workflows/ci.yml").read_text() == "fixed\n"
+
+
+def test_agent_tasks_forbid_workflow_changes():
+    """개발·PR 수정 지시 모두 워크플로를 바꾸지 말라고 알린다"""
+    issue = {"title": "x", "body": ""}
+    assert ".github/workflows" in DevelopmentAgent._agent_task(1, issue, "")
+    assert ".github/workflows" in DevelopmentAgent._agent_fix_task(1, issue, ["lint 실패"], [])

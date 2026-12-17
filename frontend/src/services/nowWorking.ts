@@ -7,13 +7,6 @@ export interface WorkLine {
   target: { repo: string; id: number } | null;
 }
 
-// 단계(기획·디자인은 그 안의 문서까지)별 담당자
-const roleOf = (stage: string, step?: string | null) => {
-  if (stage === 'planning') return step === 'design' ? 'UI/UX 디자이너' : '기획자 겸 디자이너';
-  if (stage === 'pending') return '기획자 겸 디자이너';
-  return '개발자';
-};
-
 // 번호 끝자리를 읽은 소리에 받침이 있으면 '을', 없으면 '를' (영·일·삼·육·칠·팔 → 을, 이·사·오·구 → 를. 예: #10을, #32를)
 const objectParticle = (id: number) => ('013678'.includes(String(id % 10)) ? '을' : '를');
 
@@ -28,10 +21,11 @@ const line = (who: string, target: { repo: string; id: number }, doing: string):
 });
 
 /** 지금 하는 일 한 가지: 모델 작업 → PR 수정 → 자동 QA → PR의 CI 결과 기다림 순으로 가장 앞선 것만 말한다.
- *  QA 담당자는 병합 뒤 자동 QA가 실제로 돌 때만 나온다 (PR의 CI 대기는 개발 및 배포 단계의 일이다) */
+ *  QA 담당자는 병합 뒤 자동 QA가 실제로 돌 때만 나온다 (PR의 CI 대기는 배포 단계의 일이다).
+ *  모델은 qwen 하나라 실행 중인 일의 담당자는 늘 개발자다 (v2.0.0) */
 export function describeWork(status: ServerStatus): WorkLine {
   const cur = status.current;
-  if (cur) return line(roleOf(cur.stage, cur.step), { repo: cur.repo, id: cur.issue }, '작업');
+  if (cur) return line('개발자', { repo: cur.repo, id: cur.issue }, '작업');
   const fixing = (status.fixing ?? []).map(parseKey).find(Boolean);
   if (fixing) return line('개발자', fixing, '작업');
   const verifying = (status.verifying ?? []).map(parseKey).find(Boolean);

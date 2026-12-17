@@ -96,19 +96,19 @@ describe('IssueModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('아는 저장소면 새 프로젝트 양식이 보이지 않는다', async () => {
+  it('아는 저장소면 프로젝트 설정 양식이 보이지 않는다', async () => {
     mockGetRepos.mockResolvedValue(MOCK_REPOS.map(r => ({ ...r, known: true })));
     render(<IssueModal isOpen={true} onClose={vi.fn()} />);
     await screen.findByRole('option', { name: 'ihatediv' });
-    expect(screen.queryByRole('group', { name: '새 프로젝트 설정' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '프로젝트 설정' })).not.toBeInTheDocument();
   });
 
-  it('처음 보는 저장소면 새 프로젝트 양식을 받아 함께 보낸다', async () => {
+  it('처음 보는 저장소면 프로젝트 설정 양식을 받아 함께 보낸다', async () => {
     const user = userEvent.setup();
     mockGetRepos.mockResolvedValue([{ name: 'movie', full_name: 'deokbae-worker/movie', private: false, known: false }]);
     render(<IssueModal isOpen={true} onClose={vi.fn()} />);
 
-    const form = await screen.findByRole('group', { name: '새 프로젝트 설정' });
+    const form = await screen.findByRole('group', { name: '프로젝트 설정' });
     expect(form).toBeInTheDocument();
     await user.type(screen.getByLabelText('제목'), '프로젝트 시작');
     await user.type(screen.getByLabelText('서비스 개요'), '영화 OTT');
@@ -213,6 +213,20 @@ describe('IssueModal', () => {
     mockGetRepos.mockReset().mockRejectedValue(new Error('fail'));
     render(<IssueModal isOpen onClose={() => {}} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('저장소 목록을 불러오지 못했습니다');
+  });
+
+  it('중요도 버튼 묶음에 높음이 끼어든다는 안내가 연결돼 있다', () => {
+    render(<IssueModal isOpen onClose={() => {}} />);
+    expect(screen.getByRole('group', { name: '중요도' })).toHaveAccessibleDescription(/급한 일은 높음/);
+  });
+
+  it('프로젝트 탭은 설명 문구 없이 바로 프로젝트 설정 칸을 보여 준다', async () => {
+    const user = userEvent.setup();
+    render(<IssueModal isOpen onClose={() => {}} />);
+    await user.click(screen.getByRole('tab', { name: '프로젝트' }));
+    expect(screen.getByRole('group', { name: '프로젝트 설정' })).toBeInTheDocument();
+    expect(screen.queryByText(/고른 기술 스택으로/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/저장소를 새로 만들고/)).not.toBeInTheDocument();
   });
 
   it('우선순위 버튼이 선택 상태를 알린다', async () => {

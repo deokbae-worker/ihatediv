@@ -77,7 +77,7 @@ async def get_approval_status(issue_number: int, repo: str | None = None, api_ke
 
 async def _respond_qa(issue_number: int, request: Request, approved: bool):
     """QA 확인 응답 처리: 종료(approve)→이슈를 닫고 closed, 대기(reject)→pending으로 되돌려 재작업.
-    대기로 돌릴 때는 사유를 이슈 코멘트로 남기고 대기 검토를 다시 시작한다"""
+    대기로 돌릴 때는 사유를 이슈 코멘트로 남기고 개발을 다시 시작한다"""
     from approval import get_approval_queue
 
     body = await common.read_json(request)
@@ -136,7 +136,7 @@ async def _respond_qa(issue_number: int, request: Request, approved: bool):
         "status": "approved" if approved else "rejected"
     })
 
-    # 재작업: 대기 검토를 다시 시작한다
+    # 재작업: 대기를 거쳐 개발을 다시 시작한다 (개발자가 사유를 읽고 고친다)
     if not approved:
         common.start_agent("pending", issue_number, repo)
 

@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import { PRIORITIES, type ApiIssue } from './api';
+import { normalizeStage } from './stages';
 
 // 서버가 WebSocket으로 보내는 "바뀐 내용" 알림 (외부 입력이므로 Zod로 검증)
 const stageMessage = z.object({
   type: z.literal('issue_updated'),
   issue_id: z.number(),
   repo: z.string(),
-  new_stage: z.string()
+  // 이슈 목록과 같은 규칙으로 단계 id를 맞춘다 (옛 단계는 지금 단계로)
+  new_stage: z.string().transform(normalizeStage)
 });
 
 const priorityMessage = z.object({

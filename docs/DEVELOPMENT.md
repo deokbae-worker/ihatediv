@@ -32,15 +32,15 @@ cp .env.example .env
 uvicorn main:app --reload
 ```
 
-### 에이전트 실행기 이미지 (v1.0.0, `docs/REDESIGN.md`)
-개발자(qwen)와 디자이너(gemma)는 OpenCode를 Docker 안에서 돌린다. 이미지가 없으면 옛 방식(파일 전체를 한 번에 씀)으로 돈다.
+### 에이전트 실행기 이미지 (v2.0.0, `docs/REDESIGN.md`)
+개발자(qwen)는 OpenCode를 Docker 안에서 돌린다. 화면 작업과 디자인 기준(`DESIGN.md`) 작성은 브라우저가 든 이미지에서, 나머지는 개발 이미지에서 돈다. 이미지가 없으면 옛 방식(파일 전체를 한 번에 씀)으로 돈다.
 ```bash
 cd agent-server/agent_runner
 docker build -t ihatediv-agent:2.5.1 .                 # 개발자: node 22 + OpenCode 2.5.1
-docker build -t ihatediv-designer:2.5.1 designer/      # 디자이너: Playwright + OpenCode + playwright-mcp
+docker build -t ihatediv-designer:2.5.1 designer/      # 화면 작업용: Playwright + OpenCode + playwright-mcp
 ```
 - LM Studio는 컨테이너에서 `http://host.docker.internal:1234/v1`로 닿는다(`AGENT_LLM_URL`). colima는 홈 폴더만 마운트하므로 작업 폴더는 홈 아래에 둔다.
-- 환경변수: `AGENT_RUNNER=0`(끄기), `AGENT_IMAGE`, `DESIGNER_IMAGE`, `AGENT_TIMEOUT_SECONDS`(기본 2400), `DESIGNER_WORKSPACE_ROOT`(디자이너 전용 클론, 기본 `workspaces-designer/`), `AGENT_RUN_LOGS`(실행 기록, 기본 `agent-server/logs/agent-runs/`), `AGENT_LOAD_RETRY_SECONDS`(모델 적재 실패 뒤 다시 하기 전 대기, 30), `AGENT_CONTEXT_TOKENS`(OpenCode에 알려 줄 문맥 한도, 100000), `AGENT_OUTPUT_TOKENS`(한 번 답의 출력 한도, 8192).
+- 환경변수: `AGENT_RUNNER=0`(끄기), `AGENT_IMAGE`, `DESIGNER_IMAGE`, `AGENT_TIMEOUT_SECONDS`(기본 2400), `DESIGNER_WORKSPACE_ROOT`(디자인 기준 작성용 전용 클론, 기본 `workspaces-designer/`), `AGENT_RUN_LOGS`(실행 기록, 기본 `agent-server/logs/agent-runs/`), `AGENT_LOAD_RETRY_SECONDS`(모델 적재 실패 뒤 다시 하기 전 대기, 30), `AGENT_CONTEXT_TOKENS`(OpenCode에 알려 줄 문맥 한도, 100000. 모든 역할 같음, LM Studio에는 131072로 적재), `AGENT_OUTPUT_TOKENS`(한 번 답의 출력 한도, 8192).
 - colima는 `colima start --memory 8 --disk 60`으로 둔다. 메모리를 크게 주면 LM Studio의 모델에 남는 메모리가 모자라 요청이 거절된다.
 - 테스트(`conftest.py`)는 `AGENT_RUNNER=0`으로 실행기를 끈다.
 
@@ -131,8 +131,12 @@ tail -f logs/watchdog.log               # 확인
 ```
 `logs/watchdog.launchd.log`에 `Operation not permitted`가 보이면 권한이 아직 없는 것이다. 감시 스크립트는 서버를 띄우고 바로 끝나므로 launchd 설정에 `AbandonProcessGroup`을 켜 둔다(끄면 launchd가 띄운 서버까지 함께 종료한다). `start-servers.sh`의 시작·중지는 `/tmp/ihatediv-servers.lock`으로 한 번에 하나만 하며, 감시는 이 잠금이 있으면 그 회차를 건너뛴다.
 
-### 모델 상시 적재 (선택)
-LM Studio는 자동(JIT) 적재 때 앞 모델을 내리므로 기획(gemma)↔개발(qwen) 단계가 바뀔 때마다 모델을 다시 올린다(30초~1분). `agent-server/.env`에 `KEEP_MODELS_LOADED=1`을 적으면 `scripts/ensure-models.sh`가 서버를 켤 때와 감시가 2분마다 돌 때 두 모델을 `lms load`로 명시해 올려 둔다(명시 적재는 자동 내림 규칙을 받지 않음). 두 모델 메모리를 계속 쓰므로 기본은 꺼짐이다(2026-12-15 측정: qwen만 올린 상태에서 여유 메모리 26%).
+### 모델과 preset (v2.0.0)
+모델은 qwen 하나라 단계가 바뀌어도 모델을 바꿔 올리지 않는다(예전 gemma↔qwen 교체는 작업마다 30초~1분). LM Studio에서 한 번 해 둘 것:
+1. qwen4-35b-a3b 모델을 문맥 131072로 적재되게 둔다
+2. 그 모델의 **기본 preset을 `Qwen4 35B A3B`**로 지정한다(My Models → 모델 설정 → preset). 이 preset은 추론 설정(temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰)이라 `lms load`로는 고를 수 없다
+
+서버는 모델을 쓰기 전에 기본 preset이 `LLM_REQUIRED_PRESET`(기본 `Qwen4 35B A3B`)인지 확인하고, 아니면 작업을 멈추고 이슈 코멘트·맥 알림으로 알린다. 다만 LM Studio는 모델 기본 preset을 API 요청에 적용하지 않으므로(2026-12-17 실측: preset 시스템 프롬프트에 넣은 표식이 기본 preset 지정만으로는 응답에 안 나오고, 요청 본문에 `"preset"`을 넣으면 나옴), 서버(`llm/client.py`)와 OpenCode(`opencode.json`의 `extraBody`)가 모든 요청 본문에 `"preset": "Qwen4 35B A3B"`를 싣고 temperature는 따로 보내지 않는다.
 
 ### API 인증
 `/api/*`는 `X-API-Key` 헤더가 필요하다(서버 `.env`의 `IHATEDIV_API_KEY`). 운영에서는 Caddy가 붙이므로 브라우저는 키를 모른다.

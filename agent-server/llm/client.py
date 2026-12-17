@@ -13,6 +13,7 @@ import json
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from openai import AsyncOpenAI, APIError, APITimeoutError, RateLimitError
 from typing import List, Dict, Optional, Tuple
 from logger import get_logger
@@ -45,25 +46,96 @@ def with_today(messages: List[Dict[str, str]]) -> List[Dict[str, str]]:
     return [{"role": "system", "content": note.strip()}, *messages]
 
 
-# 모델을 쓰는 모든 일(LLM 호출, OpenCode 실행)이 함께 쓰는 잠금. 64GB 맥에 두 모델이 함께 올라가지 못해
-# 기획 모델과 개발 모델을 동시에 부르면 LM Studio의 모델 적재가 중단된다 (OpenCode 실행기는 스레드에서 잡는다)
+# 모델을 쓰는 모든 일(LLM 호출, OpenCode 실행)이 함께 쓰는 잠금. LM Studio는 병렬 1로 올라와 있어
+# 동시에 보내도 차례로 처리될 뿐이고, 개발과 PR 수정이 겹치면 서로 느려진다 (OpenCode 실행기는 스레드에서 잡는다)
 MODEL_LOCK = threading.Lock()
 
 
 def free_other_models(model: str) -> None:
-    """다른 모델이 올라와 있으면 내린다. 64GB 맥에 gemma(15.6GB)와 qwen(32GB)이 함께 못 올라가
-    LM Studio가 새 모델 적재를 중단하는 일이 있었다(CineHouse #9 두 번째 실패). lms가 없거나 실패하면 그냥 넘어간다"""
+    """다른 모델이 올라와 있으면 내린다. 모델은 qwen 하나지만 대표가 직접 다른 모델을 올려 둔 채면
+    메모리가 모자라 적재가 중단될 수 있다(CineHouse #9). lms가 없거나 실패하면 그냥 넘어간다"""
     if os.getenv("LLM_FREE_OTHER_MODELS", "1") == "0":
         return
-    lms = shutil.which("lms") or os.path.expanduser("~/.lmstudio/bin/lms")
     try:
-        out = subprocess.run([lms, "ps", "--json"], capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run([_lms(), "ps", "--json"], capture_output=True, text=True, timeout=30).stdout
         loaded = [m.get("identifier") or m.get("modelKey") or "" for m in json.loads(out or "[]")]
         if any(name != model for name in loaded):
-            subprocess.run([lms, "unload", "--all"], capture_output=True, timeout=120)
+            subprocess.run([_lms(), "unload", "--all"], capture_output=True, timeout=120)
             logger.info(f"다른 모델을 내렸습니다({', '.join(loaded)}) → {model}")
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         logger.warning(f"모델 정리를 하지 못했습니다(그대로 진행): {e}")
+
+
+# 모델은 이 추론 preset을 LM Studio의 기본 preset으로 지정해 두고 쓴다 (v2.0.0 대표 결정. 생각 길이 상한 1024토큰 등).
+# preset은 추론 설정이라 lms load로 고를 수 없어, 쓰기 전에 지정돼 있는지 확인만 한다. 빈 값이면 확인하지 않는다
+def required_preset() -> str:
+    """확인할 preset 이름 (매번 읽어 테스트·운영 중에도 바꿀 수 있게)"""
+    return os.getenv("LLM_REQUIRED_PRESET", "Qwen4 35B A3B")
+
+LMSTUDIO_HOME = Path(os.getenv("LMSTUDIO_HOME", "~/.lmstudio")).expanduser()
+_PRESET_CACHE_SECONDS = 60
+_preset_cache: Dict[str, Tuple[float, str]] = {}
+
+
+def _lms() -> str:
+    return shutil.which("lms") or os.path.expanduser("~/.lmstudio/bin/lms")
+
+
+def _default_preset_of(model: str) -> Optional[str]:
+    """LM Studio에서 이 모델에 지정된 기본 preset 값(없으면 빈 문자열). 모델을 찾지 못하면 None"""
+    out = subprocess.run([_lms(), "ls", "--json"], capture_output=True, text=True, timeout=30).stdout
+    path = next((m.get("path") for m in json.loads(out or "[]") if model in (m.get("modelKey"), m.get("path"))), None)
+    if not path:
+        return None
+    config = LMSTUDIO_HOME / ".internal" / "user-concrete-model-default-config" / f"{path}.json"
+    if not config.is_file():
+        return ""
+    return str(json.loads(config.read_text(encoding="utf-8")).get("preset") or "")
+
+
+def _preset_names() -> Dict[str, str]:
+    """preset 식별자 → 이름 (예: @local:qwen4-35-b-a3-b → Qwen4 35B A3B)"""
+    names = {}
+    for f in (LMSTUDIO_HOME / "config-presets").glob("*.preset.json"):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            names[d.get("identifier", "")] = d.get("name", "")
+        except (OSError, ValueError):
+            continue
+    return names
+
+
+def preset_problem(model: str) -> str:
+    """모델의 기본 preset이 정해진 것(required_preset)인지 확인한다. 문제가 있으면 사유, 괜찮으면 빈 문자열 (1분 동안 결과를 기억)"""
+    required = required_preset()
+    if not required:
+        return ""
+    cached = _preset_cache.get(model)
+    if cached and time.time() - cached[0] < _PRESET_CACHE_SECONDS:
+        return cached[1]
+    try:
+        current = _default_preset_of(model)
+        if current is None:
+            problem = f"LM Studio에서 모델 `{model}`을 찾지 못했어요."
+        elif current in (required, *(k for k, v in _preset_names().items() if v == required)):
+            problem = ""
+        else:
+            # 지정이 안 됐거나 다른 preset이면 멈춘다 (온도·생각 길이 상한이 달라 결과·시간이 달라진다)
+            problem = (f"LM Studio에서 모델 `{model}`의 기본 preset이 `{required}`이 아니에요"
+                       f"(지금: `{_preset_names().get(current, current) or '없음'}`). My Models에서 기본 preset을 지정한 뒤 카드를 다시 옮겨 주세요.")
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        problem = f"LM Studio 설정을 읽지 못해 preset을 확인할 수 없어요: {e}"
+    _preset_cache[model] = (time.time(), problem)
+    return problem
+
+
+def ensure_preset(model: str) -> None:
+    """preset이 맞지 않으면 대표에게 알리고 예외로 멈춘다 (호출한 단계가 실패 코멘트를 남긴다)"""
+    problem = preset_problem(model)
+    if problem:
+        import mac_notify
+        mac_notify.notify("모델 preset 확인 필요", problem, key="preset")
+        raise RuntimeError(problem)
 
 
 async def hold_model_lock() -> None:
@@ -75,8 +147,8 @@ async def hold_model_lock() -> None:
 class LLMClient:
     """LLM API 클라이언트 (재시도 로직 포함)"""
 
-    # 모든 LLM 호출을 한 번에 하나씩 보낸다. LM Studio는 JIT로 모델을 바꿔 올리는데,
-    # 대기열 작업(기획 모델)과 PR 수정(개발 모델)이 동시에 다른 모델을 부르면 적재가 중단되어 실패한다.
+    # 모든 LLM 호출을 한 번에 하나씩 보낸다. LM Studio는 병렬 1이라 겹쳐 보내도 빨라지지 않고,
+    # 대기열 작업과 PR 수정이 겹치면 응답이 섞여 늦어진다.
     # 잠금은 이벤트 루프마다 따로 만든다 (테스트처럼 루프가 바뀌어도 안전하게)
     _lock: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = None
 
@@ -111,7 +183,10 @@ class LLMClient:
         """채팅 완료 (지수 백오프 재시도)"""
         if model is None:
             model = os.getenv("DEFAULT_MODEL", "qwen2.5-coder-32b")
-        
+        # 정해진 preset으로만 쓴다 (아니면 예외로 멈추고 호출한 단계가 이슈에 사유를 남긴다). 확인을 끈 경우는 건너뛴다
+        if required_preset():
+            await asyncio.to_thread(ensure_preset, model)
+
         last_error = None
         
         for attempt in range(self.max_retries):
@@ -154,14 +229,18 @@ class LLMClient:
     
     async def _stream(self, model: str, messages: List[Dict[str, str]]) -> str:
         """응답을 조각으로 받아 본문을 모은다. 본문 없이 생각만 think_limit초를 넘기면 끊고 빈 문자열을 돌려준다"""
+        preset = required_preset()
+        # LM Studio는 모델 기본 preset을 API 요청에 적용하지 않고 요청 본문의 preset만 따른다(2026-12-17 실측).
+        # preset을 실으면 샘플링 값도 preset을 따르도록 temperature는 보내지 않는다
+        sampling = {"extra_body": {"preset": preset}} if preset else {"temperature": self.temperature}
         stream = await self.client.chat.completions.create(
             model=model,
             messages=with_today(messages),
-            temperature=self.temperature,
             max_tokens=self.max_tokens,
             stream=True,
             # 로컬 모델은 JIT 로드(수십 초)와 긴 답변(수 분)이 있어 넉넉히 둔다. 환경변수로 조절
             timeout=self.timeout,
+            **sampling,
         )
         parts: List[str] = []
         finish = None

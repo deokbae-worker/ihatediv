@@ -38,8 +38,15 @@ function App() {
   // 점검 탭은 처음 열 때 불러온다: 한 번 열기 전까지는 슬라이드만 비워 둔다
   const [inspectOpened, setInspectOpened] = useState(() => tabFromHash() === 'inspect');
 
+  // 지금 탭 (스와이프 콜백처럼 옛 렌더의 함수가 불려도 최신 탭과 비교하려고 ref로 둔다)
+  const tabRef = useRef<TabId>(tab);
+
   // 탭을 바꾸면 주소도 바꿔 둔다 (뒤로 가기·새로고침에도 유지). 스와이프로 바뀐 경우에도 이 함수를 거친다
   const selectTab = (next: TabId, focus = false) => {
+    // 탭이 실제로 바뀌면 새 탭의 맨 위(탭 바로 아래)로 즉시 옮긴다.
+    // 긴 현황 중간에서 짧은 점검으로 넘기면 높이가 줄며 화면이 위로 미끄러지는 모션이 보였다(대표 요청으로 없앰)
+    if (next !== tabRef.current && window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' });
+    tabRef.current = next;
     setTab(next);
     if (next === 'inspect') setInspectOpened(true);
     window.history.replaceState(window.history.state, '', next === 'status' ? window.location.pathname : '#inspect');

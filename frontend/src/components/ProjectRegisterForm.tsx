@@ -13,7 +13,7 @@ interface ProjectRegisterFormProps {
   onCreated: (repo: string) => void;
 }
 
-/** 등록 창의 프로젝트 탭: 저장소를 새로 만들고, 양식으로 AGENTS.md를 만든 뒤 문서·기획·디자인·개발까지 서버가 자동으로 진행한다 */
+/** 등록 창의 프로젝트 탭: 저장소를 새로 만들고, 양식으로 AGENTS.md를 만든 뒤 문서·디자인 기준·개발·배포까지 서버가 자동으로 진행한다 */
 export function ProjectRegisterForm({ onCancel, onCreated }: ProjectRegisterFormProps) {
   const [name, setName] = useState('');
   const [isPrivate, setIsPrivate] = useState(false);
@@ -51,11 +51,6 @@ export function ProjectRegisterForm({ onCancel, onCreated }: ProjectRegisterForm
 
   return (
     <form onSubmit={handleSubmit} className="p-4 space-y-4" noValidate>
-      <p className="text-xs text-crt-dim leading-relaxed">
-        저장소를 새로 만들고, 고른 기술 스택으로 개발 뼈대와 <code>AGENTS.md</code>를 만든 뒤 ROADMAP·기본 문서를 작성하고,
-        ROADMAP을 작은 작업으로 나눠 디자인 기준부터 기획 → 디자인 → 개발까지 자동으로 진행합니다.
-      </p>
-
       <div>
         <label htmlFor="project-name" className="block text-sm text-crt-dim mb-1">저장소 이름</label>
         <input

@@ -95,6 +95,9 @@ class WorkspaceManager:
         """저장소 클론 또는 최신화 (원격의 기본 브랜치 기준: main이 아닐 수도 있다)"""
         path = self.root / owner / name
         if path.exists() and (path / ".git").exists():
+            # 충돌 해결이 도중에 실패해 병합 중으로 남았으면 먼저 취소한다 (그대로 두면 checkout이 실패한다)
+            if (path / ".git" / "MERGE_HEAD").exists():
+                self.abort_merge(path)
             _run(["git", "fetch", "origin"], path)
             base = self.default_branch(path)
             _run(["git", "checkout", base], path)
@@ -136,6 +139,29 @@ class WorkspaceManager:
         """원격에 올라간 브랜치를 받아 그 상태로 이동 (PR 수정 라운드용: 로컬 변경은 버린다)"""
         _run(["git", "fetch", "origin", branch], repo_path)
         _run(["git", "checkout", "-B", branch, f"origin/{branch}"], repo_path)
+
+    def merge_default(self, repo_path: Path) -> List[str]:
+        """최신 기본 브랜치를 지금 브랜치에 합친다. 충돌한 파일 목록을 돌려준다(없으면 []).
+        충돌하면 충돌 표시를 파일에 남겨 둔다: 개발자가 해결한 뒤 commit_changes가 병합 커밋으로 마무리한다"""
+        default = self.default_branch(repo_path)
+        _run(["git", "fetch", "origin", default], repo_path)
+        name = os.getenv("AGENT_GIT_NAME") or "deokbae-worker"
+        email = os.getenv("AGENT_GIT_EMAIL") or AGENT_NOREPLY_EMAIL
+        merged = subprocess.run(
+            ["git", "-c", f"user.name={name}", "-c", f"user.email={email}", "merge", "--no-edit", f"origin/{default}"],
+            cwd=str(repo_path), capture_output=True, text=True, timeout=300,
+        )
+        if merged.returncode == 0:
+            return []
+        conflicts = [p for p in _run(["git", "diff", "--name-only", "--diff-filter=U"], repo_path).splitlines() if p]
+        if not conflicts:
+            # 충돌이 아닌 실패(원격 오류 등)는 그대로 알린다
+            raise RuntimeError(f"기본 브랜치 합치기 실패: {merged.stderr.strip()[:300]}")
+        return conflicts
+
+    def abort_merge(self, repo_path: Path) -> None:
+        """진행 중인 합치기를 취소하고 합치기 전 상태로 되돌린다"""
+        _run(["git", "merge", "--abort"], repo_path)
 
     def _branch_exists(self, repo_path: Path, branch: str) -> bool:
         """브랜치 존재 여부 확인"""

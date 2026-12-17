@@ -1,5 +1,6 @@
 """
-에이전트 실행기: 개발자(qwen)를 OpenCode로 돌려, 작업 폴더 사본에서 직접 읽고·고치고·명령을 실행하게 한다.
+에이전트 실행기: 개발자(qwen 하나)를 OpenCode로 돌려, 작업 폴더 사본에서 직접 읽고·고치고·명령을 실행하게 한다.
+화면 작업과 디자인 기준 작성은 브라우저가 든 이미지에서 돌려 디자인 레퍼런스를 직접 열고 캡처해 보게 한다(v2.0.0).
 
 대표가 OpenCode로 하던 방식 그대로다(docs/REDESIGN.md). 모델이 맥에서 명령을 실행하지 않도록 Docker 안에서만 돌리고,
 작업 폴더는 깨끗한 사본(.git·.env* 제외)으로만 넘긴다. 끝나면 바뀐·새·지운 파일만 작업 폴더로 가져온다.
@@ -11,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -19,15 +21,17 @@ from typing import List
 
 import local_check
 import policy
-from llm.client import MODEL_LOCK, free_other_models
+from llm.client import MODEL_LOCK, ensure_preset, free_other_models, required_preset
 from logger import get_logger
 
 logger = get_logger("agent_runner")
 
 IMAGE = os.getenv("AGENT_IMAGE", "ihatediv-agent:2.5.1")
-# 브라우저가 든 디자이너 이미지를 쓰는 역할 (designer: 디자인 기준·지시, reviewer: 완성 화면 검수)
-DESIGNER_ROLES = ("designer", "reviewer")
-# 디자이너(gemma) 이미지: 브라우저와 Playwright MCP가 들어 있어 레퍼런스·완성 화면을 직접 열고 캡처해서 본다
+# 브라우저가 든 이미지를 쓰는 역할 (designer: 준비 단계의 디자인 기준 작성, screen: 레퍼런스를 보며 하는 화면 작업 개발)
+BROWSER_ROLES = ("designer", "screen")
+# 개발하는 역할 (헤맴 바로잡기와 끼어들기 대상)
+DEVELOPER_ROLES = ("developer", "screen")
+# 브라우저 이미지: Playwright MCP가 들어 있어 화면 작업·디자인 기준 작성에서 레퍼런스를 직접 열고 캡처해서 본다 (환경변수 이름은 호환을 위해 그대로)
 DESIGNER_IMAGE = os.getenv("DESIGNER_IMAGE", "ihatediv-designer:2.5.1")
 # 컨테이너에서 맥의 LM Studio에 닿는 주소
 LLM_URL = os.getenv("AGENT_LLM_URL", "http://host.docker.internal:1234/v1")
@@ -43,7 +47,6 @@ _UNUSED_TOOLS = ("webfetch", "websearch", "subagent", "task", "todowrite", "todo
 # OpenCode에 알려 줄 문맥 한도(토큰). 너무 작으면 요약이 잦아 파일을 다시 읽느라 느려지고(60000에서 확인),
 # 너무 크면 LM Studio가 메모리 부족으로 거절한다(88k에서 colima 16GB일 때). colima 8GB 기준 100000
 CONTEXT_TOKENS = int(os.getenv("AGENT_CONTEXT_TOKENS", "100000"))
-DESIGNER_CONTEXT_TOKENS = int(os.getenv("DESIGNER_CONTEXT_TOKENS", "30000"))
 # 한 번 답의 출력 한도(생각 포함). qwen이 본문 없이 생각만 한도까지 이어 가는 일이 있어(리허설 #11, 16384토큰에 약 5분)
 # 짧게 둔다. 한도에 닿으면 OpenCode가 "작게 나눠 하라"며 이어서 진행한다
 OUTPUT_TOKENS = int(os.getenv("AGENT_OUTPUT_TOKENS", "8192"))
@@ -57,15 +60,34 @@ class RunResult:
     ok: bool
     summary: str
     changed: List[str] = field(default_factory=list)
-    # 에이전트가 /task/result.md에 남긴 글 (디자인 지시·검수 결과처럼 파일이 아닌 결과)
+    # 에이전트가 /task/result.md에 남긴 글 (디자인 기준처럼 파일이 아닌 결과)
     result: str = ""
+    # 중요도 높은 이슈에 양보하려고 도중에 멈췄는지 (그때까지 바꾼 파일은 changed에 있다)
+    preempted: bool = False
+
+
+# 중요도 높은 이슈가 왔다는 신호: 지금 도는 개발(첫 구현) 실행을 멈추게 한다. 오케스트레이터가 켜고, 다음 작업을 꺼낼 때 끈다
+# (실행 시작 때 끄면 모델 잠금을 기다리는 사이에 온 신호를 놓친다)
+_PREEMPT = threading.Event()
+# 끼어들기 신호를 확인하는 간격(초). 헤맴 확인(STEER_POLL_SECONDS)보다 짧게 둬 몇 초 안에 멈춘다
+PREEMPT_POLL_SECONDS = float(os.getenv("AGENT_PREEMPT_POLL_SECONDS", "5"))
+
+
+def request_preempt() -> None:
+    """지금 하는 개발 작업의 구현 실행에 멈추라고 알린다"""
+    _PREEMPT.set()
+
+
+def clear_preempt() -> None:
+    """끼어들기 신호를 지운다 (오케스트레이터가 다음 작업을 시작할 때)"""
+    _PREEMPT.clear()
 
 
 def enabled(role: str = "developer") -> bool:
     """실행기를 쓸 수 있는지 (끄지 않았고, Docker와 그 역할의 이미지가 있다)"""
     if os.getenv("AGENT_RUNNER", "1") == "0" or not shutil.which("docker"):
         return False
-    image = DESIGNER_IMAGE if role in DESIGNER_ROLES else IMAGE
+    image = DESIGNER_IMAGE if role in BROWSER_ROLES else IMAGE
     try:
         return subprocess.run(["docker", "image", "inspect", image], capture_output=True, timeout=30).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
@@ -74,7 +96,7 @@ def enabled(role: str = "developer") -> bool:
 
 def opencode_config(model: str, role: str = "developer") -> dict:
     """OpenCode 설정: LM Studio 모델, 읽기·쓰기·명령 허용, commit·push 거부 (커밋·푸시는 서버가 한다).
-    디자이너에게는 브라우저 도구를 준다. 코드 모드를 끄면 모델이 도구를 직접 부른다(켜면 gemma가 도구 사용법을 헷갈렸다)"""
+    브라우저 역할에는 브라우저 도구를 준다. 코드 모드를 끄면 모델이 도구를 직접 부른다(켜면 모델이 도구 사용법을 헷갈린 적이 있다)"""
     cfg = {
         "$schema": "https://opencode.ai/config.json",
         "model": f"lmstudio/{model}",
@@ -92,10 +114,12 @@ def opencode_config(model: str, role: str = "developer") -> dict:
         # LM Studio가 메모리 부족으로 요청을 계속 거절했다, 리허설)
         "compaction": {"auto": True},
     }
-    # gemma는 LM Studio에서 문맥 32768로 올라온다(lms ps). 그보다 크게 알려 주면 요약 전에 모델이 넘친다
-    context = DESIGNER_CONTEXT_TOKENS if role in DESIGNER_ROLES else CONTEXT_TOKENS
-    cfg["providers"]["lmstudio"]["models"] = {model: {"limit": {"context": context, "input": context, "output": OUTPUT_TOKENS}}}
-    if role in DESIGNER_ROLES:
+    # 모델은 qwen 하나(LM Studio 문맥 131072)라 역할과 관계없이 같은 한도를 알린다
+    cfg["providers"]["lmstudio"]["models"] = {model: {"limit": {"context": CONTEXT_TOKENS, "input": CONTEXT_TOKENS, "output": OUTPUT_TOKENS}}}
+    # LM Studio는 모델 기본 preset을 API 요청에 적용하지 않아(2026-12-17 실측) OpenCode가 보내는 요청마다 preset을 싣는다
+    if preset := required_preset():
+        cfg["providers"]["lmstudio"]["settings"]["extraBody"] = {"preset": preset}
+    if role in BROWSER_ROLES:
         cfg["mcp"] = {"servers": {"playwright": {
             "type": "local", "codemode": False,
             "command": ["playwright-mcp", "--headless", "--no-sandbox", "--browser", "chromium", "--output-dir", "/task/shots"],
@@ -108,25 +132,13 @@ NUDGE = ("아직 결과가 없습니다. 캡처를 찍었다면 /task/shots/ 아
          "지시한 결과를 한국어로 /task/result.md에 저장한 뒤 마지막 답변으로도 그대로 출력하세요.")
 
 
-# 검수용 개발 서버에 줄 가짜 환경변수: .env.example에서 값이 빈 변수만 골라 이름에 URL이 들어가면 주소 모양, 나머지는 dummy로 채운다.
-# 실제 키가 없는 컨테이너에서 앱이 "환경변수 없음" 오류 화면만 보여 검수가 결과를 못 쓴 일이 있다(CineHouse 마지막 검수)
-DUMMY_ENV = (
-    "[ -f .env.example ] && export $(sed -nE "
-    "-e 's#^([A-Za-z_][A-Za-z0-9_]*URL[A-Za-z0-9_]*)=$#\\1=https://example.com#p' "
-    "-e 's#^([A-Za-z_][A-Za-z0-9_]*)=$#\\1=dummy#p' .env.example) || true"
-)
-
-
 def run_script(pm: str, role: str = "developer") -> str:
     """컨테이너 안에서 돌릴 순서: 기준 커밋(에이전트가 git diff로 자기 변경을 보게) → 의존성 설치 → OpenCode.
-    디자이너는 result.md도 DESIGN.md도 없이 끝나면 같은 세션을 한 번 이어서 결과를 요구한다"""
+    디자인 기준 작성(designer)은 result.md도 DESIGN.md도 없이 끝나면 같은 세션을 한 번 이어서 결과를 요구한다"""
     nudge = [
         '[ -f /task/result.md ] || [ -n "$(git status --porcelain docs/DESIGN.md)" ] || '
         f'opencode run --continue "{NUDGE}" >>/task/out.log 2>&1',
-    ] if role in DESIGNER_ROLES else []
-    # 검수는 앱이 떠 있어야 한다. 모델이 직접 띄우다 헤맨 적이 있어(리허설) 의존성 설치 뒤 서버가 먼저 띄운다
-    # 키가 없는 컨테이너에서도 화면이 뜨도록 빈 환경변수를 가짜 값으로 채운 뒤 띄운다
-    serve = [DUMMY_ENV, f"nohup {pm} run dev >/tmp/dev.log 2>&1 &", "sleep 8"] if role == "reviewer" else []
+    ] if role == "designer" else []
     return "\n".join([
         "cd /app",
         "git init -q && git add -A && git commit -qm base",
@@ -134,7 +146,6 @@ def run_script(pm: str, role: str = "developer") -> str:
         "ln -sfn /task /app/task && echo task >> .git/info/exclude",
         "corepack enable >/dev/null 2>&1 || true",
         f"{local_check.INSTALL[pm]} >/task/install.log 2>&1 || echo '의존성 설치 실패(에이전트가 직접 고친다)' >>/task/out.log",
-        *serve,
         # OpenCode를 띄워 두고, 서버가 /task/steer에 바로잡는 지시를 남기면 지금 실행을 멈추고 같은 대화를 그 지시로 이어 간다
         # (사람이 OpenCode를 보다가 헤매면 끊고 방향을 잡아 주는 것과 같다)
         'opencode run "$(cat /task/task.txt)" >>/task/out.log 2>&1 &',
@@ -218,17 +229,21 @@ def apply_back(staged: Path, repo_path: Path) -> List[str]:
     return sorted(set(changed))
 
 
-def run(repo_path: Path, task: str, model: str, role: str = "developer") -> RunResult:
-    """작업 하나를 OpenCode로 돌리고 변경을 작업 폴더에 반영한다 (role: developer=qwen 구현, designer=gemma 디자인·검수).
+def run(repo_path: Path, task: str, model: str, role: str = "developer", preemptible: bool = False) -> RunResult:
+    """작업 하나를 OpenCode로 돌리고 변경을 작업 폴더에 반영한다
+    (role: developer=구현, screen=레퍼런스를 보며 하는 화면 구현, designer=디자인 기준 작성. 모델은 모두 qwen).
+    preemptible=True(개발 작업의 첫 구현)면 중요도 높은 이슈가 왔을 때 도중에 멈춘다(PR 수정 등은 멈추지 않는다).
     모델을 쓰는 다른 일과 겹치지 않게 MODEL_LOCK을 잡고, 모델 적재가 실패하면 한 번 다시 한다"""
+    # 정해진 preset이 아니면 시작하지 않는다 (예외: 호출한 단계가 사유를 이슈에 남긴다)
+    ensure_preset(model)
     with MODEL_LOCK:
         free_other_models(model)
-        result = _run_once(repo_path, task, model, role)
+        result = _run_once(repo_path, task, model, role, preemptible)
         if not result.ok and _LOAD_FAILED in result.summary:
             logger.warning(f"모델 적재 실패로 다시 실행합니다({role})")
             time.sleep(LOAD_RETRY_SECONDS)
             free_other_models(model)
-            result = _run_once(repo_path, task, model, role)
+            result = _run_once(repo_path, task, model, role, preemptible)
     return result
 
 
@@ -260,22 +275,30 @@ def detect_stray(lines: List[str], idle_seconds: float, elapsed: float, used: se
     return next((key for key, hit in checks if hit and key not in used), "")
 
 
-def _watch(cmd: List[str], cfg: Path, role: str) -> bool:
-    """컨테이너를 돌리며 실행 기록을 읽어 헤매면 바로잡는 지시를 남긴다(개발자만, 최대 2번). 시간 안에 끝났으면 True"""
+def _watch(cmd: List[str], cfg: Path, role: str, preemptible: bool = False) -> str:
+    """컨테이너를 돌리며 실행 기록을 읽어 헤매면 바로잡는 지시를 남긴다(개발자만, 최대 2번).
+    결과: "done"(끝남), "timeout"(시간 초과), "preempted"(중요도 높은 이슈에 양보하려고 멈춤)"""
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    start = last_write = time.time()
+    start = last_write = last_steer = time.time()
     writes, used = 0, set()
     while True:
         try:
-            proc.wait(timeout=STEER_POLL_SECONDS)
-            return True
+            proc.wait(timeout=PREEMPT_POLL_SECONDS)
+            return "done"
         except subprocess.TimeoutExpired:
             pass
         now = time.time()
         if now - start > TIMEOUT_SECONDS:
             proc.kill()
-            return False
-        if role != "developer" or len(used) >= MAX_STEERS or (cfg / "steer").exists():
+            return "timeout"
+        if preemptible and _PREEMPT.is_set():
+            proc.kill()
+            return "preempted"
+        # 헤맴 확인은 실행 기록을 읽으므로 끼어들기 확인보다 드물게 한다
+        if now - last_steer < STEER_POLL_SECONDS:
+            continue
+        last_steer = now
+        if role not in DEVELOPER_ROLES or len(used) >= MAX_STEERS or (cfg / "steer").exists():
             continue
         log = _ANSI.sub("", (cfg / "out.log").read_text(encoding="utf-8", errors="replace")) if (cfg / "out.log").exists() else ""
         lines = [l.strip() for l in log.splitlines() if _TOOL_LINE.match(l)]
@@ -302,7 +325,7 @@ def _cleanup_stale(folder: Path) -> None:
             pass
 
 
-def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
+def _run_once(repo_path: Path, task: str, model: str, role: str, preemptible: bool = False) -> RunResult:
     _cleanup_stale(repo_path.parent)
     staged = local_check.stage_source(repo_path)
     cfg = repo_path.parent / f".agent-cfg-{uuid.uuid4().hex[:8]}"
@@ -319,14 +342,15 @@ def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
                "-v", f"{(cfg / 'opencode.json').resolve()}:/root/.config/opencode/opencode.json:ro"]
         for volume in local_check.CACHE_VOLUMES:
             cmd += ["-v", volume]
-        cmd += [DESIGNER_IMAGE if role in DESIGNER_ROLES else IMAGE, "sh", "/task/run.sh"]
-        timed_out = not _watch(cmd, cfg, role)
-        if timed_out:
-            # 시간이 다 돼도 그때까지 한 작업은 버리지 않는다 (CineHouse #9: 40분 작업을 통째로 버림).
-            # 가져온 변경은 푸시 전 검사를 거치고, 실패하면 수정 라운드가 그 코드에서 이어 간다
+        cmd += [DESIGNER_IMAGE if role in BROWSER_ROLES else IMAGE, "sh", "/task/run.sh"]
+        outcome = _watch(cmd, cfg, role, preemptible)
+        timed_out, preempted = outcome == "timeout", outcome == "preempted"
+        if timed_out or preempted:
+            # 시간이 다 되거나 양보해도 그때까지 한 작업은 버리지 않는다 (CineHouse #9: 40분 작업을 통째로 버림).
+            # 시간 초과면 푸시 전 검사가, 양보면 그 이슈의 브랜치 보관이 이 변경을 이어받는다
             subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=60)
         log = _ANSI.sub("", (cfg / "out.log").read_text(encoding="utf-8", errors="replace")) if (cfg / "out.log").exists() else ""
-        exit_code = (cfg / "exit").read_text().strip() if (cfg / "exit").exists() else ("시간 초과" if timed_out else "없음")
+        exit_code = (cfg / "exit").read_text().strip() if (cfg / "exit").exists() else ("시간 초과" if timed_out else "양보" if preempted else "없음")
         # 실행 기록은 임시 폴더와 함께 지워지므로 따로 남긴다 (실패 원인을 나중에 볼 수 있게)
         RUN_LOGS.mkdir(parents=True, exist_ok=True)
         install = (cfg / "install.log").read_text(encoding="utf-8", errors="replace")[-3000:] if (cfg / "install.log").exists() else ""
@@ -341,7 +365,9 @@ def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
         summary = log[-LOG_TAIL_CHARS:]
         if timed_out:
             summary = f"에이전트가 {TIMEOUT_SECONDS // 60}분 안에 끝내지 못했습니다(그때까지 바꾼 파일 {len(changed)}개는 가져옴).\n{summary}"
-        return RunResult(ok, summary, changed, result)
+        if preempted:
+            summary = f"중요도 높은 이슈에 양보하려고 멈췄습니다(그때까지 바꾼 파일 {len(changed)}개는 가져옴).\n{summary}"
+        return RunResult(ok, summary, changed, result, preempted)
     finally:
         shutil.rmtree(staged, ignore_errors=True)
         shutil.rmtree(cfg, ignore_errors=True)

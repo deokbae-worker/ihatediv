@@ -1,5 +1,5 @@
 """
-ihatediv Delivery (개발 및 배포 단계의 PR 감시)
+ihatediv Delivery (배포 단계의 PR 감시)
 
 개발 에이전트가 PR을 올린 뒤 이 모듈이 이어받는다.
 1. CI 결과와 CodeRabbit 리뷰가 나올 때까지 기다린다.
@@ -68,6 +68,14 @@ def important_feedback(feedback: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 # 충돌 때문에 기본 브랜치를 합쳐 넣는 최대 횟수 (감시 한 번에)
 MAX_BRANCH_UPDATES = 2
 
+# GitHub가 자동으로 합치지 못하는 충돌: 개발 에이전트가 PR 브랜치에 기본 브랜치를 합쳐 충돌을 직접 해결한다.
+# 개발 에이전트는 이 표시로 "충돌 해결 요청"임을 알아본다
+CONFLICT_MARKER = "[충돌]"
+CONFLICT_REQUEST = (
+    f"{CONFLICT_MARKER} 이 PR이 기본 브랜치와 충돌해 CI가 돌지 않아요. 기본 브랜치를 합쳐 둔 상태이니, "
+    "충돌 표시가 남은 파일에서 양쪽 변경을 모두 살려 합치고 검사를 통과시키세요."
+)
+
 
 @dataclass
 class DeliveryResult:
@@ -115,19 +123,28 @@ class DeliveryPipeline:
         seen: Set[int] = set()  # 이미 반영한 CodeRabbit 코멘트 (같은 지적을 다시 고치지 않도록)
         ci_requested = False    # CI 구축을 한 번 요청했는지
         branch_updates = 0      # 충돌 때문에 기본 브랜치를 합쳐 넣은 횟수
+        conflict_fixed = False  # 개발자에게 충돌 해결을 한 번 맡겼는지
 
         for round_no in range(min(start_round, cfg["max_fix_rounds"]), cfg["max_fix_rounds"] + 1):
             # 사용자가 카드를 다른 단계로 옮겼다면 더 진행하지 않는다
             if self._is_active and not await self._is_active():
-                return DeliveryResult(False, "이슈가 개발 및 배포 단계를 벗어나 감시를 멈췄어요", round_no, aborted=True)
+                return DeliveryResult(False, "이슈가 배포 단계를 벗어나 감시를 멈췄어요", round_no, aborted=True)
 
             # 기본 브랜치와 충돌하면 GitHub가 PR의 CI를 아예 돌리지 않는다: 먼저 기본 브랜치를 합쳐 넣는다
             info = await asyncio.to_thread(self.github.get_pr_info, repo, pr_number)
             if info.get("mergeable") is False and not info.get("merged"):
-                if branch_updates >= MAX_BRANCH_UPDATES or not await asyncio.to_thread(self.github.update_pr_branch, repo, pr_number):
-                    return DeliveryResult(False, "기본 브랜치와 충돌해 CI가 돌지 않고, 자동으로 합칠 수도 없어 멈췄어요", round_no)
-                branch_updates += 1
-                await self._say("기본 브랜치와 충돌해 CI가 돌지 않아, 기본 브랜치를 PR에 합쳐 넣었어요. CI를 다시 기다리고 있어요.")
+                if branch_updates < MAX_BRANCH_UPDATES and await asyncio.to_thread(self.github.update_pr_branch, repo, pr_number):
+                    branch_updates += 1
+                    await self._say("기본 브랜치와 충돌해 CI가 돌지 않아, 기본 브랜치를 PR에 합쳐 넣었어요. CI를 다시 기다리고 있어요.")
+                else:
+                    # 같은 줄을 양쪽에서 고쳐 자동으로 못 합치면, 한 번은 개발자가 기본 브랜치를 합쳐 직접 해결한다
+                    if conflict_fixed:
+                        return DeliveryResult(False, "기본 브랜치와 충돌해 CI가 돌지 않고, 개발자가 합쳐 봐도 충돌이 남아 멈췄어요", round_no)
+                    conflict_fixed = True
+                    await self._say("기본 브랜치와 같은 곳을 고쳐 자동으로 합칠 수 없어, 개발자가 기본 브랜치를 합쳐 충돌을 해결하고 있어요.")
+                    if not await self.fixer(repo, branch, issue_number, [CONFLICT_REQUEST], []):
+                        return DeliveryResult(False, "기본 브랜치와의 충돌을 해결하거나 푸시하지 못했어요", round_no)
+                    continue
 
             checks = await self._wait_for_checks(repo, pr_number)
             if checks.get("merged"):

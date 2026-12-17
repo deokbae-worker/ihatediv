@@ -89,10 +89,14 @@ def report(repo: str, started: str, issues: list, outcome: str, items_goal: int)
     items = sorted((i for i in issues if ITEM_RE.search(i.get("body") or "")),
                    key=lambda i: int(ITEM_RE.search(i["body"]).group(2)))[:items_goal]
     if items:
-        lines += ["## ROADMAP 작업", "", "| 순서 | 이슈 | 제목 | 첫 코멘트 → 종료 | 모델 수정 | 결과 |", "|---|---|---|---|---|---|"]
+        lines += ["## ROADMAP 작업", "", "| 순서 | 이슈 | 제목 | 시작 → 종료 | 모델 수정 | 결과 |", "|---|---|---|---|---|---|"]
+        prev_closed = ""
         for i in items:
             cs = i["comments_list"]
-            first = cs[0]["created_at"] if cs else i["created_at"]
+            # v2.0.0부터 개발 시작 코멘트가 없어 첫 코멘트는 PR 뒤의 배포 코멘트다. 작업은 한 번에 하나씩 돌므로
+            # 이슈가 만들어진 때와 앞 작업이 끝난 때 중 늦은 쪽을 시작으로 본다 (ISO 시각이라 문자열 비교로 충분)
+            first = max(i["created_at"], prev_closed)
+            prev_closed = i.get("closed_at") or prev_closed
             rounds = max([int(m.group(1)) for c in cs for m in [re.search(r"수정 (\d+)회차", c["body"])] if m] or [0])
             took = minutes(first, i["closed_at"]) if i.get("closed_at") else "-"
             last = cs[-1]["body"].splitlines()[0][:40] if cs else "-"

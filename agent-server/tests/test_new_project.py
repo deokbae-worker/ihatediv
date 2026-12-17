@@ -145,14 +145,12 @@ def test_env_example_is_allowed_but_real_env_is_protected():
 def test_every_agent_reads_its_skill_file():
     """에이전트 지침은 skills/<이름>/SKILL.md의 지침 절에서 오고, 사람용 개요·머리말은 모델에게 보내지 않는다"""
     from agents.base import load_skill
-    from agents.triage import TriageAgent
     from agents.onboarding_qna import OnboardingQnAAgent
 
-    for name in ("planning", "design", "development", "onboarding-qna"):
+    # v2.0.0: 남은 에이전트는 개발과 규칙 문답 둘 (대기 검토·기획·디자인 지침은 지웠다)
+    for name in ("development", "onboarding-qna"):
         text = load_skill(name)
         assert text.strip() and "## 개요" not in text and "description:" not in text
-    assert "planner/designer" in TriageAgent.PLANNER_PROMPT
-    assert "full-stack developer" in TriageAgent.DEVELOPER_PROMPT
     assert "NONE" in OnboardingQnAAgent.SYSTEM
     assert "===FILE:" in load_skill("development")
 
@@ -160,7 +158,7 @@ def test_every_agent_reads_its_skill_file():
 def test_missing_skill_section_fails_fast():
     from agents.base import load_skill
     with pytest.raises(ValueError, match="없습니다"):
-        load_skill("planning", "없는 절")
+        load_skill("development", "없는 절")
 
 
 @pytest.mark.parametrize("path", ["/etc/passwd", "../x.txt", "src/../../x", "~/.ssh/config", "C:\\\\x", "a\\\\b", ""])

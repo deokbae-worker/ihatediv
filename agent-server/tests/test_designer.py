@@ -1,45 +1,33 @@
-"""디자이너(gemma) 지시·판정과, 기획 단계가 디자이너의 디자인 지시로 바뀌는지"""
-from unittest.mock import AsyncMock, Mock, patch
-
-import pytest
+"""디자인 기준 작성(qwen + 브라우저)과 화면 작업이 함께 쓰는 레퍼런스 캡처·분석 지시 (v2.0.0)"""
+from unittest.mock import Mock, patch
 
 import designer
-from agents.plan_design import PlanDesignAgent
 
 
-def test_instructions_put_korean_first_and_use_absolute_capture_path():
+def test_design_doc_task_puts_korean_first_and_captures_full_layout():
     task = designer.design_doc_task(["https://example.com"])
     assert task.startswith(designer._KOREAN) and task.rstrip().endswith(designer._KOREAN)
-    assert "https://example.com" in task and "/task/shots/" in task and designer.DESIGN_PATH in task
+    # 전체 레이아웃(전체 페이지 캡처)을 절대 경로로 열어 보고, 구조를 분석해 값으로 적게 한다
+    assert "https://example.com" in task and "fullPage" in task and "/task/shots/" in task
+    assert "구조를 분석" in task and "16진수" in task and designer.DESIGN_PATH in task
 
 
-def test_review_starts_app_and_asks_for_verdict_line():
-    task = designer.review_task("영화 목록 화면", "pnpm")
-    assert "pnpm run dev" in task and "/tmp/dev.log" in task and designer.PASS in task and designer.FAIL in task
+def test_reference_steps_are_empty_without_references():
+    assert designer.reference_steps([]) == ""
+    assert "레퍼런스가 없습니다" in designer.design_doc_task([])
 
 
-@pytest.mark.parametrize("result, passed", [
-    ("판정: 통과\n좋습니다", True),
-    ("판정: 수정 필요\n- 버튼 대비가 낮음", False),
-    # 판정 표식이 없거나 결과가 없으면 검수 때문에 작업을 막지 않는다
-    ("그냥 소감", True),
-    ("", True),
-])
-def test_verdict(result, passed):
-    assert designer.verdict(result)[0] is passed
-
-
-def test_final_review_retries_once_and_empty_result_is_not_a_pass():
-    """마지막 검수는 결과가 비면 한 번 다시 하고, 그래도 비면 통과가 아니다 (거짓 통과 방지)"""
-    empty = Mock(result="")
-    with patch("designer._run", return_value=empty) as run, \
-         patch("designer._workspace.ensure_repo"), patch("designer.local_check.package_manager", return_value="pnpm"):
-        assert designer.final_review("o/r") == (False, "")
-    assert run.call_count == 2
-
-    with patch("designer._run", side_effect=[empty, Mock(result="판정: 통과\n좋음")]), \
-         patch("designer._workspace.ensure_repo"), patch("designer.local_check.package_manager", return_value="pnpm"):
-        assert designer.final_review("o/r") == (True, "판정: 통과\n좋음")
+def test_design_refs_are_read_from_agents_md_reference_item_only():
+    agents_md = (
+        "## 5. 프로젝트 도메인 및 기능 명세\n"
+        "- **서비스 개요**: 영화 대여점 https://not-a-ref.example\n"
+        "- **디자인 레퍼런스**:\n"
+        "  - https://bingebrowse.net/\n"
+        "  - 레트로 느낌 (https://ref2.example/page).\n"
+        "- **배포**: 나중에\n"
+    )
+    assert designer.design_refs(agents_md) == ["https://bingebrowse.net/", "https://ref2.example/page"]
+    assert designer.design_refs("# 규칙만 있음") == []
 
 
 def test_design_doc_too_short_is_rejected():
@@ -47,40 +35,6 @@ def test_design_doc_too_short_is_rejected():
         assert designer.write_design_doc("o/r", []) is None
     with patch.object(designer, "_run", return_value=Mock(result="# 디자인 기준\n" + "가" * 400)):
         assert designer.write_design_doc("o/r", []).startswith("# 디자인 기준")
-
-
-def _github():
-    gh = Mock()
-    gh.get_issue = Mock(return_value={"title": "영화 목록 화면", "body": "포스터 격자", "labels": []})
-    return gh
-
-
-@pytest.mark.asyncio
-async def test_plan_stage_uses_designer_brief_instead_of_text_docs():
-    llm = Mock()
-    llm.chat = AsyncMock()
-    gh = _github()
-    with patch("agent_runner.enabled", return_value=True), patch.object(designer, "write_brief", return_value="격자 3열, 카드는 DESIGN.md 토큰"):
-        result = await PlanDesignAgent(llm, gh).execute({"repo": "o/r", "issue_number": 7})
-
-    assert result["status"] == "success"
-    # 글로만 쓰던 설계·디자인 문서(LLM 호출)는 하지 않는다
-    llm.chat.assert_not_called()
-    gh.add_comment.assert_called_once()
-    assert gh.add_comment.call_args.args[2].startswith("## 🎨 디자인 문서")
-    gh.replace_label_group.assert_called_once_with("o/r", 7, "stage/", "stage/development")
-
-
-@pytest.mark.asyncio
-async def test_plan_stage_falls_back_to_old_docs_when_brief_is_empty():
-    llm = Mock()
-    llm.chat = AsyncMock(return_value="문서 내용")
-    gh = _github()
-    with patch("agent_runner.enabled", return_value=True), patch.object(designer, "write_brief", return_value=""):
-        result = await PlanDesignAgent(llm, gh).execute({"repo": "o/r", "issue_number": 8})
-
-    assert result["status"] == "success"
-    assert llm.chat.await_count == 2
 
 
 def test_fake_tool_call_text_is_not_a_design_doc():
@@ -91,5 +45,10 @@ def test_fake_tool_call_text_is_not_a_design_doc():
         assert designer.write_design_doc("o/r", []).startswith("# 디자인 기준")
     with patch.object(designer, "_run", return_value=Mock(result=fake)):
         assert designer.write_design_doc("o/r", []) is None
-        assert designer.write_brief("o/r", "화면", "본문") == ""
-        assert designer.review("o/r", "b", "화면", "pnpm") == (True, "")
+
+
+def test_design_doc_uses_the_single_development_model(monkeypatch):
+    """모델은 qwen 하나: 디자인 기준도 DEVELOPMENT_MODEL로 쓴다 (gemma·PLANNING_MODEL 없음)"""
+    monkeypatch.setenv("DEVELOPMENT_MODEL", "qwen-test")
+    monkeypatch.setenv("PLANNING_MODEL", "gemma-test")
+    assert designer.model() == "qwen-test"
