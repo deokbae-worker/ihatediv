@@ -141,3 +141,17 @@ def test_합치기를_취소하면_충돌_표시가_사라진다(manager, tmp_pa
     assert manager.merge_default(path) == ["README.md"]
     manager.abort_merge(path)
     assert (path / "README.md").read_text() == "보관한 작업\n"
+
+
+def test_실패한_시도가_남긴_병합_상태를_정리하고_최신화한다(manager, tmp_path):
+    """충돌 해결이 도중에 실패하면 작업 폴더가 병합 중으로 남아 다음 시도의 checkout이 실패했다 (리허설)"""
+    path = manager.ensure_repo("owner", "repo")
+    manager.create_branch(path, "agent/issue-3-paused")
+    (path / "README.md").write_text("보관한 작업\n")
+    manager.commit_changes(path, "wip")
+    _remote_main_change(tmp_path, "README.md", "높음 이슈 변경\n")
+    assert manager.merge_default(path) == ["README.md"]
+
+    manager.ensure_repo("owner", "repo")
+    assert manager.get_current_branch(path) == "main"
+    assert (path / "README.md").read_text() == "높음 이슈 변경\n"

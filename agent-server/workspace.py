@@ -95,6 +95,9 @@ class WorkspaceManager:
         """저장소 클론 또는 최신화 (원격의 기본 브랜치 기준: main이 아닐 수도 있다)"""
         path = self.root / owner / name
         if path.exists() and (path / ".git").exists():
+            # 충돌 해결이 도중에 실패해 병합 중으로 남았으면 먼저 취소한다 (그대로 두면 checkout이 실패한다)
+            if (path / ".git" / "MERGE_HEAD").exists():
+                self.abort_merge(path)
             _run(["git", "fetch", "origin"], path)
             base = self.default_branch(path)
             _run(["git", "checkout", base], path)
