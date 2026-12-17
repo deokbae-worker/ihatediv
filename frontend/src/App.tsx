@@ -1,4 +1,7 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import { Swiper, SwiperSlide } from 'swiper/react';
+import type SwiperClass from 'swiper';
+import 'swiper/css';
 import { StageBoard } from './components/StageBoard';
 import { IssueModal } from './components/IssueModal';
 import { ErrorBoundary } from './components/error/ErrorBoundary';
@@ -24,17 +27,44 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 const tabFromHash = (): TabId => (window.location.hash === '#inspect' ? 'inspect' : 'status');
+const tabIndex = (id: TabId) => TABS.findIndex(t => t.id === id);
+// 동작 줄이기 설정이면 슬라이드 전환 애니메이션 없이 바로 바꾼다
+const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 function App() {
   const [tab, setTab] = useState<TabId>(tabFromHash);
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ status: null, inspect: null });
+  const swiperRef = useRef<SwiperClass | null>(null);
+  // 점검 탭은 처음 열 때 불러온다: 한 번 열기 전까지는 슬라이드만 비워 둔다
+  const [inspectOpened, setInspectOpened] = useState(() => tabFromHash() === 'inspect');
 
-  // 탭을 바꾸면 주소도 바꿔 둔다 (뒤로 가기·새로고침에도 유지)
+  // 탭을 바꾸면 주소도 바꿔 둔다 (뒤로 가기·새로고침에도 유지). 스와이프로 바뀐 경우에도 이 함수를 거친다
   const selectTab = (next: TabId, focus = false) => {
     setTab(next);
-    window.history.replaceState(null, '', next === 'status' ? window.location.pathname : '#inspect');
+    if (next === 'inspect') setInspectOpened(true);
+    window.history.replaceState(window.history.state, '', next === 'status' ? window.location.pathname : '#inspect');
+    // 탭 버튼·키보드·비서 알림으로 바뀐 경우 슬라이드도 맞춰 옮긴다 (이미 그 슬라이드면 그대로)
+    const swiper = swiperRef.current;
+    if (swiper && swiper.activeIndex !== tabIndex(next)) swiper.slideTo(tabIndex(next));
     if (focus) tabRefs.current[next]?.focus();
   };
+
+  // 슬라이드마다 높이가 달라서(보드는 길고 점검은 짧다), 내용이 바뀔 때마다 현재 슬라이드 높이에 맞춘다
+  const slideRefs = useRef<(HTMLDivElement | null)[]>([]);
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    // 크기 알림 안에서 바로 높이를 바꾸면 "ResizeObserver loop" 오류가 나므로 다음 프레임에 한 번만 맞춘다
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => swiperRef.current?.updateAutoHeight(0));
+    });
+    slideRefs.current.forEach(el => el && observer.observe(el));
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, []);
 
   // 비서 알림이 가리키는 곳: 탭을 바꾼 뒤 그 요소가 화면에 생기면 스크롤하고 초점을 준다
   const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
@@ -181,8 +211,36 @@ function App() {
 
         {/* 하단 고정 비서(56px)와 버튼이 마지막 내용을 가리지 않게 그 높이만큼 아래 여백을 둔다 */}
         <main className="flex-1 pb-24">
-          {tab === 'status' ? (
-            <div role="tabpanel" id="panel-status" aria-labelledby="tab-status">
+          {/* 두 탭은 좌우로 넘기는 슬라이드다 (Swiper). 터치로만 넘기고(마우스 끌기는 글자 선택과 겹쳐 끔),
+              세로 스크롤과 헷갈리지 않게 수평에 가까운(30도 이내) 움직임만 스와이프로 본다 */}
+          <Swiper
+            initialSlide={tabIndex(tab)}
+            autoHeight
+            simulateTouch={false}
+            touchAngle={30}
+            threshold={10}
+            noSwipingSelector="[data-no-swipe]"
+            speed={prefersReducedMotion() ? 0 : 300}
+            onSwiper={swiper => {
+              swiperRef.current = swiper;
+            }}
+            onSlideChange={swiper => {
+              // 스와이프로 바뀐 탭을 상태·주소에 반영한다 (selectTab은 같은 탭이면 아무것도 바꾸지 않는다)
+              const next = TABS[swiper.activeIndex]?.id;
+              if (next) selectTab(next);
+            }}
+          >
+          <SwiperSlide>
+            {/* 보이지 않는 슬라이드는 inert로 초점·스크린 리더에서 뺀다 */}
+            <div
+              ref={el => {
+                slideRefs.current[0] = el;
+              }}
+              role="tabpanel"
+              id="panel-status"
+              aria-labelledby="tab-status"
+              inert={tab !== 'status'}
+            >
               {/* 현황판: 대기 / 작업 / 종료 이슈 수 */}
               <AgentSummary issues={issues} onSelect={anchor => navigate({ tab: 'status', anchor })} />
               {/* 현황판 바로 아래: 누가 무슨 작업을 하고 있는지 실시간으로 */}
@@ -204,18 +262,31 @@ function App() {
                 )}
               </div>
             </div>
-          ) : (
-            <div role="tabpanel" id="panel-inspect" aria-labelledby="tab-inspect" className="px-4 py-6 sm:px-6 lg:px-8">
-              <ErrorBoundary>
-                <Suspense fallback={<p role="status" className="text-center text-crt-dim py-12">점검 화면을 불러오는 중...</p>}>
-                  <RepoHealthPanel
-                    issues={issues}
-                    onOpenIssue={(repo, id) => navigate({ tab: 'status', anchor: issueAnchor(repo, id) })}
-                  />
-                </Suspense>
-              </ErrorBoundary>
+          </SwiperSlide>
+          <SwiperSlide>
+            <div
+              ref={el => {
+                slideRefs.current[1] = el;
+              }}
+              role="tabpanel"
+              id="panel-inspect"
+              aria-labelledby="tab-inspect"
+              inert={tab !== 'inspect'}
+              className="px-4 py-6 sm:px-6 lg:px-8"
+            >
+              {inspectOpened && (
+                <ErrorBoundary>
+                  <Suspense fallback={<p role="status" className="text-center text-crt-dim py-12">점검 화면을 불러오는 중...</p>}>
+                    <RepoHealthPanel
+                      issues={issues}
+                      onOpenIssue={(repo, id) => navigate({ tab: 'status', anchor: issueAnchor(repo, id) })}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
+              )}
             </div>
-          )}
+          </SwiperSlide>
+          </Swiper>
         </main>
 
         {/* 맨 위로 버튼: 이슈 등록 버튼 바로 위, 같은 크기 */}

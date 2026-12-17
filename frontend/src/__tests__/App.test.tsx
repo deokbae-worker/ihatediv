@@ -84,10 +84,14 @@ describe('App', () => {
     expect(await within(panel).findByRole('link', { name: 'CineHouse' })).toBeInTheDocument();
     expect(within(panel).getByText('v0.1.0')).toBeInTheDocument();
     expect(within(panel).getByText(/main 브랜치 CI 실패/)).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: '현황판' })).not.toBeInTheDocument();
+    // 두 탭은 좌우 슬라이드로 함께 있고, 보이지 않는 현황 슬라이드는 inert로 조작·스크린 리더에서 빠진다
+    expect(screen.getByRole('tabpanel', { name: '현황', hidden: true })).toHaveAttribute('inert');
+    expect(panel).not.toHaveAttribute('inert');
 
     await user.click(status);
     expect(screen.getByRole('region', { name: '현황판' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: '현황' })).not.toHaveAttribute('inert');
+    expect(screen.getByRole('tabpanel', { name: '점검', hidden: true })).toHaveAttribute('inert');
     expect(window.location.hash).toBe('');
   });
 });

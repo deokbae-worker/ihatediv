@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IssueModal } from '../components/IssueModal';
 
@@ -285,5 +285,25 @@ describe('IssueModal', () => {
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: '프로젝트' })).toHaveFocus();
     expect(screen.getByRole('tabpanel', { name: '프로젝트' })).toBeInTheDocument();
+  });
+
+  it('뒤로가기(모바일 뒤로가기 버튼)를 누르면 창이 닫힌다', async () => {
+    const onClose = vi.fn();
+    render(<IssueModal isOpen={true} onClose={onClose} />);
+    window.history.back();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('X로 닫으면 열 때 넣은 방문 기록을 빼서, 다음 뒤로가기가 한 번에 동작한다', async () => {
+    const before = window.history.state?.popup;
+    const { rerender } = render(<IssueModal isOpen={true} onClose={vi.fn()} />);
+    // 열면 같은 주소로 새 팝업 표식이 붙은 기록이 하나 쌓인다
+    const opened = window.history.state?.popup;
+    expect(opened).toBeDefined();
+    expect(opened).not.toBe(before);
+
+    // X를 누르면 부모가 isOpen을 false로 바꾼다 → 열기 전 기록으로 돌아간다
+    rerender(<IssueModal isOpen={false} onClose={vi.fn()} />);
+    await waitFor(() => expect(window.history.state?.popup).toBe(before));
   });
 });

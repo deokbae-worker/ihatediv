@@ -1,4 +1,5 @@
 import { useState, useEffect, type Dispatch, type SetStateAction } from 'react';
+import { createPortal } from 'react-dom';
 import { DragDropProvider, DragOverlay, useDraggable, useDroppable } from '@dnd-kit/react';
 import { api, type ApiIssue, type IssuePriority } from '../services/api';
 import { IssueDetailModal } from './IssueDetailModal';
@@ -101,7 +102,8 @@ function Card({ issue, saving, onOpen }: CardProps) {
       aria-label={`이슈 ${issueRef(issue.repo, issue.id)}: ${issue.title}`}
     >
       {/* 이 영역을 잡고 끈다 (터치는 길게 눌러 시작). 손잡이는 누르면 바로 끌기가 시작돼 클릭이 먹히지 않으므로 상세는 아래 버튼으로 연다 */}
-      <div ref={handleRef} className="cursor-grab touch-manipulation">
+      {/* data-no-swipe: 카드를 끄는 손가락 움직임이 탭 스와이프로 넘어가지 않게 한다 */}
+      <div ref={handleRef} data-no-swipe className="cursor-grab touch-manipulation">
         <CardSummary issue={issue} saving={saving} />
       </div>
       <button
@@ -287,25 +289,31 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
           }}
         </DragOverlay>
 
-        {/* 이슈 상세 창 (중요도 변경) */}
-        <IssueDetailModal
-          issue={openIssue}
-          stageName={STAGE_NAMES[openIssue?.stage ?? ''] ?? ''}
-          onClose={() => setOpenKey(null)}
-          onPriorityChange={(issue, priority) => void changePriority(issue, priority)}
-        />
+        {/* 상세 창과 토스트는 body로 옮겨 그린다: 탭 스와이프(Swiper)의 transform 안에서는 fixed가 화면이 아니라 슬라이드 기준이 된다 */}
+        {createPortal(
+          <>
+            {/* 이슈 상세 창 (중요도 변경) */}
+            <IssueDetailModal
+              issue={openIssue}
+              stageName={STAGE_NAMES[openIssue?.stage ?? ''] ?? ''}
+              onClose={() => setOpenKey(null)}
+              onPriorityChange={(issue, priority) => void changePriority(issue, priority)}
+            />
 
-        {/* 피드백 토스트 (3초 후 자동 사라짐): 이슈 등록 버튼과 같은 높이·테두리·배경으로 맞춘다 */}
-        {feedback && (
-          <div
-            className={`fixed left-1/2 -translate-x-1/2 max-w-[calc(100vw-12rem)] h-14 px-4 flex items-center border-2 bg-screen text-crt-fg shadow-lg z-50 ${
-              feedback.type === 'success' ? 'border-crt-line' : 'border-crt-fg'
-            }`}
-            style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
-            role="status"
-          >
-            <span className="text-sm leading-tight line-clamp-2">{feedback.message}</span>
-          </div>
+            {/* 피드백 토스트 (3초 후 자동 사라짐): 이슈 등록 버튼과 같은 높이·테두리·배경으로 맞춘다 */}
+            {feedback && (
+              <div
+                className={`fixed left-1/2 -translate-x-1/2 max-w-[calc(100vw-12rem)] h-14 px-4 flex items-center border-2 bg-screen text-crt-fg shadow-lg z-50 ${
+                  feedback.type === 'success' ? 'border-crt-line' : 'border-crt-fg'
+                }`}
+                style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
+                role="status"
+              >
+                <span className="text-sm leading-tight line-clamp-2">{feedback.message}</span>
+              </div>
+            )}
+          </>,
+          document.body
         )}
       </div>
     </DragDropProvider>
