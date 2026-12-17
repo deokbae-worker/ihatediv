@@ -412,3 +412,60 @@ async def test_agent_runs_even_if_package_json_has_conflict_markers(development_
     with patch("agent_runner.run", run):
         assert await development_agent._run_agent(tmp_path, "검사: {checks}") == ["package.json"]
     assert "저장소의 검사 스크립트" in run.call_args.args[1]
+
+
+def _git_repo(path):
+    """워크플로가 있는 작은 git 저장소"""
+    import subprocess
+    (path / ".github/workflows").mkdir(parents=True)
+    (path / ".github/workflows/ci.yml").write_text("name: CI\n")
+    (path / "README.md").write_text("old\n")
+    for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]):
+        subprocess.run(["git", *cmd], cwd=path, check=True)
+
+
+@pytest.mark.asyncio
+async def test_agent_workflow_changes_are_reverted_unless_ci_task(development_agent, tmp_path):
+    """CI와 상관없는 작업에서 에이전트가 고친 워크플로는 커밋 전에 되돌린다 (test-web #5: ROADMAP 작업이 ci.yml을 깨뜨려 멈춤)"""
+    _git_repo(tmp_path)
+
+    async def run_agent(repo_path, *a, **k):
+        (repo_path / ".github/workflows/ci.yml").write_text("broken\n")
+        (repo_path / ".github/workflows/new.yml").write_text("new\n")
+        (repo_path / "README.md").write_text("new\n")
+        return [".github/workflows/ci.yml", ".github/workflows/new.yml", "README.md"]
+
+    development_agent.workspace = Mock()
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        changed = await development_agent._publish("o", "r", "t", "b", [], "feat: x", False, "", "작업 지시")
+    assert changed == ["README.md"]
+    assert (tmp_path / ".github/workflows/ci.yml").read_text() == "name: CI\n"
+    assert not (tmp_path / ".github/workflows/new.yml").exists()
+
+
+@pytest.mark.asyncio
+async def test_ci_task_may_change_workflows(development_agent, tmp_path):
+    """CI를 만들거나 고치는 작업은 워크플로를 바꿀 수 있다"""
+    _git_repo(tmp_path)
+
+    async def run_agent(repo_path, *a, **k):
+        (repo_path / ".github/workflows/ci.yml").write_text("fixed\n")
+        return [".github/workflows/ci.yml"]
+
+    development_agent.workspace = Mock()
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        changed = await development_agent._publish("o", "r", "t", "b", [], "fix: x", False, "", "작업 지시",
+                                                   allow_workflows=True)
+    assert changed == [".github/workflows/ci.yml"]
+    assert (tmp_path / ".github/workflows/ci.yml").read_text() == "fixed\n"
+
+
+def test_agent_tasks_forbid_workflow_changes():
+    """개발·PR 수정 지시 모두 워크플로를 바꾸지 말라고 알린다"""
+    issue = {"title": "x", "body": ""}
+    assert ".github/workflows" in DevelopmentAgent._agent_task(1, issue, "")
+    assert ".github/workflows" in DevelopmentAgent._agent_fix_task(1, issue, ["lint 실패"], [])
