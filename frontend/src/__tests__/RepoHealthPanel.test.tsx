@@ -104,3 +104,29 @@ describe('RepoHealthPanel 이슈 등록', () => {
     expect(screen.queryByRole('button', { name: 'main 브랜치 CI 실패 (frontend): 이슈 등록' })).not.toBeInTheDocument();
   });
 });
+
+describe('RepoHealthPanel 자동 갱신', () => {
+  it('점검 탭에 들어올 때마다(클릭·스와이프) 서버 캐시를 무시하고 최신으로 점검한다. 30초 안에 다시 들어오면 건너뛴다', async () => {
+    const { api } = await import('../services/api');
+    const get = vi.mocked(api.getRepoHealth);
+    get.mockClear();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const { rerender } = render(<RepoHealthPanel issues={[]} onOpenIssue={vi.fn()} active />);
+    await screen.findByText('deokbae-worker/movie'.split('/')[1]);
+    expect(get).toHaveBeenLastCalledWith(true);
+    expect(get).toHaveBeenCalledTimes(1);
+
+    // 10초 뒤 현황으로 갔다가 다시 들어옴: 건너뜀
+    rerender(<RepoHealthPanel issues={[]} onOpenIssue={vi.fn()} active={false} />);
+    now.mockReturnValue(1_010_000);
+    rerender(<RepoHealthPanel issues={[]} onOpenIssue={vi.fn()} active />);
+    expect(get).toHaveBeenCalledTimes(1);
+
+    // 1분 뒤 다시 들어옴: 새로 점검
+    rerender(<RepoHealthPanel issues={[]} onOpenIssue={vi.fn()} active={false} />);
+    now.mockReturnValue(1_070_000);
+    rerender(<RepoHealthPanel issues={[]} onOpenIssue={vi.fn()} active />);
+    expect(get).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
+});

@@ -286,6 +286,7 @@ function App() {
                   <Suspense fallback={<p role="status" className="text-center text-crt-dim py-12">점검 화면을 불러오는 중...</p>}>
                     <RepoHealthPanel
                       issues={issues}
+                      active={tab === 'inspect'}
                       onOpenIssue={(repo, id) => navigate({ tab: 'status', anchor: issueAnchor(repo, id) })}
                     />
                   </Suspense>

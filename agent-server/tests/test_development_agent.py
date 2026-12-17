@@ -498,3 +498,42 @@ async def test_pr_fix_stops_instead_of_falling_back_when_runner_is_down(developm
          patch("mac_notify.notify"), patch.object(development_agent, "_ask", AsyncMock()) as ask:
         assert await development_agent.fix_pull_request("o/r", "b", 3, ["lint 실패"], []) is False
     ask.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_docs_task_keeps_only_markdown_changes(development_agent, tmp_path):
+    """문서 작업(프로젝트 설정 문서)은 .md 변경만 남긴다 (test-web #5: ROADMAP 작업이 package.json·.node-version까지 바꿨다)"""
+    _git_repo(tmp_path)
+    (tmp_path / "package.json").write_text("{}\n")
+    import subprocess
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "pkg"], cwd=tmp_path, check=True)
+
+    async def run_agent(repo_path, *a, **k):
+        (repo_path / "package.json").write_text('{"x": 1}\n')
+        (repo_path / ".node-version").write_text("22\n")
+        (repo_path / "docs").mkdir()
+        (repo_path / "docs/ROADMAP.md").write_text("# 계획\n")
+        (repo_path / "README.md").write_text("new\n")
+        return ["package.json", ".node-version", "docs/ROADMAP.md", "README.md"]
+
+    development_agent.workspace = Mock()
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        changed = await development_agent._publish("o", "r", "t", "b", [], "docs: x", False, "", "작업 지시", docs_only=True)
+    assert sorted(changed) == ["README.md", "docs/ROADMAP.md"]
+    assert (tmp_path / "package.json").read_text() == "{}\n"
+    assert not (tmp_path / ".node-version").exists()
+
+
+@pytest.mark.asyncio
+async def test_pr_fix_of_project_docs_issue_keeps_only_markdown(development_agent, tmp_path):
+    """프로젝트 설정 문서 이슈의 PR 수정도 .md 변경만 남긴다"""
+    development_agent.gh = AsyncMock(return_value={"title": "[프로젝트 설정] 전체 작업 계획 작성 (ROADMAP)", "body": "<!-- onboarding:2 -->"})
+    with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch("agents.development.refresh_lockfile", return_value=False), \
+         patch("agent_runner.enabled", return_value=True), \
+         patch.object(development_agent, "_publish", AsyncMock(return_value=["docs/ROADMAP.md"])) as publish:
+        assert await development_agent.fix_pull_request("o/r", "b", 5, ["lint 실패"], []) is True
+    assert publish.await_args.kwargs["docs_only"] is True

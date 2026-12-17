@@ -209,6 +209,8 @@ class DevelopmentAgent(BaseAgent):
                 # 이어 가기면 그사이 병합된 이슈(끼어든 높음 이슈 등)와 충돌하지 않게 최신 기본 브랜치를 먼저 합친다
                 role=role, preemptible=bool(agent_task), merge_default=bool(paused_branch),
                 allow_workflows=self._is_ci_task(issue["title"]),
+                # 프로젝트 설정 문서 이슈(문답·ROADMAP·기본 문서)는 문서만 바꾼다
+                docs_only=step != 0,
             )
         except Preempted as p:
             return await self._pause(repo, issue_number, p)
@@ -277,7 +279,7 @@ class DevelopmentAgent(BaseAgent):
     async def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str,
                        existing: bool, system: str = "", agent_task: str = "", roadmap_title: str = "",
                        role: str = "developer", preemptible: bool = False, merge_default: bool = False,
-                       allow_workflows: bool = False) -> List[str]:
+                       allow_workflows: bool = False, docs_only: bool = False) -> List[str]:
         """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
         agent_task가 있으면 변경을 받아 적는 대신 OpenCode 에이전트가 작업 폴더 사본에서 직접 작업한다(docs/REDESIGN.md)"""
         # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
@@ -308,9 +310,14 @@ class DevelopmentAgent(BaseAgent):
         else:
             changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
         changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt, agent_task)
-        if not allow_workflows:
+        if docs_only:
+            # 문서 작업은 .md만 바꾼다: 설정 파일을 건드려 CI를 깨뜨리지 않게 (test-web #5: ROADMAP 작업이 package.json·.node-version까지 바꿨다)
+            changed = await asyncio.to_thread(self._revert_paths, repo_path, changed,
+                                              lambda p: not p.endswith(".md"), "문서 작업이 문서가 아닌 파일을 바꿔")
+        elif not allow_workflows:
             # CI와 상관없는 작업이 워크플로를 고치면 되돌린다: 모델이 CI 설정을 깨뜨리면 수정 3번을 헛돌고 멈춘다 (test-web #5)
-            changed = await asyncio.to_thread(self._revert_workflows, repo_path, changed)
+            changed = await asyncio.to_thread(self._revert_paths, repo_path, changed,
+                                              lambda p: p.startswith(".github/workflows/"), "CI와 상관없는 작업이 워크플로를 바꿔")
         await asyncio.to_thread(self.workspace.commit_changes, repo_path, message)
         await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
         return changed
@@ -422,22 +429,23 @@ class DevelopmentAgent(BaseAgent):
         return any(f.startswith(NO_CI_MARKER) for f in failures) or bool(re.search(r"\bCI\b", title or ""))
 
     @classmethod
-    def _revert_workflows(cls, repo_path, changed: List[str]) -> List[str]:
-        """.github/workflows 아래 변경을 커밋 전에 되돌리고(새 파일은 지움) 나머지 변경 목록을 돌려준다.
+    def _revert_paths(cls, repo_path, changed: List[str], outside, why: str) -> List[str]:
+        """작업 범위 밖(outside(경로)가 참) 변경을 커밋 전에 되돌리고(새 파일은 지움) 나머지 변경 목록을 돌려준다.
         커밋은 git add -A라 changed에 없는 파일도 들어가므로 git status로 찾는다"""
-        prefix = ".github/workflows/"
-        dirty = [p for p in cls._dirty_files(repo_path) if p.startswith(prefix)]
+        dirty = [p for p in cls._dirty_files(repo_path) if outside(p)]
+        for path in dirty:
+            # HEAD에 있던 파일은 되돌리고, 새로 만든 파일은 지운다 (둘 중 해당하지 않는 명령은 조용히 실패한다)
+            subprocess.run(["git", "checkout", "HEAD", "--", path], cwd=repo_path, capture_output=True)
+            subprocess.run(["git", "clean", "-fq", "--", path], cwd=repo_path, capture_output=True)
         if dirty:
-            # HEAD에 있던 파일은 되돌리고, 새로 만든 파일은 지운다
-            subprocess.run(["git", "checkout", "HEAD", "--", prefix], cwd=repo_path, capture_output=True)
-            subprocess.run(["git", "clean", "-fdq", "--", prefix], cwd=repo_path, capture_output=True)
-            logger.warning(f"CI와 상관없는 작업이 워크플로를 바꿔 되돌렸습니다: {', '.join(dirty)}")
-        return [p for p in changed if not p.startswith(prefix)]
+            logger.warning(f"{why} 되돌렸습니다: {', '.join(dirty)}")
+        return [p for p in changed if not outside(p)]
 
     @staticmethod
     def _dirty_files(repo_path) -> List[str]:
         """작업 폴더에서 바뀌었거나 새로 생긴 파일 (git status 기준)"""
-        out = subprocess.run(["git", "status", "--porcelain", "-z"], cwd=repo_path, capture_output=True, text=True).stdout
+        # -uall: 새 폴더 안의 파일도 하나씩 보여 준다 (폴더 이름만 나오면 파일별로 되돌릴지 판단할 수 없다)
+        out = subprocess.run(["git", "status", "--porcelain", "-z", "-uall"], cwd=repo_path, capture_output=True, text=True).stdout
         return [entry[3:] for entry in out.split("\0") if len(entry) > 3]
 
     def _prepare_branch(self, owner: str, name: str, token: str, branch: str, existing: bool):
@@ -538,7 +546,8 @@ class DevelopmentAgent(BaseAgent):
             system = self.system_with_rules(self.system_prompt, await self.project_rules(repo))
             try:
                 await self._publish(owner, name, token, branch, [], "fix: CI 실패·코드 리뷰 지적 반영", True, system, task,
-                                    merge_default=conflict, allow_workflows=self._is_ci_task(issue["title"], failures))
+                                    merge_default=conflict, allow_workflows=self._is_ci_task(issue["title"], failures),
+                                    docs_only=onboarding.step_of(issue.get("body")) != 0)
             except Exception as e:
                 logger.warning(f"PR 수정(에이전트) 실패: {e}")
                 return False
@@ -582,7 +591,8 @@ class DevelopmentAgent(BaseAgent):
             return False
         try:
             await self._publish(owner, name, token, branch, changes, "fix: CI 실패·코드 리뷰 지적 반영", True, system,
-                                allow_workflows=self._is_ci_task(issue["title"], failures))
+                                allow_workflows=self._is_ci_task(issue["title"], failures),
+                                docs_only=onboarding.step_of(issue.get("body")) != 0)
         except Exception as e:
             logger.warning(f"PR 수정 푸시 실패: {e}")
             return False

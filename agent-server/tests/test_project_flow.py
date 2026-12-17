@@ -484,3 +484,17 @@ async def test_design_doc_stops_when_browser_runner_is_down(monkeypatch):
          patch("agent_runner.problems", return_value=["Docker(Colima)에 연결할 수 없어요"]), \
          pytest.raises(RuntimeError, match="Docker"):
         await flow._commit_design_doc("o/r", ProjectForm.parse({}))
+
+
+@pytest.mark.asyncio
+async def test_base_docs_publish_first_release():
+    """기본 문서(CHANGELOG 0.1.0)를 병합하면 v0.1.0 릴리스도 만든다 (test-web: 생성 직후 "릴리스가 하나도 없습니다" 점검 경고)"""
+    gh = _github([], package_json="{}")
+    gh.read_file = Mock(return_value="")
+    gh.default_branch = Mock(return_value="main")
+    gh.create_pr = Mock(return_value={"number": 4})
+    gh.squash_merge_pr = Mock(return_value={"merged": True})
+    gh.release_from_changelog = Mock(return_value="v0.1.0")
+    note = await pf.commit_base_docs(gh, "o/r", pf.ProjectForm.parse({}))
+    gh.release_from_changelog.assert_called_once_with("o/r")
+    assert "v0.1.0" in note
