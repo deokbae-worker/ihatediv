@@ -366,11 +366,11 @@ async def test_paused_work_merges_latest_default_branch_before_resuming(developm
 
 
 @pytest.mark.asyncio
-async def test_merge_conflicts_are_handed_to_the_agent(development_agent):
+async def test_merge_conflicts_are_handed_to_the_agent(development_agent, tmp_path):
     """합칠 때 충돌한 파일은 개발 지시에 붙여 양쪽 변경을 모두 살려 해결하게 한다"""
     development_agent.workspace = Mock(merge_default=Mock(return_value=["index.html"]))
     run_agent = AsyncMock(return_value=["index.html"])
-    with patch.object(development_agent, "_prepare_branch", return_value=Path("/tmp/x")), \
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
          patch.object(development_agent, "_run_agent", run_agent), \
          patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
         await development_agent._publish("o", "r", "t", "agent/issue-3-x", [], "feat: x", True, "", "작업 지시",
