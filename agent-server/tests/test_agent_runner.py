@@ -119,33 +119,22 @@ def test_cleanup_removes_only_old_leftovers(tmp_path):
     assert not old.exists() and new.exists()
 
 
-def test_reviewer_gets_browser_and_app_started_before_opencode():
-    script = agent_runner.run_script("pnpm", "reviewer")
-    assert script.index("nohup pnpm run dev") < script.index('opencode run "$(cat /task/task.txt)"')
-    assert "nohup" not in agent_runner.run_script("pnpm", "designer")
-    assert "playwright" in agent_runner.opencode_config("g", "reviewer")["mcp"]["servers"]
+def test_screen_and_designer_roles_get_browser_without_starting_app():
+    """화면 작업(screen)·디자인 기준(designer)은 브라우저 도구를 받고, 개발 서버는 띄우지 않는다 (검수 단계 없음, v2.0.0)"""
+    for role in ("screen", "designer"):
+        assert "playwright" in agent_runner.opencode_config("q", role)["mcp"]["servers"]
+        assert "nohup" not in agent_runner.run_script("pnpm", role)
+    assert "mcp" not in agent_runner.opencode_config("q", "developer")
+    # 결과를 다시 요구하는 재촉은 디자인 기준 작성에만 쓴다
+    assert "--continue \"아직 결과가 없습니다" in agent_runner.run_script("pnpm", "designer")
+    assert "아직 결과가 없습니다" not in agent_runner.run_script("pnpm", "screen")
 
 
-def test_reviewer_app_gets_dummy_values_for_empty_env_vars(tmp_path):
-    """검수용 개발 서버에는 .env.example의 빈 변수를 가짜 값으로 채운다 (CineHouse: 환경변수가 없어 오류 화면만 보고 검수 실패)"""
-    (tmp_path / ".env.example").write_text(
-        "# 설명\nNEXT_PUBLIC_SUPABASE_URL=\nNEXT_PUBLIC_SUPABASE_ANON_KEY=\nPORT=3000\n", encoding="utf-8"
-    )
-    out = subprocess.run(["sh", "-c", f"{agent_runner.DUMMY_ENV}\nenv"], cwd=tmp_path, capture_output=True, text=True).stdout
-    assert "NEXT_PUBLIC_SUPABASE_URL=https://example.com" in out
-    assert "NEXT_PUBLIC_SUPABASE_ANON_KEY=dummy" in out
-    # 값이 이미 있는 변수는 건드리지 않는다
-    assert "PORT=dummy" not in out
-    script = agent_runner.run_script("pnpm", "reviewer")
-    assert script.index(agent_runner.DUMMY_ENV) < script.index("nohup pnpm run dev")
-    # .env.example이 없어도 실패하지 않는다
-    assert subprocess.run(["sh", "-c", agent_runner.DUMMY_ENV], cwd=tmp_path / "..", capture_output=True).returncode == 0
-
-
-def test_designer_roles_use_smaller_context_than_developer():
-    dev = agent_runner.opencode_config("q")["providers"]["lmstudio"]["models"]["q"]["limit"]
-    rev = agent_runner.opencode_config("g", "reviewer")["providers"]["lmstudio"]["models"]["g"]["limit"]
-    assert rev["context"] < dev["context"] and rev["context"] <= 32768
+def test_every_role_uses_the_same_context_limit():
+    """모델은 qwen 하나(LM Studio 문맥 131072)라 역할마다 문맥 한도가 같다"""
+    limits = {role: agent_runner.opencode_config("q", role)["providers"]["lmstudio"]["models"]["q"]["limit"]["context"]
+              for role in ("developer", "screen", "designer")}
+    assert len(set(limits.values())) == 1 and limits["developer"] == agent_runner.CONTEXT_TOKENS
 
 
 def test_final_answer_strips_thought_tag_broken_by_newline():
@@ -163,10 +152,36 @@ def test_timeout_keeps_changes_made_so_far(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
     monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: ["src/a.ts"])
 
-    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role: False)
+    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role, preemptible=False: "timeout")
     monkeypatch.setattr(agent_runner.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))
     result = agent_runner._run_once(repo, "작업", "m", "developer")
     assert result.changed == ["src/a.ts"] and not result.ok and "끝내지 못했습니다" in result.summary
+
+
+def test_preempted_run_keeps_changes_and_says_so(tmp_path, monkeypatch):
+    """중요도 높은 이슈에 양보하려고 멈춰도 그때까지 바꾼 파일은 가져오고, 양보했다고 알린다"""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.setattr(agent_runner.local_check, "stage_source", lambda p: tmp_path / "staged")
+    (tmp_path / "staged").mkdir()
+    monkeypatch.setattr(agent_runner.local_check, "package_manager", lambda p: "pnpm")
+    monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
+    monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: ["src/b.ts"])
+    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role, preemptible=False: "preempted")
+    monkeypatch.setattr(agent_runner.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))
+    result = agent_runner._run_once(repo, "작업", "m", "developer", preemptible=True)
+    assert result.preempted and result.changed == ["src/b.ts"] and "양보" in result.summary
+
+
+def test_watch_stops_only_preemptible_runs_when_asked(tmp_path, monkeypatch):
+    """끼어들기 신호는 끼어들 수 있는 실행(첫 구현)만 멈춘다. PR 수정 같은 실행은 끝까지 간다"""
+    monkeypatch.setattr(agent_runner, "PREEMPT_POLL_SECONDS", 0.05)
+    agent_runner.request_preempt()
+    try:
+        assert agent_runner._watch(["sleep", "5"], tmp_path, "developer", preemptible=True) == "preempted"
+        assert agent_runner._watch(["sleep", "0.3"], tmp_path, "developer", preemptible=False) == "done"
+    finally:
+        agent_runner.clear_preempt()
 
 
 def test_script_continues_same_conversation_when_server_steers():

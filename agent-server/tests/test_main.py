@@ -331,17 +331,38 @@ def test_moving_to_closed_closes_issue_and_others_reopen(client, auth_headers):
          patch("main.orchestrator.github.set_issue_state") as mock_state, \
          patch("common.start_agent"):
         client.post("/api/update-stage", json={"issue_id": 4, "stage": "closed", "repo": "o/r"}, headers=auth_headers)
-        client.post("/api/update-stage", json={"issue_id": 4, "stage": "planning", "repo": "o/r"}, headers=auth_headers)
+        client.post("/api/update-stage", json={"issue_id": 4, "stage": "qa", "repo": "o/r"}, headers=auth_headers)
     assert [c.args for c in mock_state.call_args_list] == [("o/r", 4, "closed"), ("o/r", 4, "open")]
 
 
-def test_moving_to_pending_starts_triage(client, auth_headers):
-    """대기로 직접 옮기면 "다시 판단해 달라"는 뜻이라 대기 검토를 시작한다 (사람이 칸을 또 옮기지 않아도 되게)"""
+def test_planning_stage_is_no_longer_accepted(client, auth_headers):
+    """v2.0.0: 기획 및 디자인 단계는 없다 (단계는 대기·개발·배포·QA·종료)"""
+    res = client.post("/api/update-stage", json={"issue_id": 4, "stage": "planning", "repo": "o/r"}, headers=auth_headers)
+    assert res.status_code == 400
+
+
+def test_moving_to_pending_holds_without_starting(client, auth_headers):
+    """대기로 직접 옮기면 보류: 시작하지 않고, 복구 순찰도 건너뛰게 보류 표시를 남긴다 (v2.0.0)"""
+    from task_types import HOLD_NOTE
     with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
          patch("main.orchestrator.github.set_issue_state"), \
+         patch("main.orchestrator.github.add_comment") as comment, \
          patch("common.start_agent") as mock_start:
         client.post("/api/update-stage", json={"issue_id": 4, "stage": "pending", "repo": "o/r"}, headers=auth_headers)
-    mock_start.assert_called_once_with("pending", 4, "o/r")
+    mock_start.assert_not_called()
+    assert comment.call_args.args[2] == HOLD_NOTE
+
+
+def test_moving_to_deploy_resumes_pr_watch_with_fresh_fix_count(client, auth_headers):
+    """배포로 옮기면 그 단계(열린 PR 감시)를 실행하고, PR 수정 횟수를 새로 세도록 다시 진행 표시를 남긴다"""
+    from task_types import MANUAL_RESTART_NOTE
+    with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
+         patch("main.orchestrator.github.set_issue_state"), \
+         patch("main.orchestrator.github.add_comment") as comment, \
+         patch("common.start_agent") as mock_start:
+        client.post("/api/update-stage", json={"issue_id": 4, "stage": "deploy", "repo": "o/r"}, headers=auth_headers)
+    mock_start.assert_called_once_with("deploy", 4, "o/r")
+    assert comment.call_args.args[2] == MANUAL_RESTART_NOTE
 
 
 def test_invalid_json_is_400(client, auth_headers):
@@ -350,8 +371,8 @@ def test_invalid_json_is_400(client, auth_headers):
     assert res.status_code == 400
 
 
-def test_create_issue_starts_triage(client, auth_headers):
-    """이슈를 등록하면 대기 검토(기획부터 할지 바로 개발할지 판단)가 시작된다"""
+def test_create_issue_starts_right_away(client, auth_headers):
+    """이슈를 등록하면 대기 단계를 시작한다 (서버가 바로 개발로 보낸다, 대기 검토 없음)"""
     with patch("main.orchestrator.github.create_issue", return_value={"number": 12, "title": "t", "body": ""}), \
          patch("common.start_agent") as mock_start:
         client.post("/api/issues", json={"repo": "o/r", "title": "t"}, headers=auth_headers)

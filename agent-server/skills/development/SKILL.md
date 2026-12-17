@@ -1,9 +1,9 @@
 ---
 name: development
-description: 개발 및 배포. 이슈와 기획·디자인 결과로 코드를 만들어 브랜치에 푸시하고 PR을 올린다. CI 실패·CodeRabbit 지적을 고쳐 다시 푸시한다.
+description: 개발. 이슈와 대표의 요청으로 코드를 만들어 브랜치에 푸시하고 PR을 올린다(그 뒤 배포 단계에서 CI 실패·CodeRabbit 지적을 고쳐 다시 푸시한다).
 ---
 
-# 개발 및 배포 (Development Agent, `agents/development.py`)
+# 개발 (Development Agent, `agents/development.py`)
 
 ## 개요
 - **모델**: `DEVELOPMENT_MODEL`

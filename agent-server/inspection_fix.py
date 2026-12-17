@@ -4,7 +4,7 @@
 - 시작할 때 다시 점검해 이미 해결됐으면 바로 닫는다
 - 설정으로 고치는 항목(Dependabot 경고 켜기, 빠진 릴리스)은 서버가 GitHub API로 직접 고친다
 - 사람만 할 수 있는 항목(오래 열린 PR 정리 등)은 "대표 조치 필요"로 QA에 올린다
-- 나머지(코드로 고치는 항목)는 평소처럼 대기 검토 → 개발로 보내고, 병합 뒤 다시 점검해 해결됐으면 QA 없이 닫는다
+- 나머지(코드로 고치는 항목)는 평소처럼 개발 → 배포로 보내고, 병합 뒤 다시 점검해 해결됐으면 QA 없이 닫는다
 """
 
 import asyncio
@@ -27,7 +27,7 @@ MARKER = re.compile(r"<!--\s*inspection:\s*(.+?)\s*-->")
 RESOLVED = "resolved"      # 해결 확인 → 닫기
 HANDED_OFF = "handed_off"  # 고칠 주체(GitHub Dependabot 등)에 넘김 → 닫기 (남으면 자동 점검이 다시 등록)
 MANUAL = "manual"          # 대표 조치 필요 → QA
-PROCEED = "proceed"        # 코드로 고친다 → 대기 검토부터 평소대로
+PROCEED = "proceed"        # 코드로 고친다 → 개발부터 평소대로
 
 # 설정을 고친 뒤 다시 점검하기 전에 기다리는 시간(초)들
 RECHECK_WAITS = (0, 5, 15)

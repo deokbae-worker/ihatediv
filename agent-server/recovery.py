@@ -11,7 +11,7 @@ import mac_notify
 from logger import get_logger
 from task_types import (
     has_header,
-    AUTO_QA_STARTED, DEPLOYED_HEADER, MAX_RECOVERY_ATTEMPTS, RECOVERY_GIVE_UP_HEADER,
+    AUTO_QA_STARTED, DEPLOYED_HEADER, HOLD_NOTE, MAX_RECOVERY_ATTEMPTS, RECOVERY_GIVE_UP_HEADER,
     RECOVERY_INTERVAL_SECONDS, RECOVERY_START_DELAY_SECONDS, Stage, Task,
 )
 
@@ -45,8 +45,10 @@ class RecoveryMixin:
     async def recover(self, repos: List[str]) -> List[str]:
         """끊긴 작업을 찾아 다시 시작한다 (다시 시작한 "저장소#번호:단계" 목록을 돌려준다)
 
-        - 개발 및 배포: 열린 에이전트 PR이 있으면 PR 감시를 다시 붙이고, 없으면 개발을 다시 시작
-        - 기획 및 디자인, 대기(대기 검토): 그 단계를 다시 시작. 온보딩이 끝나길 기다리는 첫 이슈는 건드리지 않는다
+        - 배포: 열린 에이전트 PR이 있으면 PR 감시를 다시 붙이고, 병합까지 끝났으면 다음 단계로, 둘 다 아니면 개발로 되돌린다
+        - 개발: 열린 에이전트 PR이 이미 있으면 배포로 옮겨 감시를 붙이고, 없으면 개발을 다시 시작
+        - 대기: 개발을 시작한다. 대표가 직접 옮겨 보류한 이슈, 온보딩이 끝나길 기다리는 첫 이슈, 차례가 안 온 작업은 건드리지 않는다
+        - 옛 기획 및 디자인 라벨: 개발로 옮긴다
         - QA: 확인 요청이 빠져 있으면 다시 만든다
         LLM이 필요한 단계는 LM Studio가 응답할 때만 다시 시작하고, 같은 단계는 MAX_RECOVERY_ATTEMPTS번까지만 자동으로 다시 한다.
         """
@@ -76,14 +78,17 @@ class RecoveryMixin:
                         await self.process_stage("qa", number, repo)
                         restarted.append(f"{repo}#{number}:qa")
                     continue
-                # 차례가 안 온 작업은 대기·개발 모두 건너뛴다 (개발은 앞 작업이 끝나야 시작. 기획은 미리 해도 된다)
-                if stage in ("pending", "development") and number in waiting:
+                # 차례가 안 온 작업은 대기·개발 모두 건너뛴다 (개발은 앞 작업이 끝나야 시작)
+                if stage in ("pending", "development", "planning") and number in waiting:
                     continue
-                if stage == "development":
+                if stage in ("development", "deploy"):
                     pr = await asyncio.to_thread(self.github.open_agent_pull, repo, number)
                     if pr:
-                        # PR 감시는 LLM 없이도 CI를 기다릴 수 있으므로 바로 다시 붙인다
+                        # PR 감시는 LLM 없이도 CI를 기다릴 수 있으므로 바로 다시 붙인다 (개발 칸에 남았으면 배포로 옮긴다)
                         if self._take_attempt(repo, number, "delivery"):
+                            if stage == "development":
+                                await asyncio.to_thread(self.github.replace_label_group, repo, number, "stage/", "stage/deploy")
+                                await self._broadcast_stage(number, repo, "deploy")
                             self._resume_delivery(repo, number, pr)
                             restarted.append(f"{repo}#{number}:delivery")
                         continue
@@ -95,7 +100,12 @@ class RecoveryMixin:
                         self._start_after_merge(repo, number, issue.get("body"))
                         restarted.append(f"{repo}#{number}:after-merge")
                         continue
-                if stage not in ("pending", "planning", "development") or not llm_ok:
+                if stage == "pending":
+                    # 대표가 직접 대기로 옮긴 이슈는 보류: 다시 시작하지 않는다
+                    comments = await asyncio.to_thread(self.github.get_comments, repo, number)
+                    if comments and (comments[-1].get("body") or "").startswith(HOLD_NOTE):
+                        continue
+                if stage not in ("pending", "planning", "development", "deploy") or not llm_ok:
                     continue
                 if self._take_attempt(repo, number, stage):
                     await self.process_stage(stage, number, repo)
@@ -118,7 +128,7 @@ class RecoveryMixin:
             return False
         self._recovery_attempts[key] = attempts + 1
         if attempts + 1 == MAX_RECOVERY_ATTEMPTS:
-            asyncio.create_task(self._warn_give_up(repo, issue_number, "development" if stage == "delivery" else stage))
+            asyncio.create_task(self._warn_give_up(repo, issue_number, "deploy" if stage == "delivery" else stage))
         return True
 
     async def _warn_give_up(self, repo: str, issue_number: int, stage: str):
@@ -143,5 +153,5 @@ class RecoveryMixin:
     def _resume_delivery(self, repo: str, issue_number: int, pr: Dict[str, Any]):
         """열린 에이전트 PR의 감시를 다시 붙인다 (서버 재시작·감시 중단 뒤)"""
         owner, name = repo.split("/", 1)
-        task = Task(stage=Stage.DEVELOPMENT, issue_number=issue_number, repo_owner=owner, repo_name=name)
+        task = Task(stage=Stage.DEPLOY, issue_number=issue_number, repo_owner=owner, repo_name=name)
         self._start_delivery(task, repo, {"pr_number": pr["number"], "branch": pr["branch"], "resumed": True})

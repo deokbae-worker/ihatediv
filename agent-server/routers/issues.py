@@ -35,7 +35,7 @@ async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None")
         message = (
             "## ⏳ 프로젝트 문서를 작성한 뒤에 시작해요\n\n"
             f"처음 보는 저장소라 프로젝트 문서 작성(#{issue.get('number')} 규칙 문답 → 전체 작업 계획 → 기본 문서)을 먼저 진행하고 있어요. "
-            "끝나면 이 이슈의 대기 검토를 자동으로 시작해요."
+            "끝나면 이 이슈의 개발을 자동으로 시작해요."
         )
         if note:
             message += f"\n\n{note}"
@@ -43,7 +43,7 @@ async def _setup_new_project(repo: str, parent: int, form: "ProjectForm | None")
         logger.warning("새 프로젝트 준비 실패", repo=repo, error=str(e))
         message = (
             f"## ⚠️ 새 프로젝트를 준비하지 못했어요\n\n{e}\n\n"
-            "원인을 해결한 뒤 이 카드를 기획 및 디자인으로 옮기면 문서 작성 없이 바로 시작해요."
+            "원인을 해결한 뒤 이 카드를 개발로 옮기면 문서 작성 없이 바로 시작해요."
         )
     try:
         await asyncio.to_thread(github.add_comment, repo, parent, message)
@@ -190,7 +190,7 @@ async def create_issue(request: Request, api_key: str = Depends(verify_api_key))
 
 
 async def _create_issue(repo: str, title: str, description: str, priority: str, body: dict):
-    """이슈를 만들고 대기 검토(또는 새 프로젝트 준비)를 시작한다"""
+    """이슈를 만들고 개발(또는 새 프로젝트 준비)을 시작한다"""
     try:
         # 선택한 중요도를 priority/* 라벨로 함께 저장 (동기 호출은 스레드로 실행)
         issue = await asyncio.to_thread(
@@ -210,12 +210,12 @@ async def _create_issue(repo: str, title: str, description: str, priority: str, 
         is_new_repo = remember_repo(repo)
 
         # 처음 보는 저장소면 첫 이슈를 바로 시작하지 않고 AGENTS.md 준비 → 온보딩을 먼저 한다 (ONBOARDING_AUTO=0이면 끔).
-        # 온보딩 3단계가 끝나면 서버가 이 이슈의 대기 검토를 자동으로 시작한다. GitHub 작업이 길어 응답을 막지 않도록 따로 돌린다
+        # 온보딩 3단계가 끝나면 서버가 이 이슈의 개발을 자동으로 시작한다. GitHub 작업이 길어 응답을 막지 않도록 따로 돌린다
         if is_new_repo and os.getenv("ONBOARDING_AUTO", "1") != "0" and not onboarding.step_of(description):
             form = ProjectForm.parse(body["project"]) if body.get("project") is not None else None
             asyncio.create_task(_setup_new_project(repo, issue.get("number"), form))
         else:
-            # 대기 검토: 기획부터 할지 바로 개발할지 모델이 판단해 해당 단계로 보낸다
+            # 대기 → 바로 개발로 보낸다 (중요도 순으로 줄을 서고, 높음이면 끼어든다)
             common.start_agent("pending", issue.get("number"), repo)
 
         return JSONResponse({
@@ -338,8 +338,8 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
     if not issue_id or not new_stage:
         raise HTTPException(status_code=400, detail="issue_id와 stage는 필수입니다")
 
-    # 유효한 단계인지 확인 (5단계: 대기, 기획 및 디자인, 개발 및 배포, QA, 종료)
-    valid_stages = ["pending", "planning", "development", "qa", "closed"]
+    # 유효한 단계인지 확인 (5단계: 대기, 개발, 배포, QA, 종료)
+    valid_stages = ["pending", "development", "deploy", "qa", "closed"]
     if new_stage not in valid_stages:
         raise HTTPException(status_code=400, detail="유효하지 않은 단계입니다")
 
@@ -373,8 +373,8 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             "new_stage": new_stage
         })
 
-        # 개발 칸으로 옮기면 "다시 해 달라"는 뜻: PR 수정 횟수를 새로 세도록 표시를 남긴다 (한도를 다 쓴 PR도 다시 진행)
-        if new_stage == "development":
+        # 개발·배포 칸으로 옮기면 "다시 해 달라"는 뜻: PR 수정 횟수를 새로 세도록 표시를 남긴다 (한도를 다 쓴 PR도 다시 진행)
+        if new_stage in ("development", "deploy"):
             from task_types import MANUAL_RESTART_NOTE
             try:
                 await asyncio.to_thread(orchestrator.github.add_comment, repo, issue_id, MANUAL_RESTART_NOTE)
@@ -383,8 +383,16 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
                 logger.warning("다시 진행 표시 코멘트 실패", error=str(e))
                 raise HTTPException(status_code=502, detail=f"단계는 옮겼지만 다시 진행 표시를 남기지 못해 이어 가지 않았어요. 다시 옮겨 주세요: {e}")
 
-        # 대기로 옮기면 "다시 판단해 달라"는 뜻이므로 대기 검토도 시작한다 (종료는 할 일이 없어 무시된다)
-        common.start_agent(new_stage, issue_id, repo)
+        # 대기로 옮기면 보류: 시작하지 않고, 복구 순찰도 다시 시작하지 않도록 표시를 남긴다
+        if new_stage == "pending":
+            from task_types import HOLD_NOTE
+            try:
+                await asyncio.to_thread(orchestrator.github.add_comment, repo, issue_id, HOLD_NOTE)
+            except Exception as e:
+                logger.warning("보류 표시 코멘트 실패 (복구 순찰이 다시 시작할 수 있음)", error=str(e))
+        else:
+            # 그 밖의 칸은 그 단계를 실행한다 (종료는 할 일이 없어 무시된다)
+            common.start_agent(new_stage, issue_id, repo)
 
         logger.info("단계 변경 완료", issue_id=issue_id, new_stage=new_stage)
 
@@ -424,6 +432,9 @@ async def update_priority(request: Request, api_key: str = Depends(verify_api_ke
         await asyncio.to_thread(
             orchestrator.github.replace_label_group, repo, issue_id, common.PRIORITY_PREFIX, f"{common.PRIORITY_PREFIX}{priority}"
         )
+
+        # 줄 서 있는 개발의 차례를 바꾸고, 높음이 되면 지금 하는 보통·낮음 개발에 끼어든다
+        orchestrator.reprioritize(repo, issue_id, priority)
 
         await manager.broadcast({
             "type": "priority_updated",

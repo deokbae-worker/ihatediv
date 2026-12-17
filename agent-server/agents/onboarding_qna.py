@@ -1,8 +1,8 @@
 """
 ihatediv Onboarding Q&A Agent (온보딩 1번 이슈: AGENTS.md 숙지와 문답)
-기획 및 디자인 담당자(gemma)가 AGENTS.md와 지금까지의 문답을 읽고, 아직 불분명한 점이 있으면 질문한다.
+풀스택 개발자(qwen)가 AGENTS.md와 지금까지의 문답을 읽고, 아직 불분명한 점이 있으면 질문한다.
 - 질문이 있으면: 이슈에 질문 코멘트를 남기고 QA 대기로 보낸다 (대표가 답변 칸에 적고 '대기'를 누르면 이 에이전트가 다시 돈다)
-- 더 물을 것이 없거나 질문을 3차례 했으면: 개발 및 배포 단계로 보낸다 (문답을 AGENTS.md에 덧붙이는 PR은 그 단계가 만든다)
+- 더 물을 것이 없거나 질문을 3차례 했으면: 개발 단계로 보낸다 (문답을 AGENTS.md에 덧붙이는 PR은 그 단계가 만든다)
 """
 
 import re
@@ -16,7 +16,7 @@ MAX_QUESTIONS = 5
 class OnboardingQnAAgent(BaseAgent):
     """AGENTS.md를 읽고 프로젝트에 대해 묻는 에이전트"""
 
-    MODEL_ENV = "PLANNING_MODEL"
+    MODEL_ENV = "DEVELOPMENT_MODEL"
 
     # 역할 지침은 skills/onboarding-qna/SKILL.md에서 읽는다
     SYSTEM = load_skill("onboarding-qna")
@@ -51,10 +51,10 @@ class OnboardingQnAAgent(BaseAgent):
             await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/qa")
             return {"status": "success", "message": f"질문 {len(questions)}개를 남기고 답변을 기다리고 있어요.", "data": {"questions": questions}}
 
-        # 더 물을 것이 없으면 문답을 AGENTS.md에 반영하는 개발 및 배포 단계로 넘긴다
+        # 더 물을 것이 없으면 문답을 AGENTS.md에 반영하는 개발 단계로 넘긴다
         await self.gh("add_comment", repo, issue_number, "## ✅ 문답을 마쳤어요\n\n문답을 `AGENTS.md`의 `## 문답 기록`에 반영하는 PR을 만들고 있어요.")
         await self.gh("replace_label_group", repo, issue_number, "stage/", "stage/development")
-        return {"status": "success", "message": "문답 완료, 개발 및 배포 단계로 이동", "data": None}
+        return {"status": "success", "message": "문답 완료, 개발 단계로 이동", "data": None}
 
     @staticmethod
     def _parse_questions(response: str) -> List[str]:

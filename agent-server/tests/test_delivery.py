@@ -134,6 +134,7 @@ async def test_development_success_with_pr_starts_delivery_instead_of_chaining()
     agent.execute.return_value = {"status": "success", "data": {"pr_number": 7, "branch": "agent/x"}}
     task = Task(stage=Stage.DEVELOPMENT, issue_number=3, repo_owner="o", repo_name="r")
 
+    orch.github = Mock(get_issue=Mock(return_value={"title": "작업", "body": "", "labels": ["stage/development"]}))
     with patch.object(orch, "get_agent", return_value=agent), \
          patch.object(orch, "_start_delivery") as start, \
          patch.object(orch, "_advance", new=AsyncMock()) as advance, \
@@ -143,6 +144,8 @@ async def test_development_success_with_pr_starts_delivery_instead_of_chaining()
 
     start.assert_called_once()
     advance.assert_not_called()
+    # PR을 올리면 단계를 배포로 옮긴다 (개발은 PR까지, 배포는 CI·리뷰·병합)
+    orch.github.replace_label_group.assert_called_once_with("o/r", 3, "stage/", "stage/deploy")
 
 
 @pytest.mark.asyncio

@@ -254,15 +254,84 @@ async def test_screen_task_is_not_reviewed_per_task(development_agent, mock_gith
     assert result["status"] == "success" and publish.await_count == 1
 
 
+AGENTS_WITH_REF = "## 5. 기능\n- **디자인 레퍼런스**:\n  - https://ref.example/\n- **배포**: 나중에\n"
+
+
+def _screen_setup(gh, title):
+    gh.get_issue = Mock(return_value={"title": title, "body": "본문"})
+    gh.get_agents_md = Mock(return_value=AGENTS_WITH_REF)
+    gh.create_pr = Mock(return_value={"number": 9, "url": "u"})
+
+
 @pytest.mark.asyncio
-async def test_task_without_design_brief_skips_review(development_agent, mock_github_client):
-    mock_github_client.create_pr = Mock(return_value={"number": 9, "url": "u"})
-    review = AsyncMock(return_value="")
-    with patch("agent_runner.enabled", return_value=True), \
-         patch.object(development_agent, "_publish", AsyncMock(return_value=["a.ts"])), \
-         patch.object(development_agent, "_visual_review", review):
+async def test_screen_task_captures_reference_and_runs_with_browser(development_agent, mock_github_client):
+    """화면 작업은 레퍼런스 URL을 직접 열어 전체 레이아웃을 캡처·분석하라는 지시와 브라우저 역할로 개발한다 (v2.0.0)"""
+    _screen_setup(mock_github_client, "메인 화면: 테이프 진열")
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", return_value=True), patch.object(development_agent, "_publish", publish):
+        result = await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    assert result["status"] == "success"
+    task = publish.await_args.args[8]
+    assert "https://ref.example/" in task and "fullPage" in task and "구조를 분석" in task
+    assert publish.await_args.kwargs["role"] == "screen" and publish.await_args.kwargs["preemptible"] is True
+
+
+@pytest.mark.asyncio
+async def test_non_screen_task_has_no_reference_step(development_agent, mock_github_client):
+    _screen_setup(mock_github_client, "외부 연동: TMDB 수집")
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", return_value=True), patch.object(development_agent, "_publish", publish):
         await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
-    review.assert_not_called()
+    assert "https://ref.example/" not in publish.await_args.args[8]
+    assert publish.await_args.kwargs["role"] == "developer"
+
+
+@pytest.mark.asyncio
+async def test_screen_task_stops_when_browser_image_is_missing(development_agent, mock_github_client, monkeypatch):
+    """레퍼런스를 보는 것이 화면 작업의 핵심이라, 브라우저 이미지가 없으면 레퍼런스 없이 진행하지 않고 멈춘다 (대표 결정)"""
+    monkeypatch.setenv("AGENT_RUNNER", "1")
+    _screen_setup(mock_github_client, "메인 화면: 테이프 진열")
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", side_effect=lambda role="developer": role != "screen"), \
+         patch.object(development_agent, "_publish", publish):
+        result = await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    assert result["status"] == "error" and "브라우저" in result["message"]
+    publish.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_preempted_work_is_kept_on_branch_and_noted(development_agent, mock_github_client):
+    """중요도 높은 이슈에 양보하면 보관 브랜치를 코멘트(표식 포함)로 남기고 paused를 돌려준다"""
+    from agents.development import Preempted
+    from task_types import PAUSED_HEADER
+    _screen_setup(mock_github_client, "외부 연동: TMDB 수집")
+    with patch("agent_runner.enabled", return_value=True), \
+         patch.object(development_agent, "_publish", AsyncMock(side_effect=Preempted(["a.ts"], "agent/issue-3-x"))):
+        result = await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    assert result["status"] == "paused"
+    body = mock_github_client.add_comment.call_args.args[2]
+    assert body.startswith(PAUSED_HEADER) and "<!-- paused-branch: agent/issue-3-x -->" in body
+
+
+@pytest.mark.asyncio
+async def test_paused_work_resumes_on_kept_branch(development_agent, mock_github_client):
+    """양보로 보관한 브랜치가 있으면 그 브랜치에서 이어 간다 (처음부터 다시 하지 않게)"""
+    from task_types import PAUSED_HEADER
+    _screen_setup(mock_github_client, "외부 연동: TMDB 수집")
+    mock_github_client.get_comments = Mock(return_value=[{"body": f"{PAUSED_HEADER}\n\n...\n<!-- paused-branch: agent/issue-3-x -->"}])
+    publish = AsyncMock(return_value=["a.ts"])
+    with patch("agent_runner.enabled", return_value=True), patch.object(development_agent, "_publish", publish):
+        await development_agent.execute({"issue_number": 3, "repo": "test/repo"})
+    args = publish.await_args.args
+    assert args[3] == "agent/issue-3-x" and args[6] is True and "이어서 하기" in args[8]
+
+
+def test_kept_branch_is_ignored_after_its_pr_was_opened():
+    """양보 뒤 PR을 올렸으면(배포 코멘트) 그 브랜치는 이미 PR이라 다시 쓰지 않는다"""
+    from task_types import PAUSED_HEADER
+    comments = [{"body": f"{PAUSED_HEADER}\n<!-- paused-branch: agent/old -->"}, {"body": "🚚 **배포**: PR #9을 올렸어요."}]
+    assert DevelopmentAgent._paused_branch(comments) == ""
+    assert DevelopmentAgent._paused_branch(comments[:1]) == "agent/old"
 
 
 def test_agent_task_gives_overview_and_speed_rules():

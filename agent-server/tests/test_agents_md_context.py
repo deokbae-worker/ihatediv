@@ -4,10 +4,8 @@ from unittest.mock import AsyncMock, Mock, patch
 from github import GithubException
 
 from agents.base import BaseAgent
-from agents.design import DesignAgent
 from agents.development import DevelopmentAgent
-from agents.planning import PlanningAgent
-from agents.triage import TriageAgent
+from agents.onboarding_qna import OnboardingQnAAgent
 from git_client.client import GitHubClient
 
 RULES = "## 규칙\n- 반드시 한국어로 답한다\n- 버튼은 <button>을 쓴다"
@@ -36,19 +34,11 @@ def _system_messages(llm):
 
 
 @pytest.mark.asyncio
-async def test_planning_and_design_get_repo_rules():
-    for agent_cls in (PlanningAgent, DesignAgent):
-        llm = Mock(chat=AsyncMock(return_value="문서"))
-        await agent_cls(llm, _github()).execute({"repo": "o/r", "issue_number": 1})
-        assert RULES in _system_messages(llm)[0]
-
-
-@pytest.mark.asyncio
-async def test_triage_gives_rules_to_both_judges():
-    llm = Mock(chat=AsyncMock(side_effect=["CLAIM: no\nREASON: x", "CLAIM: yes\nREASON: y"]))
-    await TriageAgent(llm, _github()).execute({"repo": "o/r", "issue_number": 1})
-    systems = _system_messages(llm)
-    assert len(systems) == 2 and all(RULES in s for s in systems)
+async def test_onboarding_qna_reads_repo_rules():
+    """규칙 문답 에이전트는 저장소 AGENTS.md를 읽고 질문한다 (v2.0.0: 남은 에이전트는 개발·문답 둘)"""
+    llm = Mock(chat=AsyncMock(return_value="NONE"))
+    await OnboardingQnAAgent(llm, _github()).execute({"repo": "o/r", "issue_number": 1})
+    assert RULES in llm.chat.await_args.args[0][1]["content"]
 
 
 @pytest.mark.asyncio
@@ -75,15 +65,16 @@ async def test_missing_or_failing_rules_do_not_block_the_agent():
         if gh.get_agents_md.return_value:
             gh.get_agents_md.side_effect = Exception("API 오류")
         llm = Mock(chat=AsyncMock(return_value="문서"))
-        result = await PlanningAgent(llm, gh).execute({"repo": "o/r", "issue_number": 1})
-        assert result["status"] == "success"
+        await DevelopmentAgent(llm, gh).execute({"repo": "o/r", "issue_number": 1})
+        # 규칙 읽기가 실패해도 예외 없이 모델까지 불렀고, 규칙 절은 붙지 않았다
+        assert llm.chat.await_count == 1
         assert "프로젝트 규칙" not in _system_messages(llm)[0]
 
 
 @pytest.mark.asyncio
 async def test_long_rules_are_truncated(monkeypatch):
     monkeypatch.setenv("AGENTS_MD_MAX_CHARS", "50")
-    rules = await PlanningAgent(Mock(), _github(rules="가" * 500)).project_rules("o/r")
+    rules = await DevelopmentAgent(Mock(), _github(rules="가" * 500)).project_rules("o/r")
     assert rules.startswith("가" * 50) and "앞 50자만 전달" in rules and len(rules) < 200
 
 

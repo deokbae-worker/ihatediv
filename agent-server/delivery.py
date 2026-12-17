@@ -1,5 +1,5 @@
 """
-ihatediv Delivery (개발 및 배포 단계의 PR 감시)
+ihatediv Delivery (배포 단계의 PR 감시)
 
 개발 에이전트가 PR을 올린 뒤 이 모듈이 이어받는다.
 1. CI 결과와 CodeRabbit 리뷰가 나올 때까지 기다린다.
@@ -119,7 +119,7 @@ class DeliveryPipeline:
         for round_no in range(min(start_round, cfg["max_fix_rounds"]), cfg["max_fix_rounds"] + 1):
             # 사용자가 카드를 다른 단계로 옮겼다면 더 진행하지 않는다
             if self._is_active and not await self._is_active():
-                return DeliveryResult(False, "이슈가 개발 및 배포 단계를 벗어나 감시를 멈췄어요", round_no, aborted=True)
+                return DeliveryResult(False, "이슈가 배포 단계를 벗어나 감시를 멈췄어요", round_no, aborted=True)
 
             # 기본 브랜치와 충돌하면 GitHub가 PR의 CI를 아예 돌리지 않는다: 먼저 기본 브랜치를 합쳐 넣는다
             info = await asyncio.to_thread(self.github.get_pr_info, repo, pr_number)

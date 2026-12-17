@@ -143,12 +143,12 @@ class AfterMergeMixin:
         await self._move_to_qa(repo, issue_number)
 
     async def _handle_inspection_start(self, task: Task, repo: str) -> bool:
-        """점검 이슈의 대기 검토 전 처리 (처리를 끝냈으면 True, 평소처럼 대기 검토로 보낼 것이면 False)"""
+        """점검 이슈의 개발 전 처리 (처리를 끝냈으면 True, 평소처럼 개발로 보낼 것이면 False)"""
         try:
             issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
         except Exception as e:
-            # 이슈를 못 읽으면 판단하지 않고 평소 대기 검토로 보낸다
-            logger.warning(f"점검 이슈 확인 실패 (대기 검토로 진행): {e}")
+            # 이슈를 못 읽으면 판단하지 않고 평소처럼 개발로 보낸다
+            logger.warning(f"점검 이슈 확인 실패 (개발로 진행): {e}")
             return False
         key = inspection_fix.marker_key(issue.get("body"))
         if not key:

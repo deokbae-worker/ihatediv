@@ -4,8 +4,10 @@ ihatediv Agent Orchestrator
 
 이슈별 잠금(per-issue lock)으로 동시 진행을 방지하고,
 중복 작업을 걸러낸다.
-5단계(대기 → 기획 및 디자인 → 개발 및 배포 → QA → 종료)를 다룬다.
-- 대기: 검토 에이전트가 기획부터 할지 바로 개발할지 판단해 해당 단계로 보낸다.
+5단계(대기 → 개발 → 배포 → QA → 종료)를 다룬다 (v2.0.0, 모델은 qwen 하나).
+- 대기: 등록·재작업이면 바로 개발로 보낸다(대표가 직접 옮긴 것은 보류).
+- 개발: 개발 에이전트가 PR을 올리면 배포로 옮기고 PR을 감시한다(CI·리뷰 반영 → 병합·릴리스).
+- 작업 큐는 중요도 순이고, 중요도 높음은 보통·낮음 개발에 끼어든다(하던 작업은 브랜치에 보관하고 뒤에 이어 감).
 - QA: 자동으로 판단할 수 없을 때만 대표에게 확인을 요청한다(routers/approvals가 응답 처리).
 에이전트가 단계 라벨을 바꾸면 웹훅 없이도 다음 에이전트를 이어서 실행한다.
 복구 순찰은 recovery.py, 병합 뒤 처리(자동 종료·자동 QA·점검 이슈·봇 PR 수정)는 after_merge.py에 있고 이 클래스가 물려받는다.
@@ -36,8 +38,8 @@ def fix_rounds_so_far(comments: List[Dict[str, Any]], pr_number: int) -> int:
         # 해요체로 바꾸기 전 문구("올렸습니다")로 남은 코멘트도 센다
         if f"PR #{pr_number}을 올렸어요" in body or f"PR #{pr_number}을 올렸습니다" in body:
             started, rounds = True, 0
-        # 대표가 카드를 다시 옮겼으면 그 뒤부터 새로 센다
-        if started and body.startswith(MANUAL_RESTART_NOTE):
+        # 대표가 카드를 다시 옮겼으면 그 뒤부터 새로 센다 (옛 문구 "개발 및 배포로 옮겼어요"도 같은 머리말)
+        if started and body.startswith(MANUAL_RESTART_PREFIX):
             rounds = 0
         m = re.search(r"수정 (\d+)회차", body)
         if started and m:
@@ -55,9 +57,10 @@ load_dotenv()
 
 
 from task_types import (
-    MANUAL_RESTART_NOTE,
+    MANUAL_RESTART_PREFIX, LEGACY_STAGES, PRIORITY_ORDER, INTERRUPTING_PRIORITY, PriorityTaskQueue,
     BOT_FIX_STOPPED_HEADER, DEPLOYED_HEADER, MAX_CHAIN_PER_STAGE, MAX_RECOVERY_ATTEMPTS, Stage, Task,
 )
+import agent_runner
 from recovery import RecoveryMixin
 from after_merge import AfterMergeMixin
 from project_flow import ProjectMixin
@@ -65,13 +68,16 @@ import project_flow
 
 
 # 실패 코멘트에 쓰는 단계의 화면 이름
-_STAGE_NAMES = {"pending": "대기", "planning": "기획 및 디자인", "development": "개발 및 배포", "qa": "QA"}
+_STAGE_NAMES = {"pending": "대기", "development": "개발", "deploy": "배포", "qa": "QA"}
+# 끼어드는 중요도의 차례 값
+_HIGH = PRIORITY_ORDER[INTERRUPTING_PRIORITY]
 
 class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
     """에이전트 오케스트레이터 (이슈별 잠금 + QA 단계 대표 확인 + SQLite 캐시 포함)"""
 
     def __init__(self):
-        self.task_queue: asyncio.Queue[Task] = asyncio.Queue()
+        # 중요도 순 작업 큐 (높음 → 보통 → 낮음, 같으면 들어온 순서)
+        self.task_queue = PriorityTaskQueue()
         self.running = False
         self.llm = LLMClient()
         self.github = GitHubClient()
@@ -89,7 +95,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         # 큐에 이미 추가된 작업 키 (중복 방지)
         self._queued_tasks: Set[str] = set()
 
-        # 진행 중인 PR 감시(개발 및 배포의 CI·리뷰 반영·병합) 작업. 이슈당 하나만 둔다
+        # 진행 중인 PR 감시(배포 단계의 CI·리뷰 반영·병합) 작업. 이슈당 하나만 둔다
         self._deliveries: Dict[str, asyncio.Task] = {}
         # PR 감시를 시작한 시각 (비서가 오래 걸리는 감시를 알린다)
         self._delivery_since: Dict[str, float] = {}
@@ -108,7 +114,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
 
         # 지금 실행 중인 작업과 시작 시각 (대시보드 비서가 멈춤·지연을 판단하는 데 쓴다)
         self._current: Optional[Dict[str, Any]] = None
-        # 지금 실행 중인 에이전트 (기획·디자인 중 어느 문서를 쓰는지 현황에 보이려고 둔다)
+        # 지금 실행 중인 에이전트
         self._current_agent: Any = None
 
     def status(self) -> Dict[str, Any]:
@@ -116,8 +122,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         # 작업 키는 "owner/repo:단계:번호" 형식이다
         queued = [f"{k.split(':')[0]}#{k.split(':')[-1]}" for k in self._queued_tasks]
         return {
-            # step: 기획·디자인 단계 안에서 지금 쓰는 문서(planning=설계, design=디자인). 대시보드가 담당자 이름을 고른다
-            "current": {**self._current, "step": getattr(self._current_agent, "step", None)} if self._current else None,
+            # step은 옛 기획·디자인 단계의 문서 구분이라 v2.0.0부터 항상 None (응답 형식 호환)
+            "current": {**self._current, "step": None} if self._current else None,
             "queued": sorted(queued),
             "deliveries": [k for k, job in self._deliveries.items() if not job.done()],
             # 지금 모델이 PR을 고치는 중인 이슈 (서버 재시작 보호가 이것도 작업 중으로 본다)
@@ -204,30 +210,37 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
 
                 # 이슈별 잠금 획득 (동시 진행 방지)
                 lock = self._get_issue_lock(f"{task.repo_owner}/{task.repo_name}", task.issue_number)
+                outcome = None
                 async with lock:
-                    # 잠금을 획득해도 큐에 다른 작업이 있으면건너뛰지 않고 실행
+                    # 앞 작업에 보냈던 끼어들기 신호는 이 작업과 상관없다
+                    agent_runner.clear_preempt()
                     self._current = {
                         "repo": f"{task.repo_owner}/{task.repo_name}",
                         "issue": task.issue_number,
                         "stage": task.stage.value,
+                        "priority": task.priority,
                         "started_at": time.time(),
                     }
                     try:
-                        await self._execute_task(task)
+                        outcome = await self._execute_task(task)
                     finally:
                         self._current = None
                         self._current_agent = None
                         # 실패해도 대기열 표시를 지운다 (남으면 같은 작업을 다시 시작해도 "중복"으로 무시되고, 비서도 멈춤을 모른다)
                         self._queued_tasks.discard(task.key())
                         self.task_queue.task_done()
+                if outcome == "requeue":
+                    # 중요도 높은 이슈에 양보한 작업: 같은 중요도·순번으로 다시 세워 그 중요도의 맨 앞에서 이어 간다
+                    self._queued_tasks.add(task.key())
+                    await self.task_queue.put(task)
 
             except asyncio.TimeoutError:
                 continue
             except Exception as e:
                 logger.warning(f"작업 처리 중 오류: {e}")
 
-    async def _execute_task(self, task: Task):
-        """작업을 실행"""
+    async def _execute_task(self, task: Task) -> Optional[str]:
+        """작업을 실행 ("requeue"를 돌려주면 워커가 같은 작업을 다시 줄 세운다: 중요도 높은 이슈에 양보한 경우)"""
         repo = f"{task.repo_owner}/{task.repo_name}"
 
         # QA 단계: 에이전트 없이 대표에게 화면 확인(종료/대기)을 요청만 한다
@@ -235,14 +248,19 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             await self._request_qa_check(task, repo)
             return
 
-        # 프로젝트 계획 이슈는 대기 검토 대신 새 프로젝트 진행(설정 → 뼈대 → 문서 → 작업 이슈)을 백그라운드로 이어 간다
+        # 프로젝트 계획 이슈는 개발 대신 새 프로젝트 진행(설정 → 뼈대 → 문서 → 작업 이슈)을 백그라운드로 이어 간다
         if task.stage == Stage.PENDING and await self._is_project_plan(repo, task.issue_number):
             self.start_project_advance(repo, task.issue_number)
             return
 
-        # 점검 이슈는 대기 검토 전에 다시 점검해, 이미 해결됐거나 API로 고칠 수 있으면 개발 없이 끝낸다
-        # (기획·개발 단계에서 다시 시작된 점검 이슈도 같은 처리를 받는다: 모델이 고칠 수 없는 항목을 개발로 넘기지 않게)
-        if task.stage in (Stage.PENDING, Stage.PLANNING, Stage.DEVELOPMENT) and await self._handle_inspection_start(task, repo):
+        # 점검 이슈는 개발 전에 다시 점검해, 이미 해결됐거나 API로 고칠 수 있으면 개발 없이 끝낸다
+        # (개발 단계에서 다시 시작된 점검 이슈도 같은 처리를 받는다: 모델이 고칠 수 없는 항목을 개발로 넘기지 않게)
+        if task.stage in (Stage.PENDING, Stage.DEVELOPMENT) and await self._handle_inspection_start(task, repo):
+            return
+
+        # 배포 칸: 열린 에이전트 PR이 있으면 감시를 다시 붙이고, 없으면 개발로 되돌린다
+        if task.stage == Stage.DEPLOY:
+            await self._resume_deploy(task, repo)
             return
 
         # ROADMAP 작업의 개발은 앞 차례가 끝나야 시작한다 (복구 순찰·재시작 등 어느 경로로 와도 코드는 한 번에 하나씩)
@@ -250,8 +268,9 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             logger.info(f"이슈 #{task.issue_number}: 앞 작업이 끝나지 않아 개발을 미룹니다")
             return
 
-        # ROADMAP 작업은 계획 단계에서 이미 나눈 일이라 모델 대기 검토 없이 규칙으로 단계를 정한다
-        if task.stage == Stage.PENDING and await self._route_plan_item(task, repo):
+        # 대기: 등록·재작업이면 바로 개발로 보낸다 (온보딩 1번 문답 이슈만 대기에서 문답 에이전트가 맡는다)
+        if task.stage == Stage.PENDING and not await self._is_onboarding_qna(repo, task.issue_number):
+            await self._move_stage(task, repo, "development")
             return
 
         agent = await self._agent_for(task, repo)
@@ -307,10 +326,17 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         if result.get('status') == 'success':
             logger.info(f"작업 완료: {task.stage}")
 
-        # 개발 에이전트가 PR을 올렸으면 CI·리뷰 반영·병합 감시를 따로 띄운다.
-        # 오래 걸리므로 워커를 막지 않고, 단계 라벨은 병합된 뒤에 QA로 옮긴다
+        # 중요도 높은 이슈에 양보했다: 같은 자리로 다시 줄 세운다 (보관한 브랜치에서 이어 간다)
+        if result.get('status') == 'paused':
+            logger.info(f"이슈 #{task.issue_number}: 중요도 높은 이슈에 양보하고 다시 줄을 섭니다")
+            return "requeue"
+
+        # 개발 에이전트가 PR을 올렸으면 단계를 배포로 옮기고 CI·리뷰 반영·병합 감시를 따로 띄운다.
+        # 오래 걸리므로 워커를 막지 않고, 병합된 뒤에 다음 단계(자동 종료·자동 QA)로 넘긴다
         data = result.get('data') or {}
         if task.stage == Stage.DEVELOPMENT and result.get('status') == 'success' and data.get('pr_number'):
+            await asyncio.to_thread(self.github.replace_label_group, repo, task.issue_number, "stage/", "stage/deploy")
+            await self._broadcast_stage(task.issue_number, repo, "deploy")
             self._start_delivery(task, repo, data)
             return
 
@@ -321,6 +347,9 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         key = self.issue_key(repo, issue_number)
 
         async def run(*args, **kwargs):
+            # 다른 이슈의 중요도 높은 개발이 도는 동안은 PR 수정(모델 사용)을 미룬다 (CI 감시는 계속)
+            while self.high_priority_developing(repo, issue_number):
+                await asyncio.sleep(5)
             self._fixing.add(key)
             try:
                 return await fixer(*args, **kwargs)
@@ -357,15 +386,15 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         """에이전트가 끝난 뒤 다음으로 넘어간다.
 
         에이전트가 바꾼 단계 라벨을 읽어, 서버가 실행하는 단계면 이어서 실행한다
-        (웹훅이 없어도 대기 → 기획 및 디자인 → 개발 및 배포 → QA 흐름이 이어지도록).
+        (웹훅이 없어도 대기 → 개발 → 배포 → QA 흐름이 이어지도록).
         """
         try:
             issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
             current = next((l.split("/", 1)[1] for l in issue.get("labels", []) if l.startswith("stage/")), None)
             if current and current != task.stage.value and current in {s.value for s in Stage}:
-                # 미리 기획한 ROADMAP 작업은 차례가 오기 전에는 개발로 넘어가지 않는다 (코드는 한 번에 하나씩)
+                # ROADMAP 작업은 차례가 오기 전에는 개발로 넘어가지 않는다 (코드는 한 번에 하나씩)
                 if current in (Stage.DEVELOPMENT.value, Stage.QA.value) and not await self.is_plan_item_turn(repo, issue.get("body")):
-                    logger.info(f"이슈 #{task.issue_number}: 기획을 미리 마쳤고, 앞 작업이 끝나면 개발을 시작합니다")
+                    logger.info(f"이슈 #{task.issue_number}: 앞 작업이 끝나면 개발을 시작합니다")
                     return
                 await self.process_stage(current, task.issue_number, repo, chained=True)
         except Exception as e:
@@ -395,21 +424,18 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         agent = self.get_agent(Stage.DEVELOPMENT)
 
         async def progress(message: str):
-            await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"🚚 **개발 및 배포**: {message}")
+            await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"🚚 **배포**: {message}")
             await self._notify("delivery_update", task, repo, message=message)
 
         async def is_active() -> bool:
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
-            return "stage/development" in issue.get("labels", [])
+            return "stage/deploy" in issue.get("labels", [])
 
         # 프로젝트 문서 이슈(초기 세팅)의 PR은 CodeRabbit을 기다리지 않고 CI만 보고 병합한다
         # 조회에 실패해도 감시는 기본값(리뷰 기다림, 0회차부터)으로 진행한다
         try:
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
             use_review = not onboarding.step_of(issue.get("body"))
-            # ROADMAP 작업이면 CI·리뷰를 기다리는 동안 다음 작업의 기획·디자인을 미리 시작한다
-            if project_flow.item_of(issue.get("body")):
-                asyncio.create_task(self.prepare_next_plan_item(repo, issue.get("body")))
         except Exception as e:
             logger.warning(f"PR 감시: 이슈 조회 실패 (리뷰를 기다리는 기본값으로): {e}")
             use_review = True
@@ -436,7 +462,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             try:
                 await asyncio.to_thread(
                     self.github.add_comment, repo, issue_number,
-                    f"## ⚠️ 자동 배포를 멈췄어요\n\n{result.message}\n\nPR을 직접 확인한 뒤, 다시 진행하려면 카드를 대기 또는 개발 및 배포로 옮겨 주세요."
+                    f"## ⚠️ 자동 배포를 멈췄어요\n\n{result.message}\n\nPR을 직접 확인한 뒤, 다시 진행하려면 카드를 배포(PR을 이어서 감시) 또는 개발(처음부터 다시)로 옮겨 주세요."
                 )
             except Exception as e:
                 logger.warning(f"배포 중단 코멘트 실패 (무시): {e}")
@@ -481,7 +507,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         await self.process_stage("qa", issue_number, repo, chained=True)
 
     async def create_onboarding_issue(self, repo: str, step: int, parent: int = 0) -> Dict[str, Any]:
-        """온보딩 n번 이슈를 만들고 시작한다 (1번은 대기에서 문답, 2·3번은 틀 문서를 받아 바로 개발 및 배포)"""
+        """온보딩 n번 이슈를 만들고 시작한다 (1번은 대기에서 문답, 2·3번은 틀 문서를 받아 바로 개발)"""
         from websocket import manager
 
         spec = onboarding.issue_spec(step, parent)
@@ -539,7 +565,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
                           "대표 조치가 필요해요." if manual else "화면을 확인하고 종료 또는 대기를 눌러 주세요.", key=f"qa:{repo}#{task.issue_number}")
         what = (
             "서버가 자동으로 처리할 수 없는 항목이에요. 위 \"대표 조치가 필요해요\" 코멘트대로 조치한 뒤 **종료**를 눌러 주세요."
-            if manual else "개발 및 배포가 끝났어요. 화면을 확인해 주세요."
+            if manual else "배포가 끝났어요. 화면을 확인해 주세요."
         )
         body = (
             "## ✅ ihatediv QA 확인 요청\n\n"
@@ -554,15 +580,10 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             logger.warning(f"QA 확인 요청 코멘트 실패 (무시): {e}")
 
     async def _agent_for(self, task: Task, repo: str):
-        """단계별 에이전트. 온보딩 1번 이슈(AGENTS.md 문답)는 대기 단계에서 분류 대신 문답 에이전트가 맡는다"""
+        """단계별 에이전트. 대기에 남는 것은 온보딩 1번 이슈(AGENTS.md 문답)뿐이라 문답 에이전트가 맡는다"""
         if task.stage == Stage.PENDING:
-            try:
-                issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
-                if onboarding.step_of(issue.get("body")) == 1:
-                    from agents.onboarding_qna import OnboardingQnAAgent
-                    return OnboardingQnAAgent(self.llm, self.github)
-            except Exception as e:
-                logger.warning(f"온보딩 여부 확인 실패 (일반 분류로 진행): {e}")
+            from agents.onboarding_qna import OnboardingQnAAgent
+            return OnboardingQnAAgent(self.llm, self.github)
         return self.get_agent(task.stage)
 
     async def _plan_item_turn_now(self, repo: str, issue_number: int) -> bool:
@@ -574,23 +595,28 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             logger.warning(f"작업 차례 확인 실패 (막지 않고 진행): {e}")
             return True
 
-    async def _route_plan_item(self, task: Task, repo: str) -> bool:
-        """ROADMAP 작업 이슈면 화면 작업은 기획·디자인, 나머지는 개발로 바로 보낸다 (보냈으면 True)"""
+    async def _is_onboarding_qna(self, repo: str, issue_number: int) -> bool:
+        """온보딩 1번(AGENTS.md 문답) 이슈인지: 대기에서 문답 에이전트가 맡는다 (읽지 못하면 일반 이슈로 본다)"""
         try:
-            issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
+            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
         except Exception as e:
-            logger.warning(f"작업 이슈 확인 실패 (일반 대기 검토로 진행): {e}")
+            logger.warning(f"온보딩 여부 확인 실패 (일반 이슈로 진행): {e}")
             return False
-        if not project_flow.item_of(issue.get("body")):
-            return False
-        next_stage = project_flow.plan_item_stage(issue.get("title", ""))
-        reason = ("화면·디자인이 있는 작업이라 **기획 및 디자인**부터 진행하고 있어요." if next_stage == "planning"
-                  else "화면이 없는 작업(구조·품질·테스트·설정 등)이라 기획 없이 **개발 및 배포**로 바로 보내요.")
-        await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, f"## 🧭 대기 검토를 마쳤어요\n\nROADMAP 작업이에요. {reason}")
-        await asyncio.to_thread(self.github.replace_label_group, repo, task.issue_number, "stage/", f"stage/{next_stage}")
-        await self._notify("agent_finished", task, repo, status="success")
-        await self._advance(task, repo, {"status": "success", "data": {"next_stage": next_stage}})
-        return True
+        return onboarding.step_of(issue.get("body")) == 1
+
+    async def _move_stage(self, task: Task, repo: str, stage: str):
+        """단계 라벨을 옮기고 그 단계를 이어서 실행한다 (서버가 옮기는 것이라 연쇄 횟수를 센다)"""
+        await asyncio.to_thread(self.github.replace_label_group, repo, task.issue_number, "stage/", f"stage/{stage}")
+        await self._broadcast_stage(task.issue_number, repo, stage)
+        await self.process_stage(stage, task.issue_number, repo, chained=True)
+
+    async def _resume_deploy(self, task: Task, repo: str):
+        """배포 칸의 이슈: 열린 에이전트 PR이 있으면 감시를 다시 붙이고, 없으면 개발로 되돌린다"""
+        pr = await asyncio.to_thread(self.github.open_agent_pull, repo, task.issue_number)
+        if pr:
+            self._start_delivery(task, repo, {"pr_number": pr["number"], "branch": pr["branch"], "resumed": True})
+            return
+        await self._move_stage(task, repo, "development")
 
     async def _is_project_plan(self, repo: str, issue_number: int) -> bool:
         try:
@@ -600,18 +626,10 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         return project_flow.is_plan(issue.get("body"))
 
     def get_agent(self, stage: Stage):
-        """단계에 해당하는 에이전트 반환 (QA는 사람 단계라 없음)"""
-        from agents.triage import TriageAgent
-        from agents.plan_design import PlanDesignAgent
+        """단계에 해당하는 에이전트 반환 (에이전트는 개발 하나. 대기는 서버가 개발로 보내고, 배포는 PR 감시, QA는 사람)"""
         from agents.development import DevelopmentAgent
 
-        agent_map = {
-            Stage.PENDING: TriageAgent,
-            Stage.PLANNING: PlanDesignAgent,
-            Stage.DEVELOPMENT: DevelopmentAgent,
-        }
-        agent_cls = agent_map.get(stage)
-        return agent_cls(self.llm, self.github) if agent_cls else None
+        return DevelopmentAgent(self.llm, self.github) if stage == Stage.DEVELOPMENT else None
 
     async def process_stage(self, stage: str, issue_number: int, repo: str, chained: bool = False):
         """단계 처리 (메인 API·연쇄 실행에서 호출)
@@ -619,11 +637,20 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         이슈별 잠금과 중복 제거를 통해 동일 작업의 동시 실행을 방지한다.
         chained=True는 에이전트가 단계를 넘겨 이어지는 실행이며, 같은 단계를 너무 여러 번 돌면 멈춘다.
         """
+        # 없앤 단계(옛 기획 및 디자인) 라벨이 남은 이슈는 개발로 옮겨 이어 간다 (다시 열린 옛 이슈 등)
+        if stage in LEGACY_STAGES:
+            stage = LEGACY_STAGES[stage]
+            try:
+                await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", f"stage/{stage}")
+                await self._broadcast_stage(issue_number, repo, stage)
+            except Exception as e:
+                logger.warning(f"옛 단계 라벨을 옮기지 못했습니다 (이슈 #{issue_number}, 그대로 진행): {e}")
         task = Task(
             stage=Stage(stage),
             issue_number=issue_number,
             repo_owner=repo.split('/')[0],
-            repo_name=repo.split('/')[1]
+            repo_name=repo.split('/')[1],
+            priority=await self._priority_of(repo, issue_number) if stage in ("pending", "development") else PRIORITY_ORDER["보통"],
         )
 
         # 사용자가 직접 옮긴 경우는 그 이슈의 연쇄 횟수를 지우고, 연쇄 실행은 횟수를 센다
@@ -658,13 +685,48 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         self._queued_tasks.add(task_key)
         await self.task_queue.put(task)
         logger.info(f"{stage} 단계 작업이 큐에 추가되었습니다. 이슈 번호: #{issue_number}")
+        self._maybe_interrupt(task)
+
+    async def _priority_of(self, repo: str, issue_number: int) -> int:
+        """이슈의 지금 중요도 차례 값 (라벨을 읽지 못하면 보통)"""
+        try:
+            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+        except Exception as e:
+            logger.warning(f"중요도를 읽지 못했습니다 (보통으로, 이슈 #{issue_number}): {e}")
+            return PRIORITY_ORDER["보통"]
+        label = next((l.split("/", 1)[1] for l in issue.get("labels", []) if l.startswith("priority/")), "보통")
+        return PRIORITY_ORDER.get(label, PRIORITY_ORDER["보통"])
+
+    def _maybe_interrupt(self, task: Task):
+        """중요도 높은 개발 작업이 줄을 서면, 지금 하는 보통·낮음 개발에 멈추라고 알린다 (높음이 높음을 끊지는 않는다)"""
+        current = self._current
+        if task.priority != _HIGH or task.stage not in (Stage.PENDING, Stage.DEVELOPMENT) or not current:
+            return
+        same = current["repo"] == f"{task.repo_owner}/{task.repo_name}" and current["issue"] == task.issue_number
+        if current["stage"] == Stage.DEVELOPMENT.value and current.get("priority", _HIGH) > _HIGH and not same:
+            logger.info(f"중요도 높은 이슈 #{task.issue_number}가 와서 지금 개발(#{current['issue']})에 양보를 요청합니다")
+            agent_runner.request_preempt()
+
+    def reprioritize(self, repo: str, issue_number: int, priority: str):
+        """대시보드에서 중요도를 바꾸면 줄 서 있는 작업의 차례도 바꾸고, 높음이 되면 끼어든다"""
+        value = PRIORITY_ORDER.get(priority, PRIORITY_ORDER["보통"])
+        if not self.task_queue.reprioritize(repo, issue_number, value):
+            return
+        owner, name = repo.split("/", 1)
+        self._maybe_interrupt(Task(stage=Stage.DEVELOPMENT, issue_number=issue_number, repo_owner=owner, repo_name=name, priority=value))
+
+    def high_priority_developing(self, repo: str = "", issue_number: int = 0) -> bool:
+        """다른 이슈의 중요도 높은 개발이 진행 중인지 (그동안 PR 수정은 미룬다)"""
+        current = self._current
+        return bool(current and current["stage"] == Stage.DEVELOPMENT.value and current.get("priority") == _HIGH
+                    and not (current["repo"] == repo and current["issue"] == issue_number))
 
     def get_stage_agent(self, stage: Stage) -> str:
         """단계별 담당 이름 반환"""
         agent_map = {
-            Stage.PENDING: "triage-agent",
-            Stage.PLANNING: "plan-design-agent",
+            Stage.PENDING: "onboarding-qna-agent",
             Stage.DEVELOPMENT: "development-agent",
+            Stage.DEPLOY: "delivery",
             Stage.QA: "representative",
         }
         return agent_map.get(stage, "unknown-agent")

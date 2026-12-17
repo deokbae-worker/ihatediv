@@ -2,7 +2,7 @@
 새 프로젝트 자동 진행: 대시보드에서 저장소를 요청하면 사람 없이 끝까지 간다 (Orchestrator가 물려받는다)
 
   저장소 생성(라우터) → 기본 설정 → 개발 뼈대 PR(CI 통과 뒤 병합) → AGENTS.md → 문서 온보딩(ROADMAP·기본 문서)
-  → ROADMAP을 작은 이슈로 쪼개 디자인 기준부터 한 번에 하나씩 기획·디자인·개발
+  → ROADMAP을 작은 이슈로 쪼개 디자인 기준부터 한 번에 하나씩 개발·배포
 
 진행은 "프로젝트 계획" 이슈 하나가 맡는다. 단계마다 완료 코멘트를 남기므로, 서버가 다시 켜지면 복구 순찰이 그 이슈를
 대기로 다시 시작하고 끝난 단계는 건너뛰며 이어 간다.
@@ -46,11 +46,11 @@ MAX_PLAN_ITEMS = int(os.getenv("MAX_PLAN_ITEMS", "30"))
 # 이 말이 들어간 절은 이번 범위가 아니다 (백로그·미정)
 _SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 요약|변경 이력|history|changelog", re.I)
 _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*system|design\s*token", re.I)
-# 화면이 없는 작업(구조·품질·테스트·CI·데이터 등)은 개발자가 정할 일이라 기획·디자인 없이 바로 개발로 보낸다
+# 화면이 없는 작업(구조·품질·테스트·CI·데이터 등): 브라우저 없는 이미지에서 레퍼런스 분석 없이 개발한다
 _DEV_TASK = re.compile(
     r"아키텍처|구조|기반|품질|린트|포맷|테스트|빌드|문서|데이터\s*(?:모델|계층)|상태\s*관리|타입|성능|관측|모니터링|로깅|"
     r"인프라|설정|환경|의존성|보안|백엔드|데이터베이스|인증|인가|세션|권한|스키마|마이그레이션|서버|"
-    # 외부 서비스 연동·데이터 수집도 화면이 없다 (CineHouse #12 "외부 연동: TMDB…"가 디자인 지시를 받음)
+    # 외부 서비스 연동·데이터 수집도 화면이 없다 (CineHouse #12 "외부 연동: TMDB…"가 화면 작업으로 분류됨)
     r"연동|통합|파이프라인|수집|캐싱|동기화|"
     r"\b(?:lint|tests?|ci|cd|build|docs|seo|api|db|auth|integration|sync)\b",
     re.I,
@@ -96,13 +96,13 @@ def item_of(body: Optional[str]) -> Optional[Tuple[int, int]]:
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def plan_item_stage(title: str) -> str:
-    """ROADMAP 작업이 처음 갈 단계. 디자인 기준과 화면 작업은 기획·디자인, 나머지는 바로 개발.
+def is_screen_task(title: str) -> bool:
+    """화면 작업인지 (디자인 기준·화면 작업이면 True: 브라우저 이미지에서 레퍼런스를 캡처·분석하며 개발한다).
     분류(대분류: 작업) 앞부분으로 판단하고, 분류가 없으면 제목 전체로 본다"""
     if _DESIGN_TASK.search(title):
-        return "planning"
+        return True
     category = title.split(":", 1)[0] if ":" in title else title
-    return "development" if _DEV_TASK.search(category) else "planning"
+    return not _DEV_TASK.search(category)
 
 
 def waiting_items(issues: List[Dict[str, Any]]) -> set:
@@ -294,7 +294,7 @@ class ProjectMixin:
             await self._say(repo, issue_number, BASE_DOCS_DONE, note)
 
         if DESIGN_DOC_DONE not in done:
-            # 디자이너(gemma)가 레퍼런스를 브라우저로 직접 열어 보고 docs/DESIGN.md를 쓴다 (이후 모든 화면의 기준)
+            # qwen이 레퍼런스를 브라우저로 직접 열어 전체 레이아웃을 캡처·분석하고 docs/DESIGN.md를 쓴다 (이후 모든 화면의 기준)
             note = await self._commit_design_doc(repo, form)
             await self._say(repo, issue_number, DESIGN_DOC_DONE, note)
 
@@ -360,7 +360,7 @@ class ProjectMixin:
         await self._say(repo, issue_number, SCAFFOLD_DONE, f"PR #{pr_number}을 병합했어요. {result.message}")
 
     async def _commit_design_doc(self, repo: str, form: ProjectForm) -> str:
-        """디자이너가 쓴 DESIGN.md를 PR로 올려 바로 병합한다 (문서라 리뷰를 기다리지 않는다). 이미 있으면 그대로 쓴다"""
+        """qwen이 레퍼런스를 분석해 쓴 DESIGN.md를 PR로 올려 바로 병합한다 (문서라 리뷰를 기다리지 않는다). 이미 있으면 그대로 쓴다"""
         import designer
 
         github = self.github
@@ -370,15 +370,15 @@ class ProjectMixin:
         if await asyncio.to_thread(agent_runner.enabled, "designer"):
             content = await asyncio.to_thread(designer.write_design_doc, repo, form.design_refs)
         if not content:
-            # 디자이너를 못 돌리면 막지 않는다: ROADMAP 첫 작업(디자인 기준)에서 개발자가 정한다
-            return "디자이너를 실행하지 못해 디자인 기준은 첫 작업에서 정해요."
+            # 브라우저 이미지를 못 돌리면 막지 않는다: ROADMAP 첫 작업(디자인 기준)에서 개발자가 정한다
+            return "브라우저 실행기를 쓸 수 없어 디자인 기준은 첫 작업에서 정해요."
         base = await asyncio.to_thread(github.default_branch, repo)
         branch = f"docs/design-{int(time.time())}"
         await asyncio.to_thread(github.create_branch, repo, base, branch)
         await asyncio.to_thread(github.put_file, repo, designer.DESIGN_PATH, content, "docs: 디자인 기준(DESIGN.md) 추가", branch)
         pr = await asyncio.to_thread(
             github.create_pr, repo, "docs: 디자인 기준(DESIGN.md) 추가",
-            "디자이너 에이전트가 디자인 레퍼런스를 브라우저로 열어 보고 쓴 디자인 기준입니다.", branch, base,
+            "개발 에이전트(qwen)가 디자인 레퍼런스를 브라우저로 열어 전체 레이아웃을 캡처하고 구조를 분석해 쓴 디자인 기준입니다.", branch, base,
         )
         merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
         if not merged.get("merged"):
@@ -408,7 +408,7 @@ class ProjectMixin:
             await self.process_stage("pending", created[0], repo)
 
     async def start_next_plan_item(self, repo: str, closed_body: Optional[str]):
-        """작업 이슈 하나가 끝나면 같은 계획의 다음 차례를 시작한다 (미리 기획을 마쳤으면 지금 단계부터 이어 간다)"""
+        """작업 이슈 하나가 끝나면 같은 계획의 다음 차례를 시작한다 (이미 단계가 옮겨져 있으면 그 단계부터 이어 간다)"""
         item = item_of(closed_body)
         if not item:
             return
@@ -421,57 +421,6 @@ class ProjectMixin:
         if same and not self._is_active(repo, same[0][1]["number"]):
             nxt = same[0][1]
             await self.process_stage(_stage_label(nxt) or "pending", nxt["number"], repo)
-        elif not same:
-            # 마지막 작업이 끝났다: 화면 전체를 한 번 검수한다 (작업마다 하던 검수를 모았다)
-            await self._final_review(repo, item[0])
-
-    async def _final_review(self, repo: str, parent: int):
-        """ROADMAP이 끝난 뒤 디자이너가 화면 전체를 한 번 검수하고, 고칠 점이 있으면 반영 작업 하나를 바로 개발로 보낸다(한 번만)"""
-        import designer
-
-        marker = f"<!-- final-review: parent={parent} -->"
-        issues = await asyncio.to_thread(self.github.get_issues, repo, "all")
-        if any(marker in (i.get("body") or "") for i in issues) or not await asyncio.to_thread(agent_runner.enabled, "designer"):
-            return
-        try:
-            passed, result = await asyncio.to_thread(designer.final_review, repo)
-        except Exception as e:
-            logger.warning(f"마지막 디자인 검수를 하지 못했어요 ({repo}): {e}")
-            return
-        if passed:
-            await asyncio.to_thread(self.github.add_comment, repo, parent, f"## 🔍 마지막 디자인 검수: 통과\n\n{result}")
-            return
-        if not result:
-            # 결과가 없으면 통과로 적지 않는다: 앱이 뜨지 않았거나 검수가 끝까지 못 간 것이라 대표가 화면을 직접 봐야 한다
-            logger.warning(f"마지막 디자인 검수 결과를 얻지 못했어요 ({repo})")
-            await asyncio.to_thread(
-                self.github.add_comment, repo, parent,
-                "## 🔍 마지막 디자인 검수: 결과 없음\n\n두 번 시도했지만 검수 결과를 얻지 못했어요. "
-                "앱이 뜨지 않았거나(환경변수·빌드 오류) 검수가 끝까지 가지 못했을 수 있어요. 화면을 직접 확인해 주세요.",
-            )
-            return
-        body = f"{marker}\n마지막 디자인 검수에서 나온 고칠 점을 반영합니다.\n\n{result}"
-        issue = await asyncio.to_thread(
-            self.github.create_issue, repo, "디자인 검수 반영: 화면 전체", body, ["priority/보통", "stage/development"],
-        )
-        await self.process_stage("development", issue["number"], repo)
-
-    async def prepare_next_plan_item(self, repo: str, current_body: Optional[str]):
-        """앞 작업이 PR 감시(CI·리뷰 대기)에 들어가면, 다음 작업 하나의 대기 검토·기획·디자인을 미리 시작한다.
-        코드는 건드리지 않는 단계라 겹쳐도 충돌하지 않는다. 개발은 차례가 와야 시작한다(_advance가 막는다)"""
-        item = item_of(current_body)
-        if not item:
-            return
-        opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
-        later = sorted(
-            ((it[1], i) for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0] and it[1] > item[1]),
-            key=lambda pair: pair[0],
-        )
-        if not later:
-            return
-        nxt = later[0][1]
-        if (_stage_label(nxt) or "pending") == "pending" and not self._is_active(repo, nxt["number"]):
-            await self.process_stage("pending", nxt["number"], repo)
 
     async def is_plan_item_turn(self, repo: str, body: Optional[str]) -> bool:
         """작업 이슈가 지금 차례인지 (같은 계획에서 앞 차례가 열려 있지 않음). 작업 이슈가 아니면 항상 True"""
@@ -523,10 +472,10 @@ async def commit_agents_md(github: Any, repo: str, form: ProjectForm) -> str:
     # 다시 시도해도 이름이 겹치지 않도록 시각을 붙인다
     branch = f"chore/agents-md-{int(time.time())}"
     await asyncio.to_thread(github.create_branch, repo, base, branch)
-    await asyncio.to_thread(github.put_file, repo, "AGENTS.md", content, "docs: 새 프로젝트 양식으로 AGENTS.md 추가", branch)
+    await asyncio.to_thread(github.put_file, repo, "AGENTS.md", content, "docs: 프로젝트 설정 양식으로 AGENTS.md 추가", branch)
     pr = await asyncio.to_thread(
-        github.create_pr, repo, "docs: 새 프로젝트 양식으로 AGENTS.md 추가",
-        "대시보드의 새 프로젝트 양식(기술 스택, 서비스 개요, 주요 기능, 디자인 레퍼런스)으로 만든 에이전트 규칙입니다.", branch, base
+        github.create_pr, repo, "docs: 프로젝트 설정 양식으로 AGENTS.md 추가",
+        "대시보드의 프로젝트 설정 양식(기술 스택, 서비스 개요, 주요 기능, 디자인 레퍼런스)으로 만든 에이전트 규칙입니다.", branch, base
     )
     merged = await asyncio.to_thread(github.squash_merge_pr, repo, pr["number"])
     if not merged.get("merged"):

@@ -291,21 +291,16 @@ def _item(number, order, stage="pending", parent=5):
     return {"number": number, "body": f"<!-- plan-item: parent={parent} order={order} -->", "labels": [f"stage/{stage}"]}
 
 
-@pytest.mark.asyncio
-async def test_next_item_is_planned_ahead_while_current_pr_is_watched():
-    """앞 작업이 PR 감시(CI·리뷰 대기)에 들어가면 다음 작업 하나의 기획·디자인을 미리 시작한다"""
-    orch = Orchestrator()
-    gh = Mock(get_issues=Mock(return_value=[_item(10, 1, "development"), _item(11, 2), _item(12, 3)]))
-    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
-        await orch.prepare_next_plan_item("o/r", _item(10, 1)["body"])
-    process.assert_awaited_once_with("pending", 11, "o/r")
+def test_planning_ahead_is_gone():
+    """v2.0.0: 다음 작업의 디자인 지시를 미리 쓰던 기능은 없다 (디자인 단계가 없다)"""
+    assert not hasattr(Orchestrator, "prepare_next_plan_item")
 
 
 @pytest.mark.asyncio
-async def test_item_planned_ahead_waits_before_development_until_its_turn():
-    """미리 기획한 작업은 차례가 오기 전에는 개발로 넘어가지 않는다 (코드는 한 번에 하나씩)"""
+async def test_item_waits_before_development_until_its_turn():
+    """ROADMAP 작업은 차례가 오기 전에는 개발로 넘어가지 않는다 (코드는 한 번에 하나씩)"""
     orch = Orchestrator()
-    task = Task(stage=Stage.PLANNING, issue_number=11, repo_owner="o", repo_name="r")
+    task = Task(stage=Stage.PENDING, issue_number=11, repo_owner="o", repo_name="r")
     gh = Mock(
         get_issue=Mock(return_value=_item(11, 2, "development")),
         get_issues=Mock(return_value=[_item(10, 1, "development"), _item(11, 2, "development")]),
@@ -317,7 +312,7 @@ async def test_item_planned_ahead_waits_before_development_until_its_turn():
 
 @pytest.mark.asyncio
 async def test_next_item_resumes_from_its_current_stage():
-    """앞 작업이 끝나면 다음 작업은 지금 단계부터 이어 간다 (기획이 끝났으면 바로 개발)"""
+    """앞 작업이 끝나면 다음 작업은 지금 단계부터 이어 간다 (이미 개발로 옮겨져 있으면 바로 개발)"""
     orch = Orchestrator()
     gh = Mock(get_issues=Mock(return_value=[_item(11, 2, "development"), _item(12, 3)]))
     with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
@@ -335,37 +330,40 @@ def test_plan_items_drop_foreign_letters_and_deploy_tasks():
     assert "목록 화면" in titles
 
 
-@pytest.mark.parametrize("title, stage", [
-    ("아키텍처: src/ 하위 폴더 구조 및 라우트 그룹 정의", "development"),
-    ("코드 품질: ESLint 10 + Prettier 포맷터 규칙 통일", "development"),
-    ("테스트: Playwright E2E 환경 구성", "development"),
-    ("CI/CD: GitHub Actions CI 잡 정리", "development"),
-    ("데이터 모델: 테이프 타입 정의 및 목 데이터", "development"),
-    # CineHouse #12는 분류가 "외부 연동"이라 화면 작업으로 가서 쓸모없는 디자인 지시를 받았다
-    ("외부 연동: TMDB API 연동 및 데이터 수집·캐싱 파이프라인 구축", "development"),
-    ("결제 통합: 토스페이먼츠 연동", "development"),
-    ("디자인 시스템: Tailwind CSS 4 @theme 토큰", "planning"),
-    ("진열: 홈 랜딩 페이지", "planning"),
-    ("검색: 검색·필터 및 URL 상태 동기화", "planning"),
+@pytest.mark.parametrize("title, screen", [
+    ("아키텍처: src/ 하위 폴더 구조 및 라우트 그룹 정의", False),
+    ("코드 품질: ESLint 10 + Prettier 포맷터 규칙 통일", False),
+    ("테스트: Playwright E2E 환경 구성", False),
+    ("CI/CD: GitHub Actions CI 잡 정리", False),
+    ("데이터 모델: 테이프 타입 정의 및 목 데이터", False),
+    # CineHouse #12는 분류가 "외부 연동"이라 화면 작업으로 분류됐다
+    ("외부 연동: TMDB API 연동 및 데이터 수집·캐싱 파이프라인 구축", False),
+    ("결제 통합: 토스페이먼츠 연동", False),
+    ("디자인 시스템: Tailwind CSS 4 @theme 토큰", True),
+    ("진열: 홈 랜딩 페이지", True),
+    ("검색: 검색·필터 및 URL 상태 동기화", True),
 ])
-def test_plan_item_stage_sends_only_screen_work_to_design(title, stage):
-    assert pf.plan_item_stage(title) == stage
+def test_only_screen_work_captures_the_design_reference(title, screen):
+    """화면 작업만 브라우저 이미지에서 레퍼런스를 캡처·분석하며 개발한다 (모든 작업은 바로 개발로 간다)"""
+    assert pf.is_screen_task(title) is screen
 
 
 @pytest.mark.asyncio
-async def test_plan_item_skips_model_triage():
+async def test_plan_item_goes_straight_to_development():
+    """ROADMAP 작업도 대기 검토 없이 바로 개발로 간다 (화면 작업이어도)"""
     orch = Orchestrator()
     task = Task(stage=Stage.PENDING, issue_number=8, repo_owner="o", repo_name="r")
-    issue = {"number": 8, "title": "아키텍처: 폴더 구조", "body": "<!-- plan-item: parent=1 order=1 -->"}
+    issue = {"number": 8, "title": "메인 화면: 진열", "body": "<!-- plan-item: parent=1 order=1 -->", "labels": ["stage/pending"]}
     with patch.object(orch.github, "get_issue", return_value=issue), \
-         patch.object(orch.github, "add_comment") as comment, \
+         patch.object(orch.github, "get_issues", return_value=[issue]), \
          patch.object(orch.github, "replace_label_group") as relabel, \
          patch.object(orch, "get_agent") as get_agent, \
-         patch.object(orch, "_advance", new=AsyncMock()):
+         patch.object(orch, "process_stage", new=AsyncMock()) as process, \
+         patch("websocket.manager.broadcast", new=AsyncMock()):
         await orch._execute_task(task)
     get_agent.assert_not_called()
     relabel.assert_called_once_with("o/r", 8, "stage/", "stage/development")
-    assert "개발" in comment.call_args.args[2]
+    process.assert_awaited_once_with("development", 8, "o/r", chained=True)
 
 
 @pytest.mark.asyncio
@@ -430,8 +428,8 @@ def test_roadmap_asks_for_bundled_tasks():
 
 
 @pytest.mark.parametrize("title", ["프로젝트 기반 설정: 린트·포맷·테스트·CI·환경변수·문서", "백엔드 기반: Supabase 스키마·인증", "품질 고도화: 성능·접근성·SEO", "데이터 계층: 도메인 타입 정의 및 상태 관리 훅"])
-def test_bundled_setup_tasks_go_straight_to_development(title):
-    assert pf.plan_item_stage(title) == "development"
+def test_bundled_setup_tasks_are_not_screen_work(title):
+    assert pf.is_screen_task(title) is False
 
 
 def test_mark_roadmap_done_changes_only_that_row():
@@ -457,51 +455,6 @@ def test_base_development_doc_has_handoff_section():
     assert "## 인수인계" in docs["docs/DEVELOPMENT.md"]
 
 
-class _FinalFlow(pf.ProjectMixin):
-    def __init__(self, issues):
-        self.github = Mock()
-        self.github.get_issues = Mock(return_value=issues)
-        self.github.create_issue = Mock(return_value={"number": 30})
-        self.started = []
-
-    async def process_stage(self, stage, number, repo):
-        self.started.append((stage, number))
-
-
-@pytest.mark.asyncio
-async def test_final_review_creates_one_fix_issue_when_needed():
-    flow = _FinalFlow([])
-    with patch("agent_runner.enabled", return_value=True), \
-         patch("designer.final_review", return_value=(False, "판정: 수정 필요\n- 대비가 낮음")):
-        await flow._final_review("o/r", 1)
-    title, body, labels = flow.github.create_issue.call_args.args[1:]
-    assert "디자인 검수 반영" in title and "<!-- final-review: parent=1 -->" in body and "stage/development" in labels
-    assert flow.started == [("development", 30)]
-
-
-@pytest.mark.asyncio
-async def test_final_review_runs_only_once_and_passes_quietly():
-    done = _FinalFlow([{"body": "<!-- final-review: parent=1 -->"}])
-    with patch("agent_runner.enabled", return_value=True), patch("designer.final_review") as review:
-        await done._final_review("o/r", 1)
-    review.assert_not_called()
-    ok = _FinalFlow([])
-    with patch("agent_runner.enabled", return_value=True), patch("designer.final_review", return_value=(True, "판정: 통과")):
-        await ok._final_review("o/r", 1)
-    ok.github.create_issue.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_final_review_without_result_is_not_recorded_as_pass():
-    """검수 결과가 비면(앱이 오류 화면이라 결과를 못 씀) 통과로 적지 않는다 (CineHouse 마지막 검수가 '통과(검수 결과 없음)'으로 기록됨)"""
-    flow = _FinalFlow([])
-    with patch("agent_runner.enabled", return_value=True), patch("designer.final_review", return_value=(False, "")):
-        await flow._final_review("o/r", 1)
-    comment = flow.github.add_comment.call_args.args[2]
-    assert "통과" not in comment.splitlines()[0] and "결과를 얻지 못" in comment
-    flow.github.create_issue.assert_not_called()
-
-
 def test_roadmap_history_section_is_not_a_task():
     """ROADMAP의 변경 이력 절 문장을 작업으로 읽지 않는다 (CineHouse #18이 이렇게 생김)"""
     md = "## Phase 1\n- [ ] 기반 설정\n\n## 4. 변경 이력 (Roadmap History)\n- [ ] 백엔드 작업을 화면 작업 앞에 배치\n"
@@ -513,3 +466,8 @@ def test_project_rules_template_requires_real_e2e_and_static_public_env():
     text = (Path(__file__).resolve().parents[2] / "templates" / "AGENTS.md").read_text(encoding="utf-8")
     assert "주요 기능 흐름" in text and "h1" in text
     assert "정적으로" in text and "process.env[name]" in text
+
+
+def test_final_design_review_is_gone():
+    """v2.0.0: 마지막 디자인 검수는 없다 (화면 작업마다 개발자가 레퍼런스를 직접 분석한다)"""
+    assert not hasattr(pf.ProjectMixin, "_final_review")

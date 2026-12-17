@@ -24,16 +24,20 @@ def _run_recover(orch, issues, llm="healthy", open_pr=None, approval=None, comme
         patch.object(orch, "process_stage", new=AsyncMock()),
         patch.object(orch, "_resume_delivery"),
         patch.object(orch, "_finish_after_merge", new=AsyncMock()),
+        patch.object(orch.github, "replace_label_group"),
+        patch.object(orch, "_broadcast_stage", new=AsyncMock()),
     )
 
 
 async def _recover(orch, issues, **kw):
     patches = _run_recover(orch, issues, **kw)
-    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as process, patches[6] as resume, patches[7] as finish:
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as process, patches[6] as resume, \
+            patches[7] as finish, patches[8] as relabel, patches[9]:
         restarted = await orch.recover(["o/r"])
         # 병합 뒤 처리는 백그라운드 작업이라 한 차례 양보해 실행되게 한다
         await asyncio.sleep(0)
     orch.last_finish = finish
+    orch.last_relabel = relabel
     return restarted, process, resume
 
 
@@ -54,6 +58,36 @@ async def test_development_with_open_pr_resumes_watch_instead_of_rewriting():
     assert restarted == ["o/r#10:delivery"]
     resume.assert_called_once_with("o/r", 10, pr)
     process.assert_not_awaited()
+    # PR이 이미 있으면 개발은 끝난 것: 배포 칸으로 옮긴다 (v2.0.0)
+    orch.last_relabel.assert_called_once_with("o/r", 10, "stage/", "stage/deploy")
+
+
+@pytest.mark.asyncio
+async def test_deploy_with_open_pr_resumes_watch_without_relabel():
+    orch = Orchestrator()
+    pr = {"number": 13, "branch": "agent/issue-10-x", "url": "u"}
+    restarted, process, resume = await _recover(orch, [_issue(10, "deploy")], open_pr=pr)
+    assert restarted == ["o/r#10:delivery"]
+    resume.assert_called_once_with("o/r", 10, pr)
+    orch.last_relabel.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_deploy_without_pr_reruns_the_stage():
+    """배포 칸인데 PR이 없으면 그 단계를 다시 실행한다 (배포 실행이 PR이 없으면 개발로 되돌린다)"""
+    orch = Orchestrator()
+    restarted, process, _ = await _recover(orch, [_issue(10, "deploy")])
+    assert restarted == ["o/r#10:deploy"]
+    process.assert_awaited_once_with("deploy", 10, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_held_pending_issue_is_not_restarted():
+    """대표가 직접 대기로 옮겨 보류한 이슈는 복구 순찰이 다시 시작하지 않는다"""
+    from task_types import HOLD_NOTE
+    orch = Orchestrator()
+    restarted, process, _ = await _recover(orch, [_issue(2, "pending")], comments=[{"body": HOLD_NOTE}])
+    assert restarted == [] and not process.await_count
 
 
 @pytest.mark.asyncio

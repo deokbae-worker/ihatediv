@@ -39,8 +39,8 @@ def load_skill(name: str, section: str = "지침") -> str:
 class BaseAgent(ABC):
     """에이전트 기본 클래스"""
 
-    # 이 에이전트 전용 모델을 지정하는 환경변수 이름 (서브클래스가 지정, 예: 기획·디자인은 gemma, 개발은 qwen)
-    MODEL_ENV = ""
+    # 모델 환경변수 이름. 모델은 qwen 하나라 모든 에이전트가 DEVELOPMENT_MODEL을 쓴다 (v2.0.0)
+    MODEL_ENV = "DEVELOPMENT_MODEL"
     
     def __init__(self, llm_client, github_client):
         self.llm = llm_client
@@ -49,7 +49,7 @@ class BaseAgent(ABC):
 
     @staticmethod
     def resolve_model(env_name: str = "") -> str:
-        """모델 우선순위: 단계 전용(env_name, 예: PLANNING_MODEL) → AGENT_MODEL → DEFAULT_MODEL → 기본값"""
+        """모델 우선순위: DEVELOPMENT_MODEL(env_name) → AGENT_MODEL → DEFAULT_MODEL → 기본값"""
         return (
             (os.getenv(env_name) if env_name else None)
             or os.getenv("AGENT_MODEL")
