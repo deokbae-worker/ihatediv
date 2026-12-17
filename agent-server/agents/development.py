@@ -390,7 +390,11 @@ class DevelopmentAgent(BaseAgent):
     async def _run_agent(self, repo_path, task: str, role: str = "developer", preemptible: bool = False) -> List[str]:
         """OpenCode 에이전트로 작업하고 바뀐 파일 목록을 돌려준다 (아무것도 바꾸지 못하면 예외: 실패 코멘트로 남는다).
         preemptible이면 중요도 높은 이슈가 왔을 때 멈추고 Preempted를 던진다"""
-        checks = local_check.ci_scripts(repo_path, local_check._scripts(repo_path)) if (repo_path / "package.json").exists() else []
+        try:
+            checks = local_check.ci_scripts(repo_path, local_check._scripts(repo_path)) if (repo_path / "package.json").exists() else []
+        except ValueError:
+            # 충돌 표시 등으로 package.json이 깨졌으면 에이전트가 고치도록 일반 안내로 대신한다 (JSONDecodeError도 ValueError)
+            checks = []
         pm = local_check.package_manager(repo_path)
         full = task.replace("{checks}", ", ".join(f"{local_check.RUN[pm]} {c}" for c in checks) or "저장소의 검사 스크립트")
         result = await asyncio.to_thread(agent_runner.run, repo_path, full, self.model, role, preemptible)

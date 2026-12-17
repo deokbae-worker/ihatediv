@@ -402,3 +402,13 @@ async def test_conflict_request_without_agent_fails(development_agent, tmp_path)
          patch.object(development_agent, "_publish", AsyncMock()) as publish:
         assert await development_agent.fix_pull_request("test/repo", "b", 1, [CONFLICT_REQUEST], []) is False
     publish.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_agent_runs_even_if_package_json_has_conflict_markers(development_agent, tmp_path):
+    """충돌 표시가 남은 package.json도 에이전트가 고칠 수 있게 실행한다 (리허설: JSON 오류로 충돌 해결이 바로 실패)"""
+    (tmp_path / "package.json").write_text('{\n<<<<<<< HEAD\n  "name": "a"\n=======\n  "name": "b"\n>>>>>>> main\n}\n')
+    run = Mock(return_value=Mock(ok=True, changed=["package.json"], preempted=False))
+    with patch("agent_runner.run", run):
+        assert await development_agent._run_agent(tmp_path, "검사: {checks}") == ["package.json"]
+    assert "저장소의 검사 스크립트" in run.call_args.args[1]
