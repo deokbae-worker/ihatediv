@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+import agent_runner
 import common
 import onboarding
 from auth import verify_api_key
@@ -69,6 +70,11 @@ async def create_project(request: Request, api_key: str = Depends(verify_api_key
     form_data = {**form_data, "overview": form_data.get("overview") or description}
     # 정리한 값만 저장한다 (모르는 값은 기본값, 키처럼 보이는 값은 삭제: 계획 이슈 본문은 공개 저장소에 남는다)
     form_data = dataclasses.asdict(ProjectForm.parse(form_data))
+
+    # 시작 전 점검: 실행기(Docker·이미지)를 못 쓰면 저장소를 만들기 전에 거부한다 (test-2: Colima가 꺼진 채 시작했다)
+    problems = await asyncio.to_thread(agent_runner.problems)
+    if problems:
+        raise HTTPException(status_code=503, detail="개발 실행기를 쓸 수 없어 시작하지 않았어요: " + " / ".join(problems))
 
     try:
         repo = await asyncio.to_thread(orchestrator.github.create_repo, name, description, private)

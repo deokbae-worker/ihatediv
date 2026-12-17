@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 2.1.1 - 2026-12-17
+
+### 수정
+- Docker(Colima)가 꺼졌거나 실행 이미지가 없으면 개발이 옛 방식(파일 전체를 한 번에 씀)으로 조용히 넘어가고, 디자인 기준 작성은 건너뛰고, 푸시 전 검사는 Docker 연결 오류를 모델에게 고치게 하던 문제(test-web·test-2). 이제 프로젝트 생성은 시작 전에 거부하고, 개발·PR 수정·디자인 기준 작성은 멈추고 이유를 알린다. 옛 방식은 `AGENT_RUNNER=0`일 때만 쓴다
+- watchdog이 꺼진 Docker(Colima)를 다시 켜고, `start-servers.sh status`가 Docker와 실행 이미지 2개를 보여 준다
+
 ## 2.1.0 - 2026-12-17
 
 ### 변경

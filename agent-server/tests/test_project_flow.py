@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 import project_flow as pf
+from project_setup import ProjectForm
 from orchestrator import Orchestrator, Stage, Task
 
 TABLE_ROADMAP = """# ROADMAP
@@ -471,3 +472,15 @@ def test_project_rules_template_requires_real_e2e_and_static_public_env():
 def test_final_design_review_is_gone():
     """v2.0.0: 마지막 디자인 검수는 없다 (화면 작업마다 개발자가 레퍼런스를 직접 분석한다)"""
     assert not hasattr(pf.ProjectMixin, "_final_review")
+
+
+@pytest.mark.asyncio
+async def test_design_doc_stops_when_browser_runner_is_down(monkeypatch):
+    """디자인 기준은 실행기를 못 쓰면 건너뛰지 않고 멈춘다 (test-2: Colima가 꺼져 DESIGN.md 없이 진행됐다)"""
+    monkeypatch.setenv("AGENT_RUNNER", "1")
+    flow = pf.ProjectMixin.__new__(pf.ProjectMixin)
+    flow.github = Mock(read_file=Mock(return_value=""))
+    with patch("agent_runner.enabled", return_value=False), \
+         patch("agent_runner.problems", return_value=["Docker(Colima)에 연결할 수 없어요"]), \
+         pytest.raises(RuntimeError, match="Docker"):
+        await flow._commit_design_doc("o/r", ProjectForm.parse({}))
