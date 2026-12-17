@@ -108,3 +108,69 @@ test('점검 항목의 이슈 등록 버튼으로 바로 이슈를 만든다', a
   await expect(page.getByRole('status').filter({ hasText: 'movie#3' })).toBeVisible();
 });
 
+
+test.describe('모바일', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  // 손가락으로 가로로 미는 동작 (Playwright에 스와이프 API가 없어 CDP 터치 이벤트로 보낸다)
+  async function swipe(page: Page, fromX: number, toX: number, y: number) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: fromX, y }] });
+    for (let i = 1; i <= 10; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: fromX + ((toX - fromX) * i) / 10, y }] });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
+  test('화면을 좌우로 밀어 현황·점검 탭을 오간다', async ({ page }) => {
+    const status = page.getByRole('tab', { name: '현황' });
+    const inspect = page.getByRole('tab', { name: '점검' });
+    await expect(status).toHaveAttribute('aria-selected', 'true');
+
+    // 왼쪽으로 밀면 점검 탭
+    await swipe(page, 340, 40, 260);
+    await expect(inspect).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(/#inspect$/);
+    await expect(page.getByRole('tabpanel', { name: '점검' }).getByRole('link', { name: 'movie' })).toBeVisible();
+
+    // 오른쪽으로 밀면 다시 현황 탭
+    await swipe(page, 40, 340, 260);
+    await expect(status).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('region', { name: '현황판' })).toBeVisible();
+  });
+
+  test('탭을 누르면 그 탭의 슬라이드로 넘어간다', async ({ page }) => {
+    await page.getByRole('tab', { name: '점검' }).tap();
+    await expect(page.getByRole('tabpanel', { name: '점검' }).getByRole('link', { name: 'movie' })).toBeInViewport();
+  });
+
+  test('뒤로가기 버튼을 누르면 열린 상세 창만 닫히고 페이지는 그대로다', async ({ page }) => {
+    await page.getByRole('button', { name: '이슈 movie#1 상세 열기' }).tap();
+    const dialog = page.getByRole('dialog', { name: '이슈: movie#1' });
+    await expect(dialog).toBeVisible();
+
+    await page.goBack();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('region', { name: '현황판' })).toBeVisible();
+  });
+
+  test('X로 닫은 뒤 다시 열어도 뒤로가기 한 번에 닫힌다', async ({ page }) => {
+    const open = page.getByRole('button', { name: '이슈 등록' });
+    await open.tap();
+    const dialog = page.getByRole('dialog', { name: '등록' });
+    await dialog.getByRole('button', { name: '닫기' }).tap();
+    await expect(dialog).toBeHidden();
+
+    await open.tap();
+    await expect(dialog).toBeVisible();
+    await page.goBack();
+    await expect(dialog).toBeHidden();
+  });
+
+  test('비서 알림 목록도 뒤로가기로 닫힌다', async ({ page }) => {
+    await page.getByRole('button', { name: /^비서/ }).tap();
+    await expect(page.getByRole('region', { name: '비서 알림' })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('region', { name: '비서 알림' })).toBeHidden();
+  });
+});

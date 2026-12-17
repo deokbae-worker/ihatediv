@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { api, type ApiIssue, type RepoHealth, type ServerStatus } from '../services/api';
 import { secretaryAlerts, type AlertKind, type AlertTarget } from '../services/secretary';
 import secretaryImage from '../assets/secretary.png';
+import { useBackToClose } from '../hooks/useBackToClose';
 
 // 서버 현황을 다시 읽는 주기 (실시간 알림이 오면 그때도 바로 읽는다)
 const STATUS_POLL_MS = 30_000;
@@ -28,6 +29,8 @@ export function Secretary({ issues, wsDown, onNavigate }: SecretaryProps) {
   const [health, setHealth] = useState<RepoHealth | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [open, setOpen] = useState(false);
+  // 알림 목록도 팝업이라 뒤로가기(모바일 뒤로가기 버튼 포함)로 닫는다
+  useBackToClose(open, () => setOpen(false));
   // 실행 시간 계산용 현재 시각 (현황을 읽을 때마다 갱신)
   const [now, setNow] = useState(() => Date.now());
   const panelId = useId();
