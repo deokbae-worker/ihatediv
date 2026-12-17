@@ -215,9 +215,9 @@ describe('IssueModal', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('저장소 목록을 불러오지 못했습니다');
   });
 
-  it('중요도 버튼 묶음에 높음이 끼어든다는 안내가 연결돼 있다', () => {
+  it('중요도 버튼 묶음에 높음이 가장 먼저 시작된다는 안내가 연결돼 있다', () => {
     render(<IssueModal isOpen onClose={() => {}} />);
-    expect(screen.getByRole('group', { name: '중요도' })).toHaveAccessibleDescription(/급한 일은 높음/);
+    expect(screen.getByRole('group', { name: '중요도' })).toHaveAccessibleDescription(/급한 일은 높음.*가장 먼저 시작/);
   });
 
   it('프로젝트 탭은 설명 문구 없이 바로 프로젝트 설정 칸을 보여 준다', async () => {

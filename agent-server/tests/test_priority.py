@@ -43,47 +43,42 @@ async def test_queue_join_waits_until_every_task_is_done():
     await asyncio.wait_for(q.join(), timeout=0.5)
 
 
-@pytest.mark.parametrize("current, incoming, interrupts", [
-    ({"stage": "development", "priority": NORMAL, "issue": 1}, _task(2, HIGH), True),
-    ({"stage": "development", "priority": LOW, "issue": 1}, _task(2, HIGH, Stage.PENDING), True),
-    # 높음은 높음을 끊지 않는다
-    ({"stage": "development", "priority": HIGH, "issue": 1}, _task(2, HIGH), False),
-    # 보통이 와도 끊지 않는다
-    ({"stage": "development", "priority": LOW, "issue": 1}, _task(2, NORMAL), False),
-    # 개발이 아닌 일(QA 요청 등)은 끊지 않는다
-    ({"stage": "qa", "priority": NORMAL, "issue": 1}, _task(2, HIGH), False),
-    # 같은 이슈는 끊지 않는다
-    ({"stage": "development", "priority": NORMAL, "issue": 2}, _task(2, HIGH), False),
-])
-def test_high_priority_interrupts_only_normal_or_low_development(current, incoming, interrupts):
-    orch = Orchestrator()
-    orch._current = {"repo": "o/r", "started_at": 0, **current}
-    with patch("agent_runner.request_preempt") as preempt:
-        orch._maybe_interrupt(incoming)
-    assert preempt.called is interrupts
-
-
 @pytest.mark.asyncio
-async def test_process_stage_reads_priority_label_and_interrupts():
-    """줄을 설 때 이슈의 중요도 라벨을 읽고, 높음이면 지금 하는 보통 개발에 양보를 요청한다"""
+async def test_high_priority_goes_first_without_stopping_current_development():
+    """높음은 줄 맨 앞에 서지만 지금 하는 개발은 끝까지 한다 (멈추고 이어 가는 경로가 불안정해 2026-12-17 대표 결정으로 뺌)"""
     orch = Orchestrator()
+    await orch.task_queue.put(_task(4, NORMAL))
     orch._current = {"repo": "o/r", "issue": 1, "stage": "development", "priority": NORMAL, "started_at": 0}
     with patch.object(orch.github, "get_issue", return_value={"labels": ["priority/높음", "stage/pending"]}), \
          patch("agent_runner.request_preempt") as preempt:
         await orch.process_stage("pending", 5, "o/r")
-    assert (await orch.task_queue.get()).priority == HIGH
-    preempt.assert_called_once()
+        orch.reprioritize("o/r", 4, "높음")
+    preempt.assert_not_called()
+    # 둘 다 높음이 되어 먼저 줄 선 4번, 5번 순서로 나온다
+    assert [(await orch.task_queue.get()).issue_number for _ in range(2)] == [4, 5]
 
 
 @pytest.mark.asyncio
-async def test_reprioritize_to_high_interrupts_current_development():
+async def test_next_development_waits_until_other_pr_of_same_repo_is_done(monkeypatch):
+    """같은 저장소의 다른 PR을 감시하는 동안 다음 개발은 기다린다 (병합 전 main에서 갈라져 충돌하지 않게)"""
     orch = Orchestrator()
-    await orch.task_queue.put(_task(5, NORMAL))
-    orch._current = {"repo": "o/r", "issue": 1, "stage": "development", "priority": NORMAL, "started_at": 0}
-    with patch("agent_runner.request_preempt") as preempt:
-        orch.reprioritize("o/r", 5, "높음")
-    preempt.assert_called_once()
-    assert (await orch.task_queue.get()).priority == HIGH
+    watching = asyncio.get_running_loop().create_future()
+    orch._deliveries = {"o/r#3": watching, "x/y#1": asyncio.get_running_loop().create_future()}
+    real_sleep = asyncio.sleep
+    waits = []
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)
+        watching.set_result(None)  # 앞 PR이 병합됐다
+        await real_sleep(0)
+
+    monkeypatch.setattr("orchestrator.asyncio.sleep", fake_sleep)
+    await orch._wait_for_open_pulls(_task(5, NORMAL))
+    assert len(waits) == 1
+    # 다른 저장소의 PR과 자기 이슈의 PR은 기다리지 않는다
+    orch._deliveries = {"o/r#5": asyncio.get_running_loop().create_future(), "x/y#1": asyncio.get_running_loop().create_future()}
+    await orch._wait_for_open_pulls(_task(5, NORMAL))
+    assert len(waits) == 1
 
 
 @pytest.mark.asyncio

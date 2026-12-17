@@ -207,6 +207,9 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         while self.running:
             try:
                 task = await asyncio.wait_for(self.task_queue.get(), timeout=1.0)
+                # 개발은 같은 저장소의 앞 PR이 병합(또는 멈춤)된 뒤 최신 main에서 시작한다
+                if task.stage in (Stage.PENDING, Stage.DEVELOPMENT):
+                    await self._wait_for_open_pulls(task)
 
                 # 이슈별 잠금 획득 (동시 진행 방지)
                 lock = self._get_issue_lock(f"{task.repo_owner}/{task.repo_name}", task.issue_number)
@@ -685,7 +688,6 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         self._queued_tasks.add(task_key)
         await self.task_queue.put(task)
         logger.info(f"{stage} 단계 작업이 큐에 추가되었습니다. 이슈 번호: #{issue_number}")
-        self._maybe_interrupt(task)
 
     async def _priority_of(self, repo: str, issue_number: int) -> int:
         """이슈의 지금 중요도 차례 값 (라벨을 읽지 못하면 보통)"""
@@ -697,23 +699,27 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         label = next((l.split("/", 1)[1] for l in issue.get("labels", []) if l.startswith("priority/")), "보통")
         return PRIORITY_ORDER.get(label, PRIORITY_ORDER["보통"])
 
-    def _maybe_interrupt(self, task: Task):
-        """중요도 높은 개발 작업이 줄을 서면, 지금 하는 보통·낮음 개발에 멈추라고 알린다 (높음이 높음을 끊지는 않는다)"""
-        current = self._current
-        if task.priority != _HIGH or task.stage not in (Stage.PENDING, Stage.DEVELOPMENT) or not current:
-            return
-        same = current["repo"] == f"{task.repo_owner}/{task.repo_name}" and current["issue"] == task.issue_number
-        if current["stage"] == Stage.DEVELOPMENT.value and current.get("priority", _HIGH) > _HIGH and not same:
-            logger.info(f"중요도 높은 이슈 #{task.issue_number}가 와서 지금 개발(#{current['issue']})에 양보를 요청합니다")
-            agent_runner.request_preempt()
+    # 앞 PR 감시를 기다리는 최대 시간: 감시가 멈추지 않고 늘어져도 개발 줄이 영영 서지 않게 한다
+    OPEN_PULL_WAIT_SECONDS = 3600
+
+    async def _wait_for_open_pulls(self, task: Task):
+        """같은 저장소의 다른 이슈 PR을 감시하는 동안 다음 개발을 미룬다.
+        병합 전 main에서 갈라지면 PR끼리 충돌한다 (리허설: #15가 #28 병합 전에 시작해 충돌)"""
+        repo = f"{task.repo_owner}/{task.repo_name}"
+        own = f"{repo}#{task.issue_number}"
+        deadline = time.time() + self.OPEN_PULL_WAIT_SECONDS
+        while time.time() < deadline:
+            others = [k for k, job in self._deliveries.items() if k.startswith(f"{repo}#") and k != own and not job.done()]
+            if not others:
+                return
+            logger.info(f"이슈 #{task.issue_number}: 앞 PR({', '.join(others)})이 끝나면 개발을 시작합니다")
+            await asyncio.sleep(15)
+        logger.warning(f"이슈 #{task.issue_number}: 앞 PR 감시가 오래 끝나지 않아 기다리지 않고 개발을 시작합니다")
 
     def reprioritize(self, repo: str, issue_number: int, priority: str):
-        """대시보드에서 중요도를 바꾸면 줄 서 있는 작업의 차례도 바꾸고, 높음이 되면 끼어든다"""
+        """대시보드에서 중요도를 바꾸면 줄 서 있는 작업의 차례도 바꾼다 (지금 하는 개발은 멈추지 않는다)"""
         value = PRIORITY_ORDER.get(priority, PRIORITY_ORDER["보통"])
-        if not self.task_queue.reprioritize(repo, issue_number, value):
-            return
-        owner, name = repo.split("/", 1)
-        self._maybe_interrupt(Task(stage=Stage.DEVELOPMENT, issue_number=issue_number, repo_owner=owner, repo_name=name, priority=value))
+        self.task_queue.reprioritize(repo, issue_number, value)
 
     def high_priority_developing(self, repo: str = "", issue_number: int = 0) -> bool:
         """다른 이슈의 중요도 높은 개발이 진행 중인지 (그동안 PR 수정은 미룬다)"""

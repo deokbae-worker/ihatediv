@@ -238,9 +238,9 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
 
           <div>
             <span id="issue-priority-label" className="block text-sm text-crt-dim mb-1">중요도</span>
-            {/* 높음은 보통·낮음 개발에 끼어들어 바로 시작한다(서버 장애처럼 기다릴 수 없는 일). 기본은 보통이라 급한 일은 직접 골라야 한다 */}
+            {/* 높음은 대기 줄 맨 앞에 서서 진행 중인 개발 다음으로 시작한다(도중에 멈추지는 않음). 기본은 보통이라 급한 일은 직접 골라야 한다 */}
             <p id="issue-priority-help" className="text-xs text-crt-dim mb-2">
-              장애·보안처럼 급한 일은 높음: 진행 중인 개발을 잠시 멈추고 바로 시작해요.
+              장애·보안처럼 급한 일은 높음: 진행 중인 개발이 끝나면 가장 먼저 시작해요.
             </p>
             <div className="flex gap-2" role="group" aria-labelledby="issue-priority-label" aria-describedby="issue-priority-help">
               {PRIORITIES.map((p) => (
