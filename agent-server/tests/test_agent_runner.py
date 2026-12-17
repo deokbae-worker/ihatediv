@@ -203,3 +203,12 @@ def test_detect_stray(lines, idle, elapsed, expected):
 
 def test_detect_stray_uses_each_reason_once():
     assert agent_runner.detect_stray(["→ Read a"], 600, 700, {"no_write"}) == ""
+
+
+def test_config_sends_required_preset_in_every_request(monkeypatch):
+    """OpenCode 요청에도 preset을 싣는다(LM Studio가 모델 기본 preset을 API에 적용하지 않음)"""
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "Qwen4 35B A3B")
+    settings = agent_runner.opencode_config("q")["providers"]["lmstudio"]["settings"]
+    assert settings["extraBody"] == {"preset": "Qwen4 35B A3B"}
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "")
+    assert "extraBody" not in agent_runner.opencode_config("q")["providers"]["lmstudio"]["settings"]

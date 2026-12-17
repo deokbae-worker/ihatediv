@@ -203,3 +203,25 @@ def test_preset_check_reports_unknown_model_and_can_be_turned_off(tmp_path, monk
     monkeypatch.setenv("LLM_REQUIRED_PRESET", "")
     c._preset_cache.clear()
     assert c.preset_problem("other-model") == ""
+
+
+@pytest.mark.asyncio
+async def test_chat_sends_required_preset_in_request(monkeypatch):
+    """LM Studio는 모델 기본 preset을 API 요청에 적용하지 않아(2026-12-17 실측) 요청마다 preset을 싣는다.
+    샘플링 값은 preset을 따르도록 temperature를 따로 보내지 않는다"""
+    from llm import client as client_module
+    monkeypatch.setenv("LLM_REQUIRED_PRESET", "Qwen4 35B A3B")
+    monkeypatch.setattr(client_module, "ensure_preset", lambda model: None)
+    llm, create = _client_with_response(monkeypatch)
+    await llm.chat([{"role": "user", "content": "hi"}], model="m")
+    kwargs = create.call_args.kwargs
+    assert kwargs["extra_body"] == {"preset": "Qwen4 35B A3B"}
+    assert "temperature" not in kwargs
+
+
+@pytest.mark.asyncio
+async def test_chat_without_preset_keeps_temperature(monkeypatch):
+    llm, create = _client_with_response(monkeypatch)
+    await llm.chat([{"role": "user", "content": "hi"}], model="m")
+    assert "extra_body" not in create.call_args.kwargs
+    assert "temperature" in create.call_args.kwargs

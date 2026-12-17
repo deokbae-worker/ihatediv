@@ -229,14 +229,18 @@ class LLMClient:
     
     async def _stream(self, model: str, messages: List[Dict[str, str]]) -> str:
         """응답을 조각으로 받아 본문을 모은다. 본문 없이 생각만 think_limit초를 넘기면 끊고 빈 문자열을 돌려준다"""
+        preset = required_preset()
+        # LM Studio는 모델 기본 preset을 API 요청에 적용하지 않고 요청 본문의 preset만 따른다(2026-12-17 실측).
+        # preset을 실으면 샘플링 값도 preset을 따르도록 temperature는 보내지 않는다
+        sampling = {"extra_body": {"preset": preset}} if preset else {"temperature": self.temperature}
         stream = await self.client.chat.completions.create(
             model=model,
             messages=with_today(messages),
-            temperature=self.temperature,
             max_tokens=self.max_tokens,
             stream=True,
             # 로컬 모델은 JIT 로드(수십 초)와 긴 답변(수 분)이 있어 넉넉히 둔다. 환경변수로 조절
             timeout=self.timeout,
+            **sampling,
         )
         parts: List[str] = []
         finish = None

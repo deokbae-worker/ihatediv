@@ -21,7 +21,7 @@ from typing import List
 
 import local_check
 import policy
-from llm.client import MODEL_LOCK, ensure_preset, free_other_models
+from llm.client import MODEL_LOCK, ensure_preset, free_other_models, required_preset
 from logger import get_logger
 
 logger = get_logger("agent_runner")
@@ -116,6 +116,9 @@ def opencode_config(model: str, role: str = "developer") -> dict:
     }
     # 모델은 qwen 하나(LM Studio 문맥 131072)라 역할과 관계없이 같은 한도를 알린다
     cfg["providers"]["lmstudio"]["models"] = {model: {"limit": {"context": CONTEXT_TOKENS, "input": CONTEXT_TOKENS, "output": OUTPUT_TOKENS}}}
+    # LM Studio는 모델 기본 preset을 API 요청에 적용하지 않아(2026-12-17 실측) OpenCode가 보내는 요청마다 preset을 싣는다
+    if preset := required_preset():
+        cfg["providers"]["lmstudio"]["settings"]["extraBody"] = {"preset": preset}
     if role in BROWSER_ROLES:
         cfg["mcp"] = {"servers": {"playwright": {
             "type": "local", "codemode": False,
