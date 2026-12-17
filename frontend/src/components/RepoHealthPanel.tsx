@@ -200,9 +200,8 @@ export function RepoHealthPanel({ issues, onOpenIssue }: RepoHealthPanelProps) {
               </dd>
             </dl>
 
-            {r.findings.length === 0 ? (
-              <p className="text-sm text-crt-dim">이상 없음</p>
-            ) : (
+            {/* 이상이 없으면 등급 배지(정상)로 충분해 따로 문구를 두지 않는다 (2026-12-17 대표 결정) */}
+            {r.findings.length === 0 ? null : (
               <ul className="space-y-1 text-sm" aria-label={`${displayRepo(r.repo)} 점검 결과`}>
                 {r.findings.map(f => {
                   const existing = existingIssue(r.repo, f.text);
