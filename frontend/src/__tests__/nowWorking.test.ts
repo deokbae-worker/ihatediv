@@ -9,9 +9,8 @@ const cur = (issue: number, stage: string, step?: string) => ({
 });
 
 describe('describeWork', () => {
-  it('기획(설계)은 기획자 겸 디자이너, 디자인 문서는 UI/UX 디자이너, 개발은 개발자가 작업 중이다', () => {
-    expect(describeWork(cur(10, 'planning', 'planning')).text).toBe('지금은 기획자 겸 디자이너가 CineHouse#10을 작업 중입니다.');
-    expect(describeWork(cur(10, 'planning', 'design')).text).toBe('지금은 UI/UX 디자이너가 CineHouse#10을 작업 중입니다.');
+  it('모델은 qwen 하나라 실행 중인 일의 담당자는 늘 개발자다 (규칙 문답이 도는 대기 단계 포함)', () => {
+    expect(describeWork(cur(10, 'pending')).text).toBe('지금은 개발자가 CineHouse#10을 작업 중입니다.');
     expect(describeWork(cur(11, 'development')).text).toBe('지금은 개발자가 CineHouse#11을 작업 중입니다.');
     expect(describeWork(cur(11, 'development')).target).toEqual({ repo: 'deokbae-worker/CineHouse', id: 11 });
   });

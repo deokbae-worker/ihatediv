@@ -27,5 +27,5 @@ export const summaryLine = (text: string) => {
   return first.replace(/^#+\s*/, '').replace(/\*\*/g, '').trim();
 };
 
-// 보드 칸(대기·기획 및 디자인·…·종료)의 앵커 id. 현황판 칸을 누르면 여기로 이동한다
+// 보드 칸(대기·개발·배포·QA·종료)의 앵커 id. 현황판 칸을 누르면 여기로 이동한다
 export const stageAnchor = (stage: string) => `stage-${stage}`;

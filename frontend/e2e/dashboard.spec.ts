@@ -49,7 +49,7 @@ test.beforeEach(async ({ page }) => {
 test('보드에 5단계 칸과 이슈 카드가 보이고, 상세 창에서 진행 기록을 본다', async ({ page }) => {
   await expect(page).toHaveTitle(/ihatediv/);
   const board = page.getByRole('region', { name: '대시보드' });
-  for (const name of ['대기', '기획 및 디자인', '개발 및 배포', 'QA', '종료']) {
+  for (const name of ['대기', '개발', '배포', 'QA', '종료']) {
     await expect(board.getByText(name, { exact: true }).first()).toBeVisible();
   }
   await page.getByRole('button', { name: '이슈 movie#1 상세 열기' }).click();
@@ -60,10 +60,10 @@ test('보드에 5단계 칸과 이슈 카드가 보이고, 상세 창에서 진�
   await expect(dialog).toBeHidden();
 });
 
-test('처음 보는 저장소를 고르면 새 프로젝트 양식이 나온다', async ({ page }) => {
+test('처음 보는 저장소를 고르면 프로젝트 설정 양식이 나온다', async ({ page }) => {
   await page.getByRole('button', { name: '이슈 등록' }).click();
   const dialog = page.getByRole('dialog', { name: '등록' });
-  await expect(dialog.getByRole('group', { name: '새 프로젝트 설정' })).toBeVisible();
+  await expect(dialog.getByRole('group', { name: '프로젝트 설정' })).toBeVisible();
   await expect(dialog.getByRole('checkbox', { name: 'vanilla-extract' })).toBeVisible();
 });
 
@@ -137,6 +137,27 @@ test.describe('모바일', () => {
     await swipe(page, 40, 340, 260);
     await expect(status).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('region', { name: '현황판' })).toBeVisible();
+  });
+
+  test('현황 중간에서 점검으로 넘기면 미끄러지는 모션 없이 바로 맨 위로 간다', async ({ page }) => {
+    // 현황을 길게 만들어 중간까지 내린다 (짧은 점검으로 넘기면 예전에는 높이가 서서히 줄며 화면이 위로 미끄러졌다)
+    await page.evaluate(() => {
+      const filler = document.createElement('div');
+      filler.style.height = '3000px';
+      document.getElementById('panel-status')?.appendChild(filler);
+    });
+    // 슬라이드 높이는 다음 프레임에 맞춰지므로, 문서가 길어진 뒤에 내린다
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(3000);
+    await expect
+      .poll(() => page.evaluate(() => { window.scrollTo(0, 1500); return window.scrollY; }))
+      .toBeGreaterThan(1000);
+
+    await swipe(page, 340, 40, 300);
+    await expect(page.getByRole('tab', { name: '점검' })).toHaveAttribute('aria-selected', 'true');
+    // 높이는 전환 효과 없이 바뀌고, 화면은 곧바로 맨 위에 있다
+    const transition = await page.evaluate(() => getComputedStyle(document.querySelector('.swiper-wrapper')!).transitionProperty);
+    expect(transition).not.toContain('height');
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 
   test('탭을 누르면 그 탭의 슬라이드로 넘어간다', async ({ page }) => {

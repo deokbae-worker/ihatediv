@@ -148,8 +148,8 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
   // 단계별 이슈 그룹화 (5단계 시스템)
   const issuesByStage: Record<string, Issue[]> = {
     pending: [],      // 대기
-    planning: [],     // 기획 및 디자인
-    development: [],  // 개발 및 배포
+    development: [],  // 개발 (구현 → PR)
+    deploy: [],       // 배포 (PR 감시: CI·리뷰 반영 → 병합·릴리스)
     qa: [],           // QA (대표가 화면 확인)
     closed: []        // 종료
   };

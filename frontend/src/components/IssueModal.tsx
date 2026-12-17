@@ -69,7 +69,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
     tabRefs.current[KINDS[next].id]?.focus();
   };
 
-  // 대시보드가 아직 모르는 저장소면 첫 이슈와 함께 새 프로젝트 양식을 받는다
+  // 대시보드가 아직 모르는 저장소면 첫 이슈와 함께 프로젝트 설정 양식을 받는다
   const isNewRepo = repos.find(r => r.full_name === repo)?.known === false;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -123,7 +123,7 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
       />
 
       {/* 모달 내용 */}
-      {/* 새 프로젝트 양식이 붙으면 길어지므로 화면 높이를 넘으면 창 안에서 스크롤한다 */}
+      {/* 프로젝트 설정 양식이 붙으면 길어지므로 화면 높이를 넘으면 창 안에서 스크롤한다 */}
       <div className="relative w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto border-2 border-crt-line bg-screen shadow-lg">
         {/* 헤더 */}
         <div className="flex items-center justify-between px-4 py-2 border-b-2 border-crt-line">
@@ -238,7 +238,11 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
 
           <div>
             <span id="issue-priority-label" className="block text-sm text-crt-dim mb-1">중요도</span>
-            <div className="flex gap-2" role="group" aria-labelledby="issue-priority-label">
+            {/* 높음은 보통·낮음 개발에 끼어들어 바로 시작한다(서버 장애처럼 기다릴 수 없는 일). 기본은 보통이라 급한 일은 직접 골라야 한다 */}
+            <p id="issue-priority-help" className="text-xs text-crt-dim mb-2">
+              장애·보안처럼 급한 일은 높음: 진행 중인 개발을 잠시 멈추고 바로 시작해요.
+            </p>
+            <div className="flex gap-2" role="group" aria-labelledby="issue-priority-label" aria-describedby="issue-priority-help">
               {PRIORITIES.map((p) => (
                 <button
                   key={p}

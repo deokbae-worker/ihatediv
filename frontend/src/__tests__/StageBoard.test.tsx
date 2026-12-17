@@ -25,8 +25,8 @@ vi.mock('../services/api', async (importOriginal) => {
 });
 
 const baseIssues: ApiIssue[] = [
-  { id: 1, title: '낮은 일', stage: 'planning', repo: 'deokbae-worker/a', priority: '낮음', labels: [], body: '첫 줄\n둘째 줄' },
-  { id: 2, title: '급한 일', stage: 'planning', repo: 'deokbae-worker/a', priority: '높음', labels: [] },
+  { id: 1, title: '낮은 일', stage: 'development', repo: 'deokbae-worker/a', priority: '낮음', labels: [], body: '첫 줄\n둘째 줄' },
+  { id: 2, title: '급한 일', stage: 'development', repo: 'deokbae-worker/a', priority: '높음', labels: [] },
   { id: 1, title: '다른 저장소 일', stage: 'qa', repo: 'o/b', priority: '보통', labels: [] }
 ];
 
@@ -39,13 +39,13 @@ function Harness({ initial }: { initial: ApiIssue[] }) {
 describe('StageBoard', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('5개의 단계별 컬럼이 표시된다', () => {
+  it('5개의 단계별 컬럼이 표시된다 (대기·개발·배포·QA·종료)', () => {
     render(<Harness initial={[]} />);
-    for (const name of ['대기', '기획 및 디자인', '개발 및 배포', 'QA', '종료']) {
-      expect(screen.getByText(name)).toBeInTheDocument();
+    for (const name of ['대기', '개발', '배포', 'QA', '종료']) {
+      expect(screen.getByText(name, { exact: true })).toBeInTheDocument();
     }
-    // 옛 10단계 이름은 더 이상 없다
-    for (const name of ['착수', '재고', '확인', '배포']) {
+    // 옛 단계 이름(10단계, 기획 및 디자인, 개발 및 배포)은 더 이상 없다
+    for (const name of ['착수', '재고', '확인', '기획 및 디자인', '개발 및 배포']) {
       expect(screen.queryByText(name)).not.toBeInTheDocument();
     }
   });
@@ -63,8 +63,8 @@ describe('StageBoard', () => {
   it('같은 칸에서는 중요도가 높은 이슈가 위에 온다', () => {
     render(<Harness initial={baseIssues} />);
     const cards = screen.getAllByRole('group');
-    const planning = cards.filter(c => c.getAttribute('aria-label')?.includes('급한 일') || c.getAttribute('aria-label')?.includes('낮은 일'));
-    expect(planning[0]).toHaveAccessibleName('이슈 a#2: 급한 일');
+    const developing = cards.filter(c => c.getAttribute('aria-label')?.includes('급한 일') || c.getAttribute('aria-label')?.includes('낮은 일'));
+    expect(developing[0]).toHaveAccessibleName('이슈 a#2: 급한 일');
   });
 
   it('상세 창에서 중요도를 바꾸면 저장소와 함께 API를 호출한다', async () => {

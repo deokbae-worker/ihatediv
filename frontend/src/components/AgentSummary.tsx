@@ -8,10 +8,10 @@ interface AgentSummaryProps {
   onSelect: (anchor: string) => void;
 }
 
-// 현황판 컬럼 정의: 대기 / 작업(기획 및 디자인 + 개발 및 배포 + QA) / 종료. 작업은 보드의 첫 작업 칸(기획 및 디자인)으로 간다
+// 현황판 컬럼 정의: 대기 / 작업(개발 + 배포 + QA) / 종료. 작업은 보드의 첫 작업 칸(개발)으로 간다
 const COLUMNS: Array<{ id: string; name: string; stages: string[]; target: string }> = [
   { id: 'pending', name: '대기', stages: ['pending'], target: 'pending' },
-  { id: 'work', name: '작업', stages: ['planning', 'development', 'qa'], target: 'planning' },
+  { id: 'work', name: '작업', stages: ['development', 'deploy', 'qa'], target: 'development' },
   { id: 'closed', name: '종료', stages: ['closed'], target: 'closed' }
 ];
 

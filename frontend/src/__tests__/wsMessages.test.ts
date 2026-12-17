@@ -3,14 +3,19 @@ import { applyWsMessage, needsIssueReload } from '../services/wsMessages';
 import type { ApiIssue } from '../services/api';
 
 const issues: ApiIssue[] = [
-  { id: 1, title: 'a', stage: 'planning', repo: 'o/a', labels: [], priority: '보통' },
+  { id: 1, title: 'a', stage: 'development', repo: 'o/a', labels: [], priority: '보통' },
   { id: 1, title: 'b', stage: 'qa', repo: 'o/b', labels: [], priority: '보통' }
 ];
 
 describe('applyWsMessage', () => {
   it('단계 변경 알림을 같은 저장소의 이슈에만 적용한다', () => {
-    const next = applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'design' });
-    expect(next.map(i => i.stage)).toEqual(['design', 'qa']);
+    const next = applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'deploy' });
+    expect(next.map(i => i.stage)).toEqual(['deploy', 'qa']);
+  });
+
+  it('옛 단계(기획 및 디자인)는 개발 칸으로, 모르는 단계는 대기로 보인다', () => {
+    expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'planning' })[0].stage).toBe('development');
+    expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'design' })[0].stage).toBe('pending');
   });
 
   it('우선순위 변경 알림을 적용한다', () => {
