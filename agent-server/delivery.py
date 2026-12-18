@@ -30,7 +30,7 @@ def _cfg() -> Dict[str, float]:
         "ci_grace": float(os.getenv("DELIVERY_CI_GRACE_SECONDS", "90")),
         # 리뷰를 요청한 뒤 기다리는 최대 시간. 지나도 리뷰가 없으면 병합하지 않고 멈춘다
         # (리뷰는 반드시 받는다. 2026-12-18 대표 결정. 그 전에는 3분만 기다리고 병합했다)
-        "review_timeout": float(os.getenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "600")),
+        "review_timeout": float(os.getenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "900")),
         "max_fix_rounds": int(os.getenv("DELIVERY_MAX_FIX_ROUNDS", "3")),
     }
 
