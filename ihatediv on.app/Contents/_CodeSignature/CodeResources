@@ -4,10 +4,6 @@
 <dict>
 	<key>files</key>
 	<dict>
-		<key>Resources/Assets.car</key>
-		<data>
-		/m5QFBoYBxusqWmIF5lREKnJPH0=
-		</data>
 		<key>Resources/Scripts/main.scpt</key>
 		<data>
 		CC7rcc6V7HF42QLfU6lOb0LN5/0=
@@ -23,17 +19,6 @@
 	</dict>
 	<key>files2</key>
 	<dict>
-		<key>Resources/Assets.car</key>
-		<dict>
-			<key>hash</key>
-			<data>
-			/m5QFBoYBxusqWmIF5lREKnJPH0=
-			</data>
-			<key>hash2</key>
-			<data>
-			9b3lZR542sNAzn5DUZzCKq2VNiZggsC813cgH5gvtnU=
-			</data>
-		</dict>
 		<key>Resources/Scripts/main.scpt</key>
 		<dict>
 			<key>hash</key>

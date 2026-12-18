@@ -23,6 +23,9 @@ apply_logo() {
   done
   iconutil -c icns "$set" -o "$APP/Contents/Resources/applet.icns" || return 1
   rm -rf "$work"
+  # macOS는 기본 아이콘 묶음(Assets.car, CFBundleIconName)이 있으면 그것을 먼저 쓴다: 빼야 로고(applet.icns)가 보인다
+  rm -f "$APP/Contents/Resources/Assets.car"
+  /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
   # 안의 파일을 바꿨으므로 서명을 다시 하고, Finder가 새 아이콘을 읽게 수정 시각을 바꾼다
   codesign --force --deep -s - "$APP" >/dev/null 2>&1
   touch "$APP"
