@@ -1,5 +1,5 @@
-// 화면에 보여 줄 저장소 이름: 계정 이름(deokbae-worker/)은 모두 같으므로 뺀다
-export const displayRepo = (repo: string) => repo.replace(/^deokbae-worker\//, '');
+// 화면에 보여 줄 저장소 이름: 한 계정의 저장소만 다루므로 계정 이름(owner/)은 뺀다 (어느 계정으로 써도 같게, v3.1.0)
+export const displayRepo = (repo: string) => repo.slice(repo.indexOf('/') + 1);
 
 // 이슈를 가리키는 이름: "저장소#번호" (예: ihatediv#91). 저장소가 달라도 번호가 겹치지 않게 한다
 export const issueRef = (repo: string, id: number) => `${displayRepo(repo)}#${id}`;

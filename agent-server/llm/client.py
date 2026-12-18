@@ -66,11 +66,12 @@ def free_other_models(model: str) -> None:
         logger.warning(f"모델 정리를 하지 못했습니다(그대로 진행): {e}")
 
 
-# 모델은 이 추론 preset을 LM Studio의 기본 preset으로 지정해 두고 쓴다 (v2.0.0 대표 결정. 생각 길이 상한 1024토큰 등).
-# preset은 추론 설정이라 lms load로 고를 수 없어, 쓰기 전에 지정돼 있는지 확인만 한다. 빈 값이면 확인하지 않는다
+# LLM_REQUIRED_PRESET을 정하면 모델이 그 추론 preset을 LM Studio의 기본 preset으로 쓰는지 확인한다 (생각 길이 상한 등을 고정하려는 경우).
+# preset은 추론 설정이라 lms load로 고를 수 없어, 쓰기 전에 지정돼 있는지 확인만 한다.
+# 기본은 빈 값(확인하지 않음): 모델 이름만 바꾸면 바로 쓸 수 있게 한다 (v3.1.0. 그 전에는 기본이 "Qwen4 35B A3B"였다)
 def required_preset() -> str:
-    """확인할 preset 이름 (매번 읽어 테스트·운영 중에도 바꿀 수 있게)"""
-    return os.getenv("LLM_REQUIRED_PRESET", "Qwen4 35B A3B")
+    """확인할 preset 이름 (매번 읽어 테스트·운영 중에도 바꿀 수 있게). 빈 값이면 확인하지 않는다"""
+    return os.getenv("LLM_REQUIRED_PRESET", "").strip()
 
 LMSTUDIO_HOME = Path(os.getenv("LMSTUDIO_HOME", "~/.lmstudio")).expanduser()
 _PRESET_CACHE_SECONDS = 60
@@ -182,7 +183,9 @@ class LLMClient:
     async def chat(self, messages: List[Dict[str, str]], model: str = None) -> str:
         """채팅 완료 (지수 백오프 재시도)"""
         if model is None:
-            model = os.getenv("DEFAULT_MODEL", "qwen2.5-coder-32b")
+            # 에이전트와 같은 순서로 정한다 (DEVELOPMENT_MODEL 한 줄만 적어도 되게)
+            from agents.base import BaseAgent
+            model = BaseAgent.resolve_model()
         # 정해진 preset으로만 쓴다 (아니면 예외로 멈추고 호출한 단계가 이슈에 사유를 남긴다). 확인을 끈 경우는 건너뛴다
         if required_preset():
             await asyncio.to_thread(ensure_preset, model)

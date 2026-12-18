@@ -49,7 +49,13 @@ def test_이미_받은_저장소는_최신화한다(manager):
     assert (path / "README.md").exists()
 
 
-def test_전역_git_작성자_설정이_없어도_deokbae_worker로_커밋한다(manager, monkeypatch, tmp_path):
+def test_전역_git_작성자_설정이_없어도_토큰_계정으로_커밋한다(manager, monkeypatch, tmp_path):
+    # 작성자는 GITHUB_TOKEN 계정에서 읽는다 (다른 사람이 써도 자기 계정으로 커밋되게, v3.1.0)
+    import workspace
+    monkeypatch.setattr(workspace, "_author_cache", {"t": ("someone", "42+someone@users.noreply.github.com")})
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.delenv("AGENT_GIT_NAME", raising=False)
+    monkeypatch.delenv("AGENT_GIT_EMAIL", raising=False)
     # 실제 서버처럼 환경변수와 전역 설정에 작성자가 없는 상태를 만든다
     for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
         monkeypatch.delenv(key)
@@ -61,7 +67,19 @@ def test_전역_git_작성자_설정이_없어도_deokbae_worker로_커밋한다
     (path / "a.txt").write_text("x\n")
     manager.commit_changes(path, "docs: 테스트")
 
-    assert git(path, "log", "-1", "--format=%an <%ae>").strip() == "deokbae-worker <366827634+deokbae-worker@users.noreply.github.com>"
+    assert git(path, "log", "-1", "--format=%an <%ae>").strip() == "someone <42+someone@users.noreply.github.com>"
+
+
+def test_작성자를_직접_정하면_그_값을_쓰고_계정을_모르면_기본_작성자를_쓴다(monkeypatch):
+    import workspace
+    monkeypatch.setattr(workspace, "_author_cache", {})
+    monkeypatch.setenv("GITHUB_TOKEN", "")
+    monkeypatch.delenv("AGENT_GIT_NAME", raising=False)
+    monkeypatch.delenv("AGENT_GIT_EMAIL", raising=False)
+    assert workspace.commit_author() == workspace.FALLBACK_AUTHOR
+    monkeypatch.setenv("AGENT_GIT_NAME", "me")
+    monkeypatch.setenv("AGENT_GIT_EMAIL", "me@example.com")
+    assert workspace.commit_author() == ("me", "me@example.com")
 
 
 def test_브랜치를_만들고_커밋하고_지운다(manager):

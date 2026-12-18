@@ -187,7 +187,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 
 ### 필수
 - `GITHUB_TOKEN`: GitHub API 토큰 (required)
-- `GITHUB_REPO`: 대상 저장소 (owner/repo 형식, default: deokbae-worker/ihatediv). 여러 저장소는 `GITHUB_REPOS`(쉼표 구분)로 지정하면 이쪽이 우선합니다
+- `GITHUB_REPO`: 대상 저장소 (owner/repo 형식, 선택. v3.1.0부터 기본값 없음: 이슈를 등록하거나 프로젝트를 만든 저장소는 자동으로 기억된다). 여러 저장소는 `GITHUB_REPOS`(쉼표 구분)로 지정하면 이쪽이 우선합니다
 - `IHATEDIV_API_KEY`: `/api/*` 인증 키 (없으면 모든 API가 503)
 
 ### 선택
@@ -199,7 +199,8 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `LLM_MAX_TOKENS`, `LLM_TEMPERATURE`: 모델 한 번 답변의 최대 토큰(생각 토큰 포함)과 온도 (default: 32768, 0.7). 생각하기를 끌 수 없는 개발 모델이 생각에만 한도를 다 써 본문이 비지 않게 넉넉히 둔다
 - `ONBOARDING_AUTO`: 새 저장소 첫 이슈 때 AGENTS.md 준비·프로젝트 문서 작성을 먼저 진행 (default: 1, 0이면 끔)
 - `TEMPLATES_DIR`: 틀 문서 위치(AGENTS.md·ROADMAP·기본 문서) (default: 저장소의 `templates/`)
-- `AGENT_GIT_NAME`, `AGENT_GIT_EMAIL`: 에이전트 커밋 작성자 (default: `deokbae-worker`, 그 계정의 GitHub noreply 주소)
+- `AGENT_GIT_NAME`, `AGENT_GIT_EMAIL`: 에이전트 커밋 작성자 (default: `GITHUB_TOKEN` 계정의 이름과 그 계정의 GitHub noreply 주소, v3.1.0)
+- `MODEL_CONTEXT_LENGTH`(default: 131072): `KEEP_MODELS_LOADED=1`일 때 모델을 올리는 문맥 길이. 에이전트에게 알리는 문맥 한도 `AGENT_CONTEXT_TOKENS`(default: 100000)는 이보다 작게 둔다
 - `ISSUES_CACHE_SECONDS`: `/api/issues` 캐시 시간 (default: 5, 0이면 끔)
 - `REPO_HEALTH_CACHE_SECONDS`: `/api/repo-health` 캐시 시간 (default: 300)
 - `INSPECTION_EXCLUDE`: 점검에서 뺄 저장소 이름, 쉼표 구분 (default: `ihatediv`. 프로필 저장소는 항상 뺌)
@@ -211,7 +212,8 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 1200, JIT 모델 로드와 긴 답변(32768토큰은 초당 약 58토큰으로 9분 반)을 기다릴 수 있게)
 - `AGENT_MODEL`: 에이전트 전용 모델명 (없으면 `DEFAULT_MODEL`)
 - `PLANNER_MODEL`: 기획자(착수의 질문·기획서, 새 프로젝트의 디자인 기준)가 쓰는 모델명 (없으면 개발자와 같은 순서)
-- `DEVELOPMENT_MODEL`: 개발자가 쓰는 모델명 (예: qwen4-35b-a3b-mlx, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`). LM Studio에서 그 모델의 기본 preset이 `LLM_REQUIRED_PRESET`(기본 `Qwen4 35B A3B`)인지 쓰기 전에 확인하고, 아니면 작업을 멈추고 알린다. 서버와 OpenCode의 모든 요청 본문에 `preset`을 싣고 temperature는 보내지 않는다(LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다, 2026-12-17 실측)
+- `DEVELOPMENT_MODEL`: 개발자가 쓰는 모델명 (예: qwen4-35b-a3b-mlx, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`). 모델을 넘기지 않은 LLM 호출도 이 값을 쓴다(이 한 줄만 바꾸면 모델이 바뀐다, v3.1.0)
+- `LLM_REQUIRED_PRESET`(default: 빈 값 = 쓰지 않음, v3.1.0 전에는 `Qwen4 35B A3B`): 이름을 적으면 LM Studio에서 그 모델의 기본 preset이 이 이름인지 쓰기 전에 확인하고, 아니면 작업을 멈추고 알린다. 서버와 OpenCode의 모든 요청 본문에 `preset`을 싣고 temperature는 보내지 않는다(LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다, 2026-12-17 실측)
 - `DELIVERY_*`: PR 감시 시간·횟수 (`DELIVERY_POLL_SECONDS`=20, `DELIVERY_CI_TIMEOUT_SECONDS`=1200, `DELIVERY_CI_GRACE_SECONDS`=90, `DELIVERY_REVIEW_TIMEOUT_SECONDS`=600(요청한 CodeRabbit 리뷰를 최대 10분 기다리고, 오지 않으면 병합하지 않고 멈춤), `DELIVERY_MAX_FIX_ROUNDS`=3)
 
 ## 로깅

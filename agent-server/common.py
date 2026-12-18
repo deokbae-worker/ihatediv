@@ -36,14 +36,15 @@ def _parse_repos() -> list[str]:
         # 쉼표로 구분된 저장소 목록 (공백 제거, 빈 문자열 제외)
         return [r.strip() for r in repos_env.split(",") if r.strip()]
     # 폴백: 단일 저장소 (하위 호환성)
-    return [os.getenv("GITHUB_REPO", "deokbae-worker/ihatediv")]
+    # 저장소를 정하지 않아도 된다: 이슈를 등록하거나 프로젝트를 만든 저장소는 자동으로 기억된다 (known_repos.json)
+    return [r for r in [os.getenv("GITHUB_REPO", "").strip()] if r]
 
 
 GITHUB_REPOS = _parse_repos()
 
 
 # 단일 저장소 참조용 (기본값: 첫 번째 저장소)
-GITHUB_REPO = GITHUB_REPOS[0] if GITHUB_REPOS else "deokbae-worker/ihatediv"
+GITHUB_REPO = GITHUB_REPOS[0] if GITHUB_REPOS else ""
 
 
 # 로거

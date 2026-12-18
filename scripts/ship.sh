@@ -11,9 +11,10 @@ if [ $# -ne 2 ]; then
 fi
 BRANCH="$1"
 VERSION="$2"
-REPO="deokbae-worker/ihatediv"
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
+# 저장소는 origin 주소에서 읽는다 (계정 이름을 박아 두지 않는다)
+REPO="$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')"
 
 # CHANGELOG에 그 버전 절이 없으면 릴리스 본문이 비므로 병합 전에 멈춘다
 NOTES=$(mktemp)

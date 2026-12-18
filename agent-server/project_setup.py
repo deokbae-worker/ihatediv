@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
 import onboarding
-from workspace import AGENT_NOREPLY_EMAIL
+from workspace import commit_author
 
 # 값 하나의 최대 길이와 목록 최대 개수 (양식은 사람이 입력하는 외부 값이므로 제한한다)
 MAX_TEXT = 1000
@@ -115,7 +115,8 @@ def render_agents_md(repo: str, form: ProjectForm) -> str:
         # 백엔드를 골랐으면 서버·DB까지 맡는 풀스택, 아니면 프론트엔드 개발자
         "ROLE": "풀스택 개발자" if backend else "프론트엔드 개발자",
         "ROLE_STACK": ", ".join(main_stack[:4]) or "웹 프론트엔드",
-        "GIT_EMAIL": AGENT_NOREPLY_EMAIL,
+        "GIT_NAME": commit_author()[0],
+        "GIT_EMAIL": commit_author()[1],
         "REPO": repo,
         "STACK": ", ".join(main_stack) or "작업하면서 정합니다",
         # 백엔드가 없으면 서버가 필요한 기능을 목 데이터로 만든다고 분명히 적는다 (ROADMAP이 이 줄을 보고 작업을 나눈다)

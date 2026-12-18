@@ -225,3 +225,20 @@ async def test_chat_without_preset_keeps_temperature(monkeypatch):
     await llm.chat([{"role": "user", "content": "hi"}], model="m")
     assert "extra_body" not in create.call_args.kwargs
     assert "temperature" in create.call_args.kwargs
+
+
+def test_preset_확인은_기본으로_꺼져_있다(monkeypatch):
+    """모델 이름만 바꾸면 바로 쓸 수 있게, 정하지 않으면 preset을 확인하지도 요청에 싣지도 않는다 (v3.1.0)"""
+    import llm.client as c
+    monkeypatch.delenv("LLM_REQUIRED_PRESET", raising=False)
+    c._preset_cache.clear()
+    assert c.required_preset() == ""
+    assert c.preset_problem("아무-모델") == ""
+
+
+def test_모델을_넘기지_않으면_DEVELOPMENT_MODEL을_쓴다(monkeypatch):
+    from agents.base import BaseAgent
+    monkeypatch.setenv("DEFAULT_MODEL", "old-default")
+    monkeypatch.setenv("DEVELOPMENT_MODEL", "my-model")
+    monkeypatch.delenv("AGENT_MODEL", raising=False)
+    assert BaseAgent.resolve_model() == "my-model"

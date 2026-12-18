@@ -26,21 +26,22 @@ README에서 옮긴 자세한 안내입니다(아키텍처, 설정, 단계별 �
 
 ### 환경 변수 (.env)
 
+> 처음 설치하는 분은 [SETUP.md](SETUP.md)를 따라 하세요. 꼭 적을 것은 토큰과 모델 이름 두 줄이고, 켜고 끄는 것은 `ihatediv on` / `ihatediv off`입니다.
+
 ```bash
 # GitHub
 GITHUB_TOKEN=your_github_token_here
-GITHUB_REPO=owner/repo                 # 여러 저장소면 GITHUB_REPOS=owner/a,owner/b
+# GITHUB_REPOS=owner/a,owner/b          # 선택: 항상 보일 저장소. 이슈·프로젝트를 등록한 저장소는 자동으로 기억됨
 
 # API 인증 (Caddy가 /api/* 요청에 X-API-Key로 붙여 줌)
-IHATEDIV_API_KEY=your-secret-api-key
+IHATEDIV_API_KEY=your-secret-api-key   # 비워 두면 ./scripts/setup.sh가 만들어 넣음
 
 # LLM (LM Studio 또는 Ollama)
 LLM_BASE_URL=http://localhost:1234/v1
 LLM_API_KEY=lm-studio
-DEFAULT_MODEL=qwen4-35b-a3b-mlx       # 기본 모델. DEVELOPMENT_MODEL이 없으면 에이전트도 이 값을 따름
-# DEVELOPMENT_MODEL=qwen4-35b-a3b-mlx  # 개발자 모델
+DEVELOPMENT_MODEL=qwen4-35b-a3b-mlx   # 모델 이름. 이 한 줄만 바꾸면 기획자·개발자가 모두 이 모델을 씀 (v3.1.0)
 # PLANNER_MODEL=qwen4-35b-a3b-mlx      # 기획자 모델 (없으면 개발자와 같은 모델, v3.0.0)
-# LM Studio에서 이 모델은 문맥 131072, 기본 preset "Qwen4 35B A3B"로 지정해 둔다(서버가 확인)
+# LLM_REQUIRED_PRESET=Qwen4 35B A3B    # 선택: 적으면 LM Studio에서 이 모델의 기본 preset이 이 이름인지 서버가 확인
 ```
 
 ### GitHub 웹훅 (v3.0.0에서 제거)

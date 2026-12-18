@@ -5,7 +5,11 @@
 
 set -e
 
-PROJECT_DIR="/Users/ryushin0/Documents/Archive/Workspace/ihatediv"
+# 이 스크립트가 있는 곳을 기준으로 프로젝트 폴더를 찾는다 (어느 경로에 받아도 그대로 돌게, v3.1.0)
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+
+# agent-server/.env에서 값 하나를 읽는다 (없으면 빈 값)
+env_value() { grep "^$1=" "$PROJECT_DIR/agent-server/.env" 2>/dev/null | head -1 | cut -d'=' -f2- | tr -d "\"'"; }
 LOG_DIR="$PROJECT_DIR/logs"
 mkdir -p "$LOG_DIR"
 
@@ -78,7 +82,18 @@ case "${1:-start}" in
       "$LMS" server start --port 1234 >/dev/null 2>&1 || echo "  ⚠️  LM Studio 서버를 켜지 못했습니다 (앱에서 Model Server를 켜 주세요)"
     fi
 
-    # 모델 상시 적재(KEEP_MODELS_LOADED=1일 때만): qwen 하나를 문맥 131072로 올려 첫 적재 시간을 없앤다
+    # Docker(Colima): 꺼져 있으면 켠다. 개발 실행기가 Docker 안에서 돌아, 꺼져 있으면 개발이 시작되지 않는다
+    # (Docker Desktop을 쓰는 경우는 앱을 직접 켜야 한다)
+    if ! docker info >/dev/null 2>&1; then
+      if command -v colima >/dev/null 2>&1; then
+        echo "  → Docker(Colima) 시작..."
+        colima start >/dev/null 2>&1 || echo "  ⚠️  Docker(Colima)를 켜지 못했습니다 (colima status 확인)"
+      else
+        echo "  ⚠️  Docker가 꺼져 있습니다 (Docker Desktop을 켜 주세요. 꺼져 있으면 개발이 멈춥니다)"
+      fi
+    fi
+
+    # 모델 상시 적재(KEEP_MODELS_LOADED=1일 때만): 개발자 모델을 미리 올려 첫 적재 시간을 없앤다
     "$PROJECT_DIR/scripts/ensure-models.sh" || true
 
     # 1. 백엔드 (FastAPI, 포트 8000)
@@ -103,18 +118,25 @@ case "${1:-start}" in
       export IHATEDIV_API_KEY="$_key"
     fi
 
+    # Caddyfile이 화면 빌드 폴더를 이 값으로 찾는다 (경로를 파일에 박아 두지 않는다)
+    export IHATEDIV_DIST="$PROJECT_DIR/frontend/dist"
     echo "  → Caddy 시작 (포트 8080)..."
     caddy start --config "$PROJECT_DIR/scripts/Caddyfile" >> "$LOG_DIR/caddy.log" 2>&1 &
     echo $! > "$LOG_DIR/caddy.pid"
 
     # 4. Tailscale Serve (포트 8080을 tailnet 안에서만 노출, 인터넷 공개 Funnel은 쓰지 않음)
     # Funnel은 주소만 알면 누구나 API를 쓸 수 있어 끈다 (2026-12-13 결정)
-    echo "  → Tailscale Serve 설정 중 (tailnet 전용)..."
-    tailscale funnel reset > "$LOG_DIR/tailscale.log" 2>&1 || true
-    tailscale serve --bg 8080 >> "$LOG_DIR/tailscale.log" 2>&1 || true
+    # Tailscale은 선택이다: 없으면 이 맥의 브라우저에서만 쓴다
+    if command -v tailscale >/dev/null 2>&1; then
+      echo "  → Tailscale Serve 설정 중 (tailnet 전용)..."
+      tailscale funnel reset > "$LOG_DIR/tailscale.log" 2>&1 || true
+      tailscale serve --bg 8080 >> "$LOG_DIR/tailscale.log" 2>&1 || true
+    fi
 
     echo "✅ 모든 서버가 시작되었습니다."
-    echo "  → https://ryushin0-macbookpro.tail82a564.ts.net/"
+    echo "  → http://127.0.0.1:8080/ (이 맥에서)"
+    _ts_url=$(tailscale serve status 2>/dev/null | grep -o 'https://[^ ]*' | head -1)
+    [ -n "$_ts_url" ] && echo "  → $_ts_url/ (Tailscale에 로그인한 다른 기기에서)"
     ;;
 
   restart)
@@ -185,8 +207,27 @@ case "${1:-start}" in
       echo "  ❌ Docker: 연결 안 됨 (colima start, 개발이 멈춤)"
     fi
 
-    # Tailscale: Serve(tailnet 전용)만 켜져 있어야 하고, Funnel(인터넷 공개)은 꺼져 있어야 한다
-    if tailscale funnel status 2>/dev/null | grep -q "Funnel on"; then
+    # 모델: 설정한 이름이 LM Studio가 아는 모델인지 (이름이 틀리면 에이전트가 시작하자마자 실패한다)
+    _model=$(env_value DEVELOPMENT_MODEL); [ -n "$_model" ] || _model=$(env_value DEFAULT_MODEL)
+    _models=$(curl -s --max-time 5 http://127.0.0.1:1234/v1/models 2>/dev/null | python3 -c 'import json,sys
+try:
+    print("\n".join(m["id"] for m in json.load(sys.stdin)["data"]))
+except Exception:
+    pass')
+    if [ -z "$_model" ]; then
+      echo "  ❌ 모델: agent-server/.env에 DEVELOPMENT_MODEL이 없음"
+    elif [ -z "$_models" ]; then
+      echo "  ⚠️  모델 $_model: LM Studio 서버가 꺼져 있어 확인하지 못함"
+    elif printf '%s\n' "$_models" | grep -qxF "$_model"; then
+      echo "  ✅ 모델 $_model: LM Studio에 있음"
+    else
+      echo "  ❌ 모델 $_model: LM Studio에 없음. 쓸 수 있는 이름: $(printf '%s' "$_models" | tr '\n' ' ')"
+    fi
+
+    # Tailscale(선택): Serve(tailnet 전용)만 켜져 있어야 하고, Funnel(인터넷 공개)은 꺼져 있어야 한다
+    if ! command -v tailscale >/dev/null 2>&1; then
+      echo "  ℹ️  Tailscale: 없음 (이 맥에서만 http://127.0.0.1:8080 으로 사용)"
+    elif tailscale funnel status 2>/dev/null | grep -q "Funnel on"; then
       echo "  ⚠️  Tailscale Funnel: 켜져 있음 (인터넷에 공개됨, 끄세요)"
     else
       echo "  ✅ Tailscale Funnel: 꺼짐 (tailnet 전용)"

@@ -14,7 +14,7 @@
 
 ## 2. Git 워크플로우 및 배포 자동화 규칙
 - **로컬 Git 계정 고정(다른 계정이나 아이디로 소스 코드를 올리거나 수정하지 않아야 한다.)**:
-  - `user.name`: `deokbae-worker`
+  - `user.name`: `{{GIT_NAME}}`
   - `user.email`: `{{GIT_EMAIL}}`
 - **원격 저장소**:
   - [repository](https://github.com/{{REPO}})
