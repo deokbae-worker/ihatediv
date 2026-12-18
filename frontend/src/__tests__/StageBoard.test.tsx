@@ -134,9 +134,9 @@ describe('StageBoard', () => {
   it('저장소가 달라 번호가 같은 이슈도 저장소#번호로 구분된다', () => {
     render(<Harness initial={baseIssues} />);
     expect(screen.getByRole('button', { name: '이슈 a#1 상세 열기' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '이슈 o/b#1 상세 열기' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '이슈 b#1 상세 열기' })).toBeInTheDocument();
     expect(screen.getByText('a#1')).toBeInTheDocument();
-    expect(screen.getByText('o/b#1')).toBeInTheDocument();
+    expect(screen.getByText('b#1')).toBeInTheDocument();
   });
 
   it('토스트에도 저장소#번호가 쓰인다', async () => {

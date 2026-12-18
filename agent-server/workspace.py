@@ -13,8 +13,29 @@ from logger import get_logger
 
 logger = get_logger("workspace")
 
-# deokbae-worker(사용자 번호 366827634)의 GitHub noreply 주소. 실제 이메일을 드러내지 않고도 커밋이 계정에 연결된다
-AGENT_NOREPLY_EMAIL = "366827634+deokbae-worker@users.noreply.github.com"
+# 계정을 알 수 없을 때(토큰 없음·GitHub 연결 실패) 쓰는 커밋 작성자
+FALLBACK_AUTHOR = ("ihatediv-agent", "ihatediv-agent@users.noreply.github.com")
+_author_cache: dict = {}
+
+
+def commit_author() -> tuple:
+    """에이전트 커밋의 작성자 (이름, 이메일).
+    AGENT_GIT_NAME·AGENT_GIT_EMAIL을 정했으면 그 값, 아니면 GITHUB_TOKEN 계정의 이름과 GitHub noreply 주소(번호+이름@users.noreply.github.com)를 쓴다.
+    noreply 주소는 실제 이메일을 드러내지 않고도 커밋이 계정에 연결된다. 계정은 한 번만 물어 기억한다"""
+    name, email = os.getenv("AGENT_GIT_NAME"), os.getenv("AGENT_GIT_EMAIL")
+    if name and email:
+        return name, email
+    token = os.getenv("GITHUB_TOKEN", "")
+    if token not in _author_cache:
+        try:
+            from github import Github
+            user = Github(token).get_user() if token else None
+            _author_cache[token] = (user.login, f"{user.id}+{user.login}@users.noreply.github.com") if user else FALLBACK_AUTHOR
+        except Exception as e:  # 작성자를 못 알아내도 커밋은 해야 하므로 기본 작성자로 진행한다
+            logger.warning(f"GitHub 계정을 확인하지 못해 기본 작성자로 커밋합니다: {e}")
+            return name or FALLBACK_AUTHOR[0], email or FALLBACK_AUTHOR[1]
+    account = _author_cache[token]
+    return name or account[0], email or account[1]
 
 
 class WorkspaceError(Exception):
@@ -148,8 +169,7 @@ class WorkspaceManager:
         충돌하면 충돌 표시를 파일에 남겨 둔다: 개발자가 해결한 뒤 commit_changes가 병합 커밋으로 마무리한다"""
         default = self.default_branch(repo_path)
         _run(["git", "fetch", "origin", default], repo_path)
-        name = os.getenv("AGENT_GIT_NAME") or "deokbae-worker"
-        email = os.getenv("AGENT_GIT_EMAIL") or AGENT_NOREPLY_EMAIL
+        name, email = commit_author()
         merged = subprocess.run(
             ["git", "-c", f"user.name={name}", "-c", f"user.email={email}", "merge", "--no-edit", f"origin/{default}"],
             cwd=str(repo_path), capture_output=True, text=True, timeout=300,
@@ -204,9 +224,8 @@ class WorkspaceManager:
         refresh_lockfile(repo_path)
         _run(["git", "add", "-A"], repo_path)
         # 이 맥에는 전역 git 작성자 설정이 없어 커밋이 실패하므로 명령에 직접 지정한다
-        # 기본값은 deokbae-worker 계정의 GitHub noreply 주소: 계정에 등록되지 않은 이메일이면 커밋이 계정에 연결되지 않는다
-        name = os.getenv("AGENT_GIT_NAME") or "deokbae-worker"
-        email = os.getenv("AGENT_GIT_EMAIL") or AGENT_NOREPLY_EMAIL
+        # 기본값은 토큰 계정의 GitHub noreply 주소: 계정에 등록되지 않은 이메일이면 커밋이 계정에 연결되지 않는다
+        name, email = commit_author()
         _run(["git", "-c", f"user.name={name}", "-c", f"user.email={email}", "commit", "-m", message], repo_path)
         return _run(["git", "rev-parse", "HEAD"], repo_path).strip()
 

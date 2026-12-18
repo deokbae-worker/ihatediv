@@ -37,8 +37,8 @@ export function IssueModal({ isOpen, onClose }: IssueModalProps) {
 
     api.getRepos().then(list => {
       setRepoError(null);
-      // deokbae-worker/deokbae-worker 저장소는 목록에서 제외한다
-      const filtered = list.filter(r => r.full_name !== 'deokbae-worker/deokbae-worker');
+      // 프로필 저장소(계정명/계정명)는 목록에서 제외한다
+      const filtered = list.filter(r => r.full_name !== `${r.name}/${r.name}`);
       setRepos(filtered);
       // 저장된 선택이 여전히 유효하면 유지, 목록에 없으면 첫 항목으로 초기화
       setRepo(prev => (prev && filtered.some(r => r.full_name === prev) ? prev : filtered[0]?.full_name ?? ''));

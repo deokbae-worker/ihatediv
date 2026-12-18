@@ -87,21 +87,28 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ git_client/, llm/       GitHub·LLM 클라이언트
 └─ tests/                  pytest
 
-scripts/                   setup.sh, start-servers.sh(start·stop·restart·status), watchdog.sh·install-autostart.sh(자동 시작·재시작), ship.sh(병합·릴리스), Caddyfile
+scripts/                   setup.sh(처음 설정), ihatediv(실행 명령: on·off·status·open), install-launcher.sh(더블클릭 실행 앱 만들기), start-servers.sh(start·stop·restart·status), watchdog.sh·install-autostart.sh(자동 시작·재시작), ship.sh(병합·릴리스), Caddyfile
 templates/                 AGENTS.md(10년 차 시니어 지침)·ROADMAP·기본 문서 틀
 docs/                      설계·운영 문서
 ```
 
 ## 개발 환경 설정
-```bash
-# Node.js 24 이상, Python 3.11 이상, LM Studio(또는 Ollama)가 있어야 해요
-# agent-server/.env 에 GITHUB_TOKEN, IHATEDIV_API_KEY, 모델 이름을 적어요 (자세한 내용은 docs/GUIDE.md)
+처음 설치한다면 [설치 안내(SETUP.md)](./docs/SETUP.md)를 차례로 따라 하면 돼요. 요약하면 이래요.
 
-# 처음 설정부터 서버 시작까지 한 번에 (에이전트가 작업 중일 때는 실행하지 마세요)
+```bash
+# 준비: Node.js 24 이상, Python 3.11 이상, Docker, LM Studio(모델 하나 받아 두기)
+
+# 1) 처음 설정 (여러 번 실행해도 안전해요. 에이전트가 작업 중일 때는 실행하지 마세요)
 ./scripts/setup.sh
 
-# 서버 켜기·끄기·상태 (백엔드 + 프론트엔드 빌드 + Caddy + Tailscale Serve)
-./scripts/start-servers.sh start
+# 2) agent-server/.env 맨 위의 두 줄을 적고 setup.sh를 한 번 더 실행해요
+#    GITHUB_TOKEN=...        GitHub 토큰 (범위: repo, workflow)
+#    DEVELOPMENT_MODEL=...   LM Studio에 받아 둔 모델 이름 (이 한 줄만 바꾸면 모델이 바뀌어요)
+
+# 3) 켜기·끄기·상태·화면 열기
+ihatediv on
+ihatediv status
+ihatediv open
 
 # 검사
 cd agent-server && venv/bin/python -m pytest tests/
@@ -109,6 +116,7 @@ cd frontend && npm run lint && npm test -- --run && npm run build && npm run tes
 ```
 
 ## 관련 문서
+- [설치 안내 (SETUP.md)](./docs/SETUP.md): 처음 쓰는 분을 위한 준비물, 설정, 모델 바꾸기, 문제 해결
 - [운영 안내 (GUIDE.md)](./docs/GUIDE.md): 아키텍처, 환경 변수, 단계별 워크플로우, 새 프로젝트 시작, 화면 사용법
 - [워크플로우 (WORKFLOW.md)](./docs/WORKFLOW.md)
 - [작업 기록 (WBS.md)](./docs/WBS.md)

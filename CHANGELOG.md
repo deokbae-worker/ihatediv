@@ -3,6 +3,28 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 3.1.0 - 2026-12-18
+
+### 추가
+- 처음 쓰는 사람을 위한 설치 안내 `docs/SETUP.md`(준비물, 설정, 켜고 쓰기, 모델 바꾸기, 문제 해결)
+- 실행 명령 `ihatediv {on|off|restart|status|open|setup|logs}`(`scripts/ihatediv`, `setup.sh`가 `~/.local/bin`에 연결). `on`은 이미 켜져 있으면 상태만 보이고, 아니면 Docker(Colima)·LM Studio 서버·백엔드·화면·Caddy를 모두 켠다
+- 더블클릭으로 켜는 실행 앱 "ihatediv on"을 만드는 `scripts/install-launcher.sh`(프로젝트 위치에 맞춰 생성)
+- `start-servers.sh start`가 Docker(Colima)가 꺼져 있으면 켠다(전에는 감시 스크립트만 켰다)
+- `setup.sh`가 API 키를 자동으로 만들어 넣고, LM Studio에 받아 둔 모델 목록을 보여 주고, 실행 이미지가 없으면 만든다
+- `start-servers.sh status`가 설정한 모델 이름이 LM Studio에 있는지 보인다(없으면 쓸 수 있는 이름 목록)
+- `MODEL_CONTEXT_LENGTH`: 모델을 미리 올릴 때의 문맥 길이(기본 131072)
+
+### 변경
+- **모델 이름만 바꾸면 바로 쓴다**: preset 확인(`LLM_REQUIRED_PRESET`)의 기본값을 "확인 안 함"으로 바꿨다. 전처럼 확인하려면 `.env`에 `LLM_REQUIRED_PRESET=Qwen4 35B A3B`를 적는다. 모델을 넘기지 않은 LLM 호출도 `DEVELOPMENT_MODEL`을 따른다
+- `.env.example`을 "꼭 적을 것 3가지"(토큰·API 키·모델 이름)와 "바꾸고 싶을 때만"으로 나눴다
+- 에이전트 커밋 작성자를 `GITHUB_TOKEN` 계정에서 읽는다(전에는 `deokbae-worker` 고정). 새 프로젝트 `AGENTS.md`의 계정 이름도 같다
+- 화면의 저장소 이름은 어느 계정이든 계정 이름을 빼고 보인다. 프로필 저장소(계정명/계정명) 제외도 계정과 무관하게 한다
+- Tailscale은 선택이다: 없으면 건너뛰고 `http://127.0.0.1:8080`으로 안내한다
+- `GITHUB_REPO` 기본값(`deokbae-worker/ihatediv`)을 없앴다. 저장소는 적지 않아도 자동으로 기억된다
+
+### 수정
+- `start-servers.sh`와 `Caddyfile`에 박혀 있던 절대 경로, 시작 안내의 고정 주소, `ship.sh`·`rehearsal.py`의 고정 계정 이름을 없앴다(다른 맥·다른 경로에서 실행 실패)
+
 ## 3.0.0 - 2026-12-18
 
 BREAKING CHANGE: 단계 이름과 API가 바뀌었다. `stage/deploy`는 `stage/qa`(PR 감시·병합)로, 대표가 화면을 확인하던 옛 QA 단계와 `/api/approval*` API는 없어졌고, GitHub 웹훅(`POST /webhook/github`, `GITHUB_WEBHOOK_SECRET`)도 없앴다. 옛 `stage/planning`·`stage/deploy` 라벨은 서버가 착수·QA로 읽어 이어 간다.

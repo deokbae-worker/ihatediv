@@ -23,7 +23,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "agent-server"
 API = "http://127.0.0.1:8000"
 GITHUB = "https://api.github.com"
-OWNER = "deokbae-worker"
 KST = timezone(timedelta(hours=9))
 ITEM_RE = re.compile(r"<!--\s*plan-item:\s*parent=(\d+)\s+order=(\d+)\s*-->")
 # 이 말로 시작하는 마지막 코멘트가 보이면 흐름이 멈춘 것으로 본다
@@ -149,10 +148,10 @@ def main():
     parser.add_argument("--no-auto-answer", action="store_true")
     args = parser.parse_args()
     token, api_key = env("GITHUB_TOKEN"), env("IHATEDIV_API_KEY")
-    repo = f"{OWNER}/{args.name}"
-
     created = call(f"{API}/api/projects", api_key=api_key, method="POST",
                    body={"name": args.name, "description": FORM["overview"], "private": False, "project": FORM})
+    # 저장소는 토큰 계정 아래에 만들어진다 (서버가 알려 준 전체 이름을 쓴다)
+    repo = created["repo"]
     started = datetime.now(timezone.utc).isoformat()
     print(f"등록: {created.get('repo')} (계획 이슈 #{created.get('issue', {}).get('number')}) {kst(started)}", flush=True)
 

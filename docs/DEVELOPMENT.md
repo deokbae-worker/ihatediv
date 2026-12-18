@@ -136,7 +136,7 @@ tail -f logs/watchdog.log               # 확인
 1. qwen4-35b-a3b 모델을 문맥 131072로 적재되게 둔다
 2. 그 모델의 **기본 preset을 `Qwen4 35B A3B`**로 지정한다(My Models → 모델 설정 → preset). 이 preset은 추론 설정(temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰)이라 `lms load`로는 고를 수 없다
 
-서버는 모델을 쓰기 전에 기본 preset이 `LLM_REQUIRED_PRESET`(기본 `Qwen4 35B A3B`)인지 확인하고, 아니면 작업을 멈추고 이슈 코멘트·맥 알림으로 알린다. 다만 LM Studio는 모델 기본 preset을 API 요청에 적용하지 않으므로(2026-12-17 실측: preset 시스템 프롬프트에 넣은 표식이 기본 preset 지정만으로는 응답에 안 나오고, 요청 본문에 `"preset"`을 넣으면 나옴), 서버(`llm/client.py`)와 OpenCode(`opencode.json`의 `extraBody`)가 모든 요청 본문에 `"preset": "Qwen4 35B A3B"`를 싣고 temperature는 따로 보내지 않는다.
+v3.1.0부터 preset 확인은 선택이다: `.env`에 `LLM_REQUIRED_PRESET`을 적은 경우에만 확인하고 요청에 싣는다(적지 않으면 모델 이름만 바꿔 바로 쓸 수 있다. 처음 쓰는 사람용 안내는 [SETUP.md](SETUP.md)). 이 운영 기기는 `LLM_REQUIRED_PRESET=Qwen4 35B A3B`를 적어 두었다. 값을 적으면 서버는 모델을 쓰기 전에 기본 preset이 그 이름인지 확인하고, 아니면 작업을 멈추고 이슈 코멘트·맥 알림으로 알린다. 다만 LM Studio는 모델 기본 preset을 API 요청에 적용하지 않으므로(2026-12-17 실측: preset 시스템 프롬프트에 넣은 표식이 기본 preset 지정만으로는 응답에 안 나오고, 요청 본문에 `"preset"`을 넣으면 나옴), 서버(`llm/client.py`)와 OpenCode(`opencode.json`의 `extraBody`)가 모든 요청 본문에 `"preset": "Qwen4 35B A3B"`를 싣고 temperature는 따로 보내지 않는다.
 
 ### API 인증
 `/api/*`는 `X-API-Key` 헤더가 필요하다(서버 `.env`의 `IHATEDIV_API_KEY`). 운영에서는 Caddy가 붙이므로 브라우저는 키를 모른다.
