@@ -206,7 +206,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `INSPECTION_EXCLUDE`: 점검에서 뺄 저장소 이름, 쉼표 구분 (default: `ihatediv`. 프로필 저장소는 항상 뺌)
 - `KNOWN_REPOS_FILE`: 처음 이슈를 등록한 저장소를 기억하는 파일 (default: `agent-server/known_repos.json`)
 - `AGENTS_MD_MAX_CHARS`: 대상 저장소의 `AGENTS.md`를 에이전트 프롬프트에 넣을 최대 글자 수 (default: 12000, 넘으면 앞부분만)
-- `MAC_NOTIFY`(default: 1): 대표에게 맥 알림 센터로 알린다(점검 "심각" 항목 새 등록, 작업 멈춤(자동 재시도·QA·새 프로젝트·봇 PR 수정 중단, 대표 확인 필요), 착수 질문(답변 필요), MVP 완료). 같은 알림은 10분 안에 한 번만. 0이면 끈다(`mac_notify.py`)
+- `MAC_NOTIFY`(default: 1): 대표에게 맥 알림 센터로 알린다(점검 "심각" 항목 새 등록, 작업 멈춤(자동 재시도·QA·새 프로젝트·봇 PR 수정 중단, 대표 확인 필요), 착수 질문(답변 필요), MVP 완료). 같은 알림은 15분 안에 한 번만. 0이면 끈다(`mac_notify.py`)
 - `LOCAL_CHECK`(default: 1), `LOCAL_FIX_ROUNDS`(default: 2), `LOCAL_CHECK_IMAGE`(default: `node:22-bookworm`), `LOCAL_CHECK_TIMEOUT_SECONDS`(default: 1200): 푸시 전 검사. 개발 에이전트가 커밋하기 전에 Docker 안에서 저장소 CI 파일이 부르는 패키지 스크립트를 같은 순서로(설치 뒤, e2e 제외. CI 파일이 없으면 lint → typecheck → test → build) 돌리고, 실패하면 출력을 모델에게 보여 줘 고치게 한 뒤 다시 검사한다. 작업 폴더는 읽기 전용으로 넘긴다. 0이면 끈다
 - `LLM_THINK_LIMIT_SECONDS`(default: 150): 응답을 stream으로 받으며, 본문 없이 생각만 이 시간을 넘기면 끊고 빈 응답으로 돌려준다(개발 에이전트는 "짧게 생각하고 바로 출력하라"며 한 번 다시 묻는다). 0이면 끈다
 - `LLM_TIMEOUT_SECONDS`: LLM 호출 한 번의 제한 시간 (default: 1200, JIT 모델 로드와 긴 답변(32768토큰은 초당 약 58토큰으로 9분 반)을 기다릴 수 있게)
@@ -214,7 +214,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 - `PLANNER_MODEL`: 기획자(착수의 질문·기획서, 새 프로젝트의 디자인 기준)가 쓰는 모델명 (없으면 개발자와 같은 순서)
 - `DEVELOPMENT_MODEL`: 개발자가 쓰는 모델명 (예: qwen4-35b-a3b-mlx, 없으면 `AGENT_MODEL` → `DEFAULT_MODEL`). 모델을 넘기지 않은 LLM 호출도 이 값을 쓴다(이 한 줄만 바꾸면 모델이 바뀐다, v3.1.0)
 - `LLM_REQUIRED_PRESET`(default: 빈 값 = 쓰지 않음, v3.1.0 전에는 `Qwen4 35B A3B`): 이름을 적으면 LM Studio에서 그 모델의 기본 preset이 이 이름인지 쓰기 전에 확인하고, 아니면 작업을 멈추고 알린다. 서버와 OpenCode의 모든 요청 본문에 `preset`을 싣고 temperature는 보내지 않는다(LM Studio는 모델 기본 preset을 API 요청에 적용하지 않는다, 2026-12-17 실측)
-- `DELIVERY_*`: PR 감시 시간·횟수 (`DELIVERY_POLL_SECONDS`=20, `DELIVERY_CI_TIMEOUT_SECONDS`=1200, `DELIVERY_CI_GRACE_SECONDS`=90, `DELIVERY_REVIEW_TIMEOUT_SECONDS`=600(요청한 CodeRabbit 리뷰를 최대 10분 기다리고, 오지 않으면 병합하지 않고 멈춤), `DELIVERY_MAX_FIX_ROUNDS`=3)
+- `DELIVERY_*`: PR 감시 시간·횟수 (`DELIVERY_POLL_SECONDS`=20, `DELIVERY_CI_TIMEOUT_SECONDS`=1200, `DELIVERY_CI_GRACE_SECONDS`=90, `DELIVERY_REVIEW_TIMEOUT_SECONDS`=900(요청한 CodeRabbit 리뷰를 최대 15분 기다리고, 오지 않으면 병합하지 않고 멈춤), `DELIVERY_MAX_FIX_ROUNDS`=3)
 
 ## 로깅
 

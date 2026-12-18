@@ -508,10 +508,10 @@ def test_fix_rounds_so_far_counts_after_the_pr_was_opened():
 
 
 def test_review_wait_is_ten_minutes_by_default(monkeypatch):
-    """CodeRabbit 리뷰는 기본 10분까지 기다린다 (리뷰는 반드시 받는다. 2026-12-18 대표 결정)"""
+    """CodeRabbit 리뷰는 기본 15분까지 기다린다 (리뷰는 반드시 받는다. test-3 #23에서 9분 47초가 걸려 10분에서 늘림, 2026-12-18 대표 결정)"""
     import delivery
     monkeypatch.delenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", raising=False)
-    assert delivery._cfg()["review_timeout"] == 600
+    assert delivery._cfg()["review_timeout"] == 900
 
 
 @pytest.mark.asyncio
