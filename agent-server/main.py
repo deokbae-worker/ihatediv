@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from common import APP_VERSION, logger
 from health import get_health_status
 from orchestrator import orchestrator
-from routers import approvals, github_webhook, inspection, issues, system
+from routers import inspection, issues, kickoff, system
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -34,8 +34,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="ihatediv Agent Server", version=APP_VERSION, lifespan=lifespan)
 
-# 기능별 라우터 연결 (경로는 그대로: /api/*, /health*, /ws, /webhook/github)
-for module in (system, issues, approvals, inspection, github_webhook):
+# 기능별 라우터 연결 (/api/*, /health*, /ws)
+for module in (system, issues, kickoff, inspection):
     app.include_router(module.router)
 
 

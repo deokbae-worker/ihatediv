@@ -47,8 +47,10 @@ def test_fake_tool_call_text_is_not_a_design_doc():
         assert designer.write_design_doc("o/r", []) is None
 
 
-def test_design_doc_uses_the_single_development_model(monkeypatch):
-    """모델은 qwen 하나: 디자인 기준도 DEVELOPMENT_MODEL로 쓴다 (gemma·PLANNING_MODEL 없음)"""
+def test_design_doc_uses_the_planner_model(monkeypatch):
+    """디자인 기준은 기획자의 일: 기획자 모델을 따로 정했으면 그 모델로, 아니면 개발자와 같은 모델로 쓴다"""
     monkeypatch.setenv("DEVELOPMENT_MODEL", "qwen-test")
-    monkeypatch.setenv("PLANNING_MODEL", "gemma-test")
+    monkeypatch.delenv("PLANNER_MODEL", raising=False)
     assert designer.model() == "qwen-test"
+    monkeypatch.setenv("PLANNER_MODEL", "planner-test")
+    assert designer.model() == "planner-test"

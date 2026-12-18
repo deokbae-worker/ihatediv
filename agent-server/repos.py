@@ -44,3 +44,17 @@ def remember_repo(repo: str) -> bool:
             json.dump(repos, f, ensure_ascii=False, indent=2)
         os.replace(tmp, path)
         return True
+
+
+def forget_repo(repo: str) -> bool:
+    """기억한 저장소를 지운다 (GitHub에서 지워진 저장소). 지웠으면 True"""
+    with _lock:
+        repos = load_known_repos()
+        if repo not in repos:
+            return False
+        path = _path()
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".known_repos_")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump([r for r in repos if r != repo], f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+        return True

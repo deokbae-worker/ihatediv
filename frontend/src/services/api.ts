@@ -22,7 +22,7 @@ const repoInfoSchema = z.object({
 const issueSchema = z.object({
   id: z.number(),
   title: z.string(),
-  // 옛 단계(기획 및 디자인) 라벨은 개발로, 모르는 값은 대기로 맞춰 화면 어디서나 같은 단계 id를 쓴다
+  // 옛 단계 라벨(기획 및 디자인·배포)은 지금 단계로, 모르는 값은 대기로 맞춰 화면 어디서나 같은 단계 id를 쓴다
   stage: z.string().transform(normalizeStage),
   repo: z.string(),
   labels: z.array(z.string()),
@@ -31,7 +31,11 @@ const issueSchema = z.object({
   // 라벨이 오타이거나 없으면 '보통'으로 취급
   priority: z.enum(PRIORITIES).catch('보통'),
   // 닫힌 시각 (종료된 이슈만). 점검 탭이 최근에 자동 처리된 항목을 알아보는 데 쓴다
-  closed_at: z.string().nullish()
+  closed_at: z.string().nullish(),
+  // 등록 시각. 대기 칸을 등록순으로 보여 주는 데 쓴다 (예전 서버 응답에는 없을 수 있다)
+  created_at: z.string().nullish(),
+  // 서버가 스스로 넘기지 못해 대표가 봐야 하는 이슈 (카드에 "멈춤"으로 보인다)
+  stopped: z.boolean().optional()
 });
 
 const createdIssueSchema = z.object({
@@ -42,13 +46,17 @@ const createdIssueSchema = z.object({
   existing: z.boolean().optional()
 });
 
-const pendingApprovalSchema = z.object({
+// 착수 질문: 기획자가 대표에게 한 객관식 질문 (보기 2~4개와 기획자 추천 하나)
+const kickoffQuestionSchema = z.object({
+  question: z.string(),
+  options: z.array(z.string()).min(2),
+  recommended: z.number()
+});
+const pendingQuestionSchema = z.object({
+  repo: z.string(),
   issue_number: z.number(),
-  stage: z.string(),
-  requested_at: z.string(),
-  repo: z.string().nullish(),
-  // 에이전트의 마지막 코멘트(질문·결과). 대표가 무엇에 답하는지 보여 주는 데 쓴다
-  last_comment: z.string().nullish()
+  requested_at: z.string().nullish(),
+  questions: z.array(kickoffQuestionSchema).min(1)
 });
 
 // 비서용 서버 현황: LLM 상태, 실행 중인 작업(없으면 null), 줄 선 이슈와 PR 감시 중인 이슈(둘 다 저장소#번호)
@@ -69,10 +77,13 @@ const serverStatusSchema = z.object({
   github_remaining: z.number().nullable().optional()
 });
 
-// 상세 창용 진행 기록: 최근 코멘트와 이 이슈의 에이전트 PR
+// 상세 창용 진행 기록: 최근 코멘트, 이 이슈의 에이전트 PR, 소요 시간(전체와 단계별 초. 종료 전이면 지금까지의 경과)
 const issueActivitySchema = z.object({
   comments: z.array(z.object({ user: z.string(), body: z.string(), created_at: z.string(), url: z.string().optional() })),
-  pulls: z.array(z.object({ number: z.number(), url: z.string(), state: z.string() }))
+  pulls: z.array(z.object({ number: z.number(), url: z.string(), state: z.string() })),
+  timeline: z
+    .object({ total_seconds: z.number(), stages: z.record(z.string(), z.number()), closed: z.boolean() })
+    .optional()
 });
 
 // 점검 화면: 저장소별 버전·PR 현황과 이상 항목 (등급 심각·경고·주의·정상)
@@ -113,7 +124,8 @@ export interface ProjectForm {
 }
 export type ApiIssue = z.infer<typeof issueSchema>;
 export type CreatedIssue = z.infer<typeof createdIssueSchema>;
-export type PendingApproval = z.infer<typeof pendingApprovalSchema>;
+export type KickoffQuestion = z.infer<typeof kickoffQuestionSchema>;
+export type PendingQuestion = z.infer<typeof pendingQuestionSchema>;
 export type ServerStatus = z.infer<typeof serverStatusSchema>;
 
 const API_BASE = '/api';
@@ -228,18 +240,18 @@ export const api = {
     });
   },
 
-  /** 승인 대기 목록 조회 */
-  async getApprovals(): Promise<PendingApproval[]> {
-    const data = await request('/approvals', z.object({ approvals: z.array(pendingApprovalSchema) }));
-    return data.approvals;
+  /** 대표의 답을 기다리는 착수 질문 목록 */
+  async getKickoffQuestions(): Promise<PendingQuestion[]> {
+    const data = await request('/kickoff/questions', z.object({ questions: z.array(pendingQuestionSchema) }));
+    return data.questions;
   },
 
-  /** 확인 단계 응답: 승인(종료로 이동) 또는 반려(재고로 이동) */
-  async respondApproval(issueNumber: number, approve: boolean, comment = '', repo?: string): Promise<void> {
-    await request(`/approval/${issueNumber}/${approve ? 'approve' : 'reject'}`, anyObject, {
+  /** 착수 질문에 답한다: 질문 순서대로 고른 보기(또는 직접 적은 답) */
+  async answerKickoff(repo: string, issueNumber: number, answers: string[]): Promise<void> {
+    await request('/kickoff/answer', anyObject, {
       method: 'POST',
       // 이슈 번호는 저장소마다 겹치므로 저장소를 함께 보낸다
-      body: JSON.stringify({ comment, repo })
+      body: JSON.stringify({ repo, issue_number: issueNumber, answers })
     });
   }
 };

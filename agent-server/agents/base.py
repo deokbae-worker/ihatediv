@@ -39,7 +39,7 @@ def load_skill(name: str, section: str = "지침") -> str:
 class BaseAgent(ABC):
     """에이전트 기본 클래스"""
 
-    # 모델 환경변수 이름. 모델은 qwen 하나라 모든 에이전트가 DEVELOPMENT_MODEL을 쓴다 (v2.0.0)
+    # 모델 환경변수 이름. 기획자는 PLANNER_MODEL, 개발자는 DEVELOPMENT_MODEL (지금은 둘 다 같은 qwen. v3.0.0)
     MODEL_ENV = "DEVELOPMENT_MODEL"
     
     def __init__(self, llm_client, github_client):
@@ -49,9 +49,11 @@ class BaseAgent(ABC):
 
     @staticmethod
     def resolve_model(env_name: str = "") -> str:
-        """모델 우선순위: DEVELOPMENT_MODEL(env_name) → AGENT_MODEL → DEFAULT_MODEL → 기본값"""
+        """모델 우선순위: 그 에이전트의 설정(env_name) → DEVELOPMENT_MODEL → AGENT_MODEL → DEFAULT_MODEL → 기본값.
+        기획자 모델(PLANNER_MODEL)을 따로 정하지 않으면 개발자와 같은 모델을 쓴다"""
         return (
             (os.getenv(env_name) if env_name else None)
+            or os.getenv("DEVELOPMENT_MODEL")
             or os.getenv("AGENT_MODEL")
             or os.getenv("DEFAULT_MODEL")
             or "qwen2.5-coder-32b"

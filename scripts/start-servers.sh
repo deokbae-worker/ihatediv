@@ -72,7 +72,8 @@ case "${1:-start}" in
 
     # 0. LM Studio 서버 (에이전트가 쓰는 LLM, 포트 1234): 꺼져 있으면 켠다. 모델은 에이전트가 부를 때 JIT로 올라간다
     LMS="$HOME/.lmstudio/bin/lms"
-    if [ -x "$LMS" ] && ! "$LMS" server status 2>&1 | grep -q "running"; then
+    # 꺼져 있으면 "The server is not running."이라고 나오므로 "running"만 찾으면 켜진 것으로 잘못 본다 (2026-12-18 발견)
+    if [ -x "$LMS" ] && ! "$LMS" server status 2>&1 | grep -q "running on port"; then
       echo "  → LM Studio 서버 시작 (포트 1234)..."
       "$LMS" server start --port 1234 >/dev/null 2>&1 || echo "  ⚠️  LM Studio 서버를 켜지 못했습니다 (앱에서 Model Server를 켜 주세요)"
     fi
@@ -193,7 +194,7 @@ case "${1:-start}" in
     ;;
 
   *)
-    echo "사용법: $0 {start|stop|status}"
+    echo "사용법: $0 {start|stop|restart|status} [--force]"
     exit 1
     ;;
 esac

@@ -9,12 +9,13 @@ const issues: ApiIssue[] = [
 
 describe('applyWsMessage', () => {
   it('단계 변경 알림을 같은 저장소의 이슈에만 적용한다', () => {
-    const next = applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'deploy' });
-    expect(next.map(i => i.stage)).toEqual(['deploy', 'qa']);
+    const next = applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'kickoff' });
+    expect(next.map(i => i.stage)).toEqual(['kickoff', 'qa']);
   });
 
-  it('옛 단계(기획 및 디자인)는 개발 칸으로, 모르는 단계는 대기로 보인다', () => {
-    expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'planning' })[0].stage).toBe('development');
+  it('옛 단계는 지금 칸으로(기획 및 디자인 → 착수, 배포 → QA), 모르는 단계는 대기로 보인다', () => {
+    expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'planning' })[0].stage).toBe('kickoff');
+    expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'deploy' })[0].stage).toBe('qa');
     expect(applyWsMessage(issues, { type: 'issue_updated', issue_id: 1, repo: 'o/a', new_stage: 'design' })[0].stage).toBe('pending');
   });
 

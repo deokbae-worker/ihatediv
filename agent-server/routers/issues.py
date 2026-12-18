@@ -1,5 +1,5 @@
 """
-이슈 API: 저장소 목록, 이슈 등록·목록(캐시)·진행 기록, 단계·중요도 변경, 새 프로젝트 준비와 온보딩
+이슈 API: 저장소 목록, 이슈 등록·목록(캐시)·진행 기록(소요 시간 포함), 단계·중요도 변경, 새 프로젝트 준비와 온보딩
 """
 
 import asyncio
@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 import agent_runner
 import common
+import durations
 import onboarding
 from auth import verify_api_key
 from common import logger
@@ -22,6 +23,7 @@ from orchestrator import orchestrator
 import project_flow
 from project_setup import ProjectForm
 from repos import remember_repo
+from task_types import STOPPED_LABEL
 from websocket import manager
 
 router = APIRouter()
@@ -221,7 +223,7 @@ async def _create_issue(repo: str, title: str, description: str, priority: str, 
             form = ProjectForm.parse(body["project"]) if body.get("project") is not None else None
             asyncio.create_task(_setup_new_project(repo, issue.get("number"), form))
         else:
-            # 대기 → 바로 개발로 보낸다 (중요도 순으로 줄을 서고, 높음이면 끼어든다)
+            # 대기 줄에 선다 (등록순, 높음만 맨 앞). 차례가 오면 착수 → 개발 → QA로 이어진다
             common.start_agent("pending", issue.get("number"), repo)
 
         return JSONResponse({
@@ -249,6 +251,10 @@ def _to_dashboard_issue(issue: dict, repo: str) -> dict:
         "labels": labels,
         # 종료된 이슈의 닫힌 시각 (점검 탭이 최근에 처리된 항목을 구별하는 데 쓴다)
         "closed_at": issue.get("closed_at"),
+        # 대기 칸을 등록순으로 보여 주는 데 쓴다
+        "created_at": issue.get("created_at"),
+        # 서버가 스스로 넘기지 못해 대표가 봐야 하는 이슈 (카드에 "멈춤"으로 보인다)
+        "stopped": STOPPED_LABEL in labels,
     }
 
 
@@ -263,7 +269,7 @@ _issues_lock = asyncio.Lock()
 
 
 # 이슈 목록이 바뀌었을 수 있는 방송 (이때 캐시를 비운다)
-_ISSUE_CHANGE_TYPES = {"issue_created", "issue_updated", "stage_changed", "priority_updated", "agent_finished", "approval_updated"}
+_ISSUE_CHANGE_TYPES = {"issue_created", "issue_updated", "stage_changed", "priority_updated", "agent_finished", "question_updated"}
 
 
 def _on_broadcast(message: dict):
@@ -323,11 +329,15 @@ async def _load_issue_list() -> dict:
 
 @router.get("/api/issue-activity")
 async def get_issue_activity(repo: str, number: int, api_key: str = Depends(verify_api_key)):
-    """상세 창용 이슈 진행 기록: 최근 코멘트와 에이전트 PR"""
+    """상세 창용 이슈 진행 기록: 최근 코멘트, 에이전트 PR, 소요 시간(전체와 단계별. 종료 전이면 지금까지의 경과)"""
     if "/" not in repo:
         raise HTTPException(status_code=400, detail="repo는 owner/repo 형식이어야 합니다")
     try:
-        return await asyncio.to_thread(orchestrator.github.issue_activity, repo, number)
+        activity = await asyncio.to_thread(orchestrator.github.issue_activity, repo, number)
+        # 계산에만 쓰는 원자료(모든 코멘트의 시각·첫 줄)는 화면에 보내지 않는다
+        marks = activity.pop("marks", [])
+        activity["timeline"] = durations.timeline(activity.get("created_at"), activity.get("closed_at"), marks)
+        return activity
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"진행 기록 조회 실패: {e}")
 
@@ -344,8 +354,8 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
     if not issue_id or not new_stage:
         raise HTTPException(status_code=400, detail="issue_id와 stage는 필수입니다")
 
-    # 유효한 단계인지 확인 (5단계: 대기, 개발, 배포, QA, 종료)
-    valid_stages = ["pending", "development", "deploy", "qa", "closed"]
+    # 유효한 단계인지 확인 (5단계: 대기, 착수, 개발, QA, 종료)
+    valid_stages = ["pending", "kickoff", "development", "qa", "closed"]
     if new_stage not in valid_stages:
         raise HTTPException(status_code=400, detail="유효하지 않은 단계입니다")
 
@@ -366,10 +376,13 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
         if new_stage == "closed":
             orchestrator.forget_issue(repo, issue_id)
 
-        # QA가 아닌 곳으로 옮기면 대기 중이던 QA 확인 요청은 취소한다 (패널에 남지 않도록)
-        if new_stage != "qa":
-            from approval import get_approval_queue
-            get_approval_queue().cancel_approval(issue_id, "qa", repo)
+        # 대표가 카드를 옮겼다: 답을 기다리던 착수 질문은 거두고, 멈춤 표시도 지운다 (다시 진행하라는 뜻)
+        from routers.kickoff import cancel_question
+        cancel_question(repo, issue_id)
+        try:
+            await asyncio.to_thread(orchestrator.github.remove_label, repo, issue_id, STOPPED_LABEL)
+        except Exception as e:
+            logger.warning("멈춤 표시 제거 실패 (무시)", error=str(e))
 
         # 변경이 끝난 뒤에 알린다 (클라이언트 재조회 시 최신 상태가 보이도록)
         await manager.broadcast({
@@ -379,8 +392,8 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
             "new_stage": new_stage
         })
 
-        # 개발·배포 칸으로 옮기면 "다시 해 달라"는 뜻: PR 수정 횟수를 새로 세도록 표시를 남긴다 (한도를 다 쓴 PR도 다시 진행)
-        if new_stage in ("development", "deploy"):
+        # 개발·QA 칸으로 옮기면 "다시 해 달라"는 뜻: PR 수정 횟수를 새로 세도록 표시를 남긴다 (한도를 다 쓴 PR도 다시 진행)
+        if new_stage in ("development", "qa"):
             from task_types import MANUAL_RESTART_NOTE
             try:
                 await asyncio.to_thread(orchestrator.github.add_comment, repo, issue_id, MANUAL_RESTART_NOTE)
@@ -439,7 +452,7 @@ async def update_priority(request: Request, api_key: str = Depends(verify_api_ke
             orchestrator.github.replace_label_group, repo, issue_id, common.PRIORITY_PREFIX, f"{common.PRIORITY_PREFIX}{priority}"
         )
 
-        # 줄 서 있는 개발의 차례를 바꾸고, 높음이 되면 지금 하는 보통·낮음 개발에 끼어든다
+        # 줄 서 있는 작업의 차례를 바꾼다 (높음이 되면 맨 앞으로. 지금 하는 작업은 멈추지 않는다)
         orchestrator.reprioritize(repo, issue_id, priority)
 
         await manager.broadcast({

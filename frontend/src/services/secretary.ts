@@ -1,5 +1,5 @@
 import type { ApiIssue, RepoHealth, ServerStatus } from './api';
-import { displayRepo, issueAnchor, issueRef, QA_ANCHOR, repoAnchor } from './format';
+import { displayRepo, issueAnchor, issueRef, KICKOFF_ANCHOR, repoAnchor } from './format';
 import { AGENT_STAGES, STAGE_NAMES } from './stages';
 import { findingIssue } from './inspection';
 
@@ -39,10 +39,12 @@ interface SecretaryInput {
   now: number;
   /** 저장소 점검 결과 (아직 못 받았으면 null) */
   health?: RepoHealth | null;
+  /** 기획자의 착수 질문에 대표의 답을 기다리는 이슈 */
+  waiting?: Array<{ repo: string; id: number }>;
 }
 
 /** 비서가 알릴 내용을 이상 → 긴급 → 병목 순으로 모은다 */
-export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, health }: SecretaryInput): SecretaryAlert[] {
+export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, health, waiting = [] }: SecretaryInput): SecretaryAlert[] {
   const alerts: SecretaryAlert[] = [];
   const ref = (i: ApiIssue) => issueRef(i.repo, i.id);
   const toIssue = (repo: string, id: number): AlertTarget => ({ tab: 'status', anchor: issueAnchor(repo, id) });
@@ -57,9 +59,17 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, hea
   }
 
   // 긴급: 대표가 직접 해야 할 일과 중요도 높은 이슈
-  const qa = issues.filter(i => i.stage === 'qa');
-  if (qa.length > 0) {
-    alerts.push({ kind: '긴급', text: `QA 확인을 기다리는 이슈 ${qa.length}건: ${qa.map(ref).join(', ')}`, target: { tab: 'status', anchor: QA_ANCHOR } });
+  if (waiting.length > 0) {
+    alerts.push({
+      kind: '긴급',
+      text: `기획자가 답을 기다리는 이슈 ${waiting.length}건: ${waiting.map(w => issueRef(w.repo, w.id)).join(', ')}`,
+      target: { tab: 'status', anchor: KICKOFF_ANCHOR }
+    });
+  }
+  // 서버가 스스로 넘기지 못해 멈춘 이슈: 대표가 확인하고 카드를 옮겨야 다시 진행된다
+  const stopped = issues.filter(i => i.stopped && i.stage !== 'closed');
+  if (stopped.length > 0) {
+    alerts.push({ kind: '긴급', text: `멈춘 이슈 ${stopped.length}건: ${stopped.map(ref).join(', ')}. 상세보기에서 사유를 확인하세요.`, target: toIssue(stopped[0].repo, stopped[0].id) });
   }
   const high = issues.filter(i => i.priority === '높음' && i.stage !== 'closed');
   // 여러 건이면 첫 이슈 카드로 이동한다
@@ -85,8 +95,9 @@ export function secretaryAlerts({ issues, status, statusFailed, wsDown, now, hea
       }
     }
     // 병목: 에이전트 단계에 있는데 실행·대기·PR 감시 어디에도 없는 이슈 (서버 재시작 등으로 흐름이 끊김)
-    const active = new Set([...status.queued, ...status.deliveries, ...(cur ? [`${cur.repo}#${cur.issue}`] : [])]);
-    const stalled = issues.filter(i => AGENT_STAGES.has(i.stage) && !active.has(`${i.repo}#${i.id}`));
+    // 대표의 답을 기다리는 이슈와 멈춤으로 표시된 이슈는 위에서 따로 알렸으므로 뺀다
+    const active = new Set([...status.queued, ...status.deliveries, ...(cur ? [`${cur.repo}#${cur.issue}`] : []), ...waiting.map(w => `${w.repo}#${w.id}`)]);
+    const stalled = issues.filter(i => AGENT_STAGES.has(i.stage) && !i.stopped && !active.has(`${i.repo}#${i.id}`));
     for (const i of stalled) {
       // 서버의 복구 순찰이 10분마다 끊긴 작업을 다시 시작하므로(같은 단계 3번까지) 칸을 옮기라고 하지 않는다
       alerts.push({ kind: '병목', text: `${ref(i)}이(가) ${STAGE_NAMES[i.stage]} 칸에 있지만 처리 중인 작업이 없습니다. 서버가 10분 안에 자동으로 다시 시작합니다. 계속 멈춰 있으면 이슈의 실패 코멘트를 확인하세요.`, target: toIssue(i.repo, i.id) });

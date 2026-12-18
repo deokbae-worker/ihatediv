@@ -11,8 +11,8 @@ async function mockApi(page: Page) {
     const url = new URL(route.request().url());
     const json = (body: unknown) => route.fulfill({ json: body });
     switch (url.pathname) {
-      case '/api/approvals':
-        return json({ approvals: [] });
+      case '/api/kickoff/questions':
+        return json({ questions: [] });
       case '/api/status':
         return json({ llm: 'healthy', current: null, queued: [], deliveries: [] });
       case '/api/repos':
@@ -20,7 +20,8 @@ async function mockApi(page: Page) {
       case '/api/issue-activity':
         return json({
           comments: [{ user: 'bot', body: 'PR #9을 올렸습니다.', created_at: '2026-12-14T06:00:00' }],
-          pulls: [{ number: 9, url: 'https://github.com/o/r/pull/9', state: 'open' }]
+          pulls: [{ number: 9, url: 'https://github.com/o/r/pull/9', state: 'open' }],
+          timeline: { total_seconds: 1500, closed: false, stages: { pending: 60, kickoff: 240, development: 1200 } }
         });
       case '/api/issues':
         // 이슈 등록(POST)은 만든 번호를 돌려준다
@@ -49,15 +50,41 @@ test.beforeEach(async ({ page }) => {
 test('보드에 5단계 칸과 이슈 카드가 보이고, 상세 창에서 진행 기록을 본다', async ({ page }) => {
   await expect(page).toHaveTitle(/ihatediv/);
   const board = page.getByRole('region', { name: '대시보드' });
-  for (const name of ['대기', '개발', '배포', 'QA', '종료']) {
+  for (const name of ['대기', '착수', '개발', 'QA', '종료']) {
     await expect(board.getByText(name, { exact: true }).first()).toBeVisible();
   }
   await page.getByRole('button', { name: '이슈 movie#1 상세 열기' }).click();
   const dialog = page.getByRole('dialog', { name: '이슈: movie#1' });
   await expect(dialog.getByRole('link', { name: 'PR #9' })).toBeVisible();
+  // 소요 시간: 진행 중이면 지금까지의 경과를 단계별로 보인다
+  await expect(dialog.getByRole('group', { name: '소요 시간' })).toContainText('지금까지 25분');
   await expect(dialog.getByText('PR #9을 올렸습니다.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+});
+
+test('착수 질문에 보기를 골라 답하면 패널이 사라진다', async ({ page }) => {
+  // 기획자가 질문 하나를 보낸 상태. 답을 보내면 목록이 비워진다
+  let answered: unknown = null;
+  const question = { question: '목록을 어떻게 나눌까요?', options: ['페이지 번호', '더 보기 버튼'], recommended: 0 };
+  await page.route('**/api/kickoff/questions', route =>
+    route.fulfill({ json: { questions: answered ? [] : [{ repo: 'deokbae-worker/movie', issue_number: 1, requested_at: 'x', questions: [question] }] } })
+  );
+  await page.route('**/api/kickoff/answer', route => {
+    answered = route.request().postDataJSON();
+    return route.fulfill({ json: { status: 'success' } });
+  });
+  await page.reload();
+
+  const panel = page.getByRole('region', { name: '착수 질문' });
+  const group = panel.getByRole('group', { name: '1. 목록을 어떻게 나눌까요?' });
+  // 기획자 추천이 미리 골라져 있다
+  await expect(group.getByRole('radio', { name: /페이지 번호/ })).toBeChecked();
+  await group.getByRole('radio', { name: /더 보기 버튼/ }).check();
+  await panel.getByRole('button', { name: '답변 보내기' }).click();
+  await expect(panel.getByRole('status')).toContainText('movie#1에 답했습니다');
+  expect(answered).toEqual({ repo: 'deokbae-worker/movie', issue_number: 1, answers: ['더 보기 버튼'] });
+  await expect(panel.getByRole('group', { name: '1. 목록을 어떻게 나눌까요?' })).toBeHidden();
 });
 
 test('처음 보는 저장소를 고르면 프로젝트 설정 양식이 나온다', async ({ page }) => {

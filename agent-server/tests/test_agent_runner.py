@@ -65,7 +65,7 @@ def test_disabled_without_docker(monkeypatch):
 
 
 def test_designer_gets_browser_tool_without_code_mode():
-    """디자이너(gemma)에게만 브라우저 도구를 주고, 코드 모드는 끈다 (도구를 직접 부르게)"""
+    """브라우저 역할(디자인 기준 작성)에만 브라우저 도구를 주고, 코드 모드는 끈다 (도구를 직접 부르게)"""
     assert "mcp" not in agent_runner.opencode_config("qwen", "developer")
     server = agent_runner.opencode_config("google/gemma-4-26b-a4b", "designer")["mcp"]["servers"]["playwright"]
     assert server["codemode"] is False and server["command"][0] == "playwright-mcp" and "--headless" in server["command"]
@@ -152,36 +152,10 @@ def test_timeout_keeps_changes_made_so_far(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
     monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: ["src/a.ts"])
 
-    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role, preemptible=False: "timeout")
+    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role: "timeout")
     monkeypatch.setattr(agent_runner.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))
     result = agent_runner._run_once(repo, "작업", "m", "developer")
     assert result.changed == ["src/a.ts"] and not result.ok and "끝내지 못했습니다" in result.summary
-
-
-def test_preempted_run_keeps_changes_and_says_so(tmp_path, monkeypatch):
-    """중요도 높은 이슈에 양보하려고 멈춰도 그때까지 바꾼 파일은 가져오고, 양보했다고 알린다"""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    monkeypatch.setattr(agent_runner.local_check, "stage_source", lambda p: tmp_path / "staged")
-    (tmp_path / "staged").mkdir()
-    monkeypatch.setattr(agent_runner.local_check, "package_manager", lambda p: "pnpm")
-    monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
-    monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: ["src/b.ts"])
-    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role, preemptible=False: "preempted")
-    monkeypatch.setattr(agent_runner.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))
-    result = agent_runner._run_once(repo, "작업", "m", "developer", preemptible=True)
-    assert result.preempted and result.changed == ["src/b.ts"] and "양보" in result.summary
-
-
-def test_watch_stops_only_preemptible_runs_when_asked(tmp_path, monkeypatch):
-    """끼어들기 신호는 끼어들 수 있는 실행(첫 구현)만 멈춘다. PR 수정 같은 실행은 끝까지 간다"""
-    monkeypatch.setattr(agent_runner, "PREEMPT_POLL_SECONDS", 0.05)
-    agent_runner.request_preempt()
-    try:
-        assert agent_runner._watch(["sleep", "5"], tmp_path, "developer", preemptible=True) == "preempted"
-        assert agent_runner._watch(["sleep", "0.3"], tmp_path, "developer", preemptible=False) == "done"
-    finally:
-        agent_runner.clear_preempt()
 
 
 def test_script_continues_same_conversation_when_server_steers():

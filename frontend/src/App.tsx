@@ -8,7 +8,7 @@ import { ErrorBoundary } from './components/error/ErrorBoundary';
 import { ConnectionStatus } from './components/ConnectionStatus';
 import { AgentSummary } from './components/AgentSummary';
 import { NowWorking } from './components/NowWorking';
-import { ApprovalPanel } from './components/ApprovalPanel';
+import { KickoffPanel } from './components/KickoffPanel';
 import { Secretary } from './components/Secretary';
 import type { AlertTarget } from './services/secretary';
 import { issueAnchor } from './services/format';
@@ -169,7 +169,7 @@ function App() {
     const onWsMessage = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
       setIssues(prev => applyWsMessage(prev, event.detail));
-      // 배포 진행 같은 알림마다 GitHub를 4번씩 부르지 않도록, 목록이 바뀔 수 있는 알림에서만 다시 읽는다
+      // QA 진행 같은 알림마다 GitHub를 4번씩 부르지 않도록, 목록이 바뀔 수 있는 알림에서만 다시 읽는다
       if (needsIssueReload(event.detail)) scheduleReload();
     };
 
@@ -257,8 +257,8 @@ function App() {
               {/* 현황판 바로 아래: 누가 무슨 작업을 하고 있는지 실시간으로 */}
               <NowWorking onOpenIssue={(repo, id) => navigate({ tab: 'status', anchor: issueAnchor(repo, id) })} />
 
-              {/* QA 대기 (대기 건이 있을 때만 표시) */}
-              <ApprovalPanel />
+              {/* 착수 질문: 기획자가 대표의 답을 기다리는 질문 (있을 때만 표시) */}
+              <KickoffPanel onOpenIssue={(repo, id) => navigate({ tab: 'status', anchor: issueAnchor(repo, id) })} />
 
               {/* 칸반 보드 */}
               <div className="px-4 py-6 sm:px-6 lg:px-8">

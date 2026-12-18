@@ -17,18 +17,12 @@ from task_types import has_header
 MARKER_RE = re.compile(r"<!--\s*onboarding:(\d)(?:\s+parent:(\d+))?\s*-->")
 LAST_STEP = 3
 
-# 질문 코멘트의 머리말: 몇 차례 질문했는지 세는 데 쓴다
-QUESTION_HEADER = "## ❓ 프로젝트 질문"
-# 예전 머리말 (이미 남은 질문 코멘트도 질문으로 알아본다)
-OLD_QUESTION_HEADER = "## ❓ 온보딩 질문"
-
-
-def is_question(body: str) -> bool:
-    return body.startswith(QUESTION_HEADER) or body.startswith(OLD_QUESTION_HEADER)
-# 대표 답변은 '대기' 사유 코멘트로 남는다 (main._respond_qa가 쓰는 머리말)
-ANSWER_HEADER = "## ↩️ 대기로 돌려보냈어요"
+# v3.0.0 전의 서술형 문답 머리말: 이미 남은 코멘트도 문답 기록으로 옮길 수 있게 알아본다
+# (지금 문답은 착수 단계의 객관식 질문·답변 코멘트다: kickoff.py)
+OLD_QUESTION_HEADERS = ("## ❓ 프로젝트 질문", "## ❓ 온보딩 질문")
+# 옛 방식에서 대표 답변은 '대기' 사유 코멘트로 남았다
+OLD_ANSWER_HEADER = "## ↩️ 대기로 돌려보냈어요"
 QNA_SECTION = "## 문답 기록"
-MAX_QUESTION_ROUNDS = 3
 
 # 3번 이슈가 만들 문서: 틀 이름 → 저장소 안 경로 (DEPLOYMENT·DEVELOPMENT는 docs/로 옮긴다)
 DOC_PATHS: Dict[str, str] = {
@@ -52,10 +46,10 @@ _TITLES = {
 _BODIES = {
     1: (
         "저장소 루트의 `AGENTS.md`를 정독하고, 이 프로젝트에 대해 궁금한 것이 있으면 질문하세요.\n\n"
-        "- 질문은 이 이슈의 코멘트로 올라오고 카드는 QA 대기로 갑니다.\n"
-        "- 대표는 QA 대기 패널의 답변 칸에 답을 적고 **대기**를 누르세요. 더 물을 것이 없으면 자동으로 정리합니다.\n"
+        "- 기획자가 착수 단계에서 객관식으로 질문합니다(한 차례, 3문항까지). 카드는 답을 기다리는 동안 착수 칸에 있습니다.\n"
+        "- 대표는 대시보드의 **착수 질문**에서 보기를 고르거나 직접 적어 답하세요. 물을 것이 없으면 바로 넘어갑니다.\n"
         "- 모든 문답은 `AGENTS.md`의 `## 문답 기록`에 추가합니다 (기존 내용은 고치지 않습니다).\n"
-        "- 문답 기록 PR이 병합되면 QA 확인 없이 자동으로 종료되고 다음 문서 작성으로 넘어갑니다."
+        "- 문답 기록 PR이 병합되면 자동으로 종료되고 다음 문서 작성으로 넘어갑니다."
     ),
     2: (
         "`AGENTS.md`(문답 기록 포함)를 바탕으로 프로젝트 전체 WBS를 만들어 `docs/ROADMAP.md`로 저장합니다.\n\n"
@@ -75,14 +69,14 @@ _BODIES = {
         "MVP가 끝나면 대표가 화면을 확인해 방향을 정한 뒤 고도화를 시작합니다.\n"
         "  - **MVP(Phase 0·1) 작업은 4~6개**를 넘기지 않습니다(CineHouse 측정: 작업마다 문서 읽기·검사·PR·CI에 고정 시간이 든다).\n"
         "- 이 문서는 작업이 진행될 때 계속 업데이트합니다.\n"
-        "- PR이 병합되면 QA 확인 없이 자동으로 종료되고 다음 문서 작성으로 넘어갑니다."
+        "- PR이 병합되면 자동으로 종료되고 다음 문서 작성으로 넘어갑니다."
     ),
     3: (
         "`CHANGELOG.md`, `CLAUDE.md`, `docs/DEPLOYMENT.md`, `docs/DEVELOPMENT.md`, `README.md`를 `v0.1.0` 기준으로 생성합니다.\n\n"
         "- 틀은 아래 첨부 문서를 그대로 따르고, 내용만 이 프로젝트에 맞게 채웁니다.\n"
         "- `CLAUDE.md`는 `@AGENTS.md` 한 줄로 고정하고 이후 고치지 않습니다.\n"
         "- `DEPLOYMENT.md`, `DEVELOPMENT.md`는 `docs/`에 둡니다. 경로가 바뀌므로 `README.md`의 링크도 맞춥니다.\n"
-        "- PR이 병합되면 QA 확인 없이 자동으로 종료됩니다."
+        "- PR이 병합되면 자동으로 종료됩니다."
     ),
 }
 
@@ -135,21 +129,22 @@ def templates_text(step: int) -> str:
     return "\n\n".join(parts)
 
 
-def count_question_rounds(comments: List[Dict[str, str]]) -> int:
-    """지금까지 질문한 차수"""
-    return sum(1 for c in comments if is_question(c.get("body") or ""))
-
-
 def build_qna_record(comments: List[Dict[str, str]]) -> str:
-    """이슈 코멘트에서 질문과 대표 답변을 모아 AGENTS.md에 덧붙일 문답 기록을 만든다 (모델 없이 그대로 옮긴다)"""
+    """이슈 코멘트에서 문답을 모아 AGENTS.md에 덧붙일 기록을 만든다 (모델 없이 그대로 옮긴다).
+    착수 단계의 답변 코멘트는 질문과 답이 이미 짝지어 있어 그대로 쓰고, 옛 서술형 문답은 질문·답변을 차례로 옮긴다"""
+    import kickoff
+
     lines: List[str] = []
     for c in comments:
         body = (c.get("body") or "").strip()
-        if is_question(body):
-            header = QUESTION_HEADER if body.startswith(QUESTION_HEADER) else OLD_QUESTION_HEADER
-            lines.append("**질문**\n" + body[len(header):].strip())
-        elif has_header(body, ANSWER_HEADER) and "**사유:**" in body:
+        old = next((h for h in OLD_QUESTION_HEADERS if body.startswith(h)), "")
+        if old:
+            lines.append("**질문**\n" + body[len(old):].strip())
+        elif has_header(body, OLD_ANSWER_HEADER) and "**사유:**" in body:
             lines.append("**답변**\n" + body.split("**사유:**", 1)[1].strip())
+    answers = kickoff.answers_text(comments)
+    if answers:
+        lines.append(answers)
     return "\n\n".join(lines)
 
 

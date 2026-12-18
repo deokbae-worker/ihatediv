@@ -1,10 +1,10 @@
 """
-ihatediv Delivery (배포 단계의 PR 감시)
+ihatediv Delivery (QA 단계의 PR 감시. v3.0.0 전에는 배포 단계라고 불렀다)
 
-개발 에이전트가 PR을 올린 뒤 이 모듈이 이어받는다.
-1. CI 결과와 CodeRabbit 리뷰가 나올 때까지 기다린다.
+개발자가 PR을 올린 뒤 이 모듈이 이어받는다.
+1. `@coderabbitai review`로 리뷰를 요청하고, CI 결과와 CodeRabbit 리뷰가 나올 때까지 기다린다(리뷰는 반드시 받는다).
 2. CI 실패나 CodeRabbit 인라인 지적이 있으면 개발 모델이 고쳐 같은 브랜치에 다시 푸시한다(최대 N회).
-3. CI가 통과하고 새 지적이 없으면 PR을 squash로 병합한다(= 배포).
+3. CI가 통과하고 리뷰를 받았고 새 지적이 없으면 PR을 squash로 병합한다(= 배포). 리뷰가 끝내 오지 않으면 병합하지 않고 멈춘다.
 GitHub 호출은 동기 라이브러리라 스레드로 실행하고, 시간 관련 설정은 환경변수로 바꿀 수 있다.
 """
 
@@ -28,11 +28,9 @@ def _cfg() -> Dict[str, float]:
         "ci_timeout": float(os.getenv("DELIVERY_CI_TIMEOUT_SECONDS", "1200")),
         # PR을 올린 직후에는 검사가 아직 등록되지 않았을 수 있어, 검사가 하나도 안 보여도 이만큼은 기다린다
         "ci_grace": float(os.getenv("DELIVERY_CI_GRACE_SECONDS", "90")),
-        # CodeRabbit 검사가 아예 안 보이면(설정 안 됨·한도 초과) 이만큼만 기다리고 넘어간다
-        "review_grace": float(os.getenv("DELIVERY_REVIEW_GRACE_SECONDS", "120")),
-        # CodeRabbit 검사가 보이는데 끝나지 않을 때 기다리는 최대 시간. 지나면 그때까지 달린 지적만 보고 CI가 통과했으면 병합한다
-        # (리뷰가 PR마다 5~10분 걸려 작업이 느려져 3분으로 줄였다. 2026-12-16 대표 결정)
-        "review_timeout": float(os.getenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "180")),
+        # 리뷰를 요청한 뒤 기다리는 최대 시간. 지나도 리뷰가 없으면 병합하지 않고 멈춘다
+        # (리뷰는 반드시 받는다. 2026-12-18 대표 결정. 그 전에는 3분만 기다리고 병합했다)
+        "review_timeout": float(os.getenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "600")),
         "max_fix_rounds": int(os.getenv("DELIVERY_MAX_FIX_ROUNDS", "3")),
     }
 
@@ -47,6 +45,10 @@ NO_CI_REQUEST = (
     "명령이 적혀 있지 않으면 아래 프로젝트 파일(package.json, pyproject.toml, requirements.txt 등)을 보고 "
     "가장 기본적인 검사(의존성 설치, 린트·테스트가 있으면 테스트, 빌드)만 넣으세요. 존재하지 않는 명령을 만들어 쓰지 마세요."
 )
+
+
+# 리뷰 요청 코멘트: 별 10개 미만 공개 저장소는 CodeRabbit이 자동으로 리뷰하지 않아 커밋마다 직접 부른다
+REVIEW_REQUEST = "@coderabbitai review"
 
 
 # CodeRabbit 인라인 지적의 심각도 (아이콘 뒤 첫 단어: Critical·Major·Minor·Trivial 등)
@@ -102,10 +104,10 @@ class DeliveryPipeline:
         use_review: bool = True,
     ):
         self.github = github
-        # False면 CodeRabbit 리뷰를 기다리지도 반영하지도 않는다 (서버가 정해진 방식으로 만드는 초기 세팅 PR: CI만 본다)
+        # False면 CodeRabbit 리뷰를 요청하지도 기다리지도 않는다 (서버가 정해진 방식으로 만드는 초기 세팅 PR과 봇 PR: CI만 본다)
         self.use_review = use_review
-        # CodeRabbit 수동 리뷰를 요청한 커밋 → 요청 시각 (커밋마다 한 번만 요청한다)
-        self._review_requested: Dict[str, float] = {}
+        # 리뷰를 요청한 커밋 → (요청 시각 monotonic, 요청 시각 ISO). 커밋마다 한 번만 요청한다
+        self._review_requested: Dict[str, tuple] = {}
         self.fixer = fixer
         self._progress = progress
         self._is_active = is_active
@@ -130,7 +132,7 @@ class DeliveryPipeline:
         for round_no in range(min(start_round, cfg["max_fix_rounds"]), cfg["max_fix_rounds"] + 1):
             # 사용자가 카드를 다른 단계로 옮겼다면 더 진행하지 않는다
             if self._is_active and not await self._is_active():
-                return DeliveryResult(False, "이슈가 배포 단계를 벗어나 감시를 멈췄어요", round_no, aborted=True)
+                return DeliveryResult(False, "이슈가 QA 단계를 벗어나 감시를 멈췄어요", round_no, aborted=True)
 
             # 기본 브랜치와 충돌하면 GitHub가 PR의 CI를 아예 돌리지 않는다: 먼저 기본 브랜치를 합쳐 넣는다
             info = await asyncio.to_thread(self.github.get_pr_info, repo, pr_number)
@@ -184,6 +186,16 @@ class DeliveryPipeline:
                 feedback = []
             failures = checks["failures"] if checks["ci"] == "failure" else []
 
+            # 리뷰는 반드시 받는다: 고칠 것이 없는데 리뷰가 끝내 오지 않았으면 병합하지 않고 멈춘다 (CI 실패가 있으면 그것부터 고친다)
+            if checks.get("review_missing") and not failures and not feedback:
+                minutes = int(cfg["review_timeout"] // 60)
+                return DeliveryResult(
+                    False,
+                    f"CodeRabbit 리뷰를 요청했지만 {minutes}분 안에 오지 않아 병합하지 않았어요. "
+                    "CodeRabbit 한도(시간당 리뷰 횟수)나 설치 상태를 확인한 뒤 카드를 QA로 다시 옮겨 주세요",
+                    round_no,
+                )
+
             if not failures and not feedback:
                 return await self._merge(repo, pr_number, round_no)
 
@@ -206,7 +218,7 @@ class DeliveryPipeline:
         return DeliveryResult(False, "알 수 없는 이유로 멈췄어요", cfg["max_fix_rounds"])
 
     async def _wait_for_checks(self, repo: str, pr_number: int) -> Dict[str, Any]:
-        """CI와 CodeRabbit 검사가 끝날 때까지 기다린다"""
+        """CI가 끝나고 CodeRabbit 리뷰가 올 때까지 기다린다 (리뷰가 제한 시간 안에 안 오면 review_missing)"""
         cfg = _cfg()
         start = time.monotonic()
         while True:
@@ -221,27 +233,25 @@ class DeliveryPipeline:
 
             # 검사가 하나도 안 보이면 등록될 시간을 준다 (그냥 "검사 없음"으로 보고 병합하지 않도록)
             ci_done = status["ci"] in ("success", "failure") or (status["ci"] == "none" and elapsed >= cfg["ci_grace"])
-            sha = info["head_sha"]
-            if self.use_review and status.get("review_skipped") and sha not in self._review_requested:
-                # 자동 리뷰를 건너뛴 저장소(별 10개 미만 공개 저장소): 이 커밋의 리뷰를 수동으로 요청한다
-                await asyncio.to_thread(self.github.add_comment, repo, pr_number, "@coderabbitai review")
-                self._review_requested[sha] = time.monotonic()
-                await self._say("CodeRabbit이 자동 리뷰를 건너뛰어(별 10개 미만 공개 저장소) 리뷰를 직접 요청했어요.")
-            requested = self._review_requested.get(sha)
+            review_missing = False
             if not self.use_review:
                 review_done = True
-            elif requested is not None:
-                # 요청한 리뷰는 건너뜀이 아닌 결과가 나오거나, 요청한 때부터 최대 대기 시간이 지나면 끝난 것으로 본다
-                review_done = (status["review"] == "done" and not status.get("review_skipped")) \
-                    or time.monotonic() - requested >= cfg["review_timeout"]
             else:
-                review_done = (
-                    status["review"] == "done"
-                    or (status["review"] == "none" and elapsed >= cfg["review_grace"])
-                    or elapsed >= cfg["review_timeout"]
-                )
+                sha = info["head_sha"]
+                if sha not in self._review_requested:
+                    # 이 커밋이 올라온 뒤의 리뷰만 센다 (앞 커밋의 리뷰를 이 커밋의 리뷰로 보지 않게)
+                    from datetime import datetime, timezone
+                    since = await asyncio.to_thread(self.github.commit_time, repo, sha) or datetime.now(timezone.utc).isoformat()
+                    # 이미 리뷰가 와 있으면(서버를 다시 켠 뒤 이어 감시하는 PR) 또 부르지 않는다
+                    if not await asyncio.to_thread(self.github.review_arrived, repo, pr_number, since):
+                        await asyncio.to_thread(self.github.add_comment, repo, pr_number, REVIEW_REQUEST)
+                    self._review_requested[sha] = (time.monotonic(), since)
+                requested_at, since = self._review_requested[sha]
+                review_done = bool(await asyncio.to_thread(self.github.review_arrived, repo, pr_number, since))
+                if not review_done and time.monotonic() - requested_at >= cfg["review_timeout"]:
+                    review_done = review_missing = True
             if ci_done and review_done:
-                return {**status, "timed_out": False}
+                return {**status, "timed_out": False, "review_missing": review_missing}
             if elapsed >= cfg["ci_timeout"]:
                 return {**status, "timed_out": True}
             await self._sleep(cfg["poll"])

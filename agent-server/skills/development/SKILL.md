@@ -7,9 +7,9 @@ description: 개발. 이슈와 대표의 요청으로 코드를 만들어 브랜
 
 ## 개요
 - **모델**: `DEVELOPMENT_MODEL`
-- **입력**: 이슈, 이전 단계 결과(기획·디자인), 대상 저장소의 `AGENTS.md`(스택·명령·규칙), 저장소 파일
+- **입력**: 이슈, 기획자가 남긴 기획서(`## 📋 기획서` 코멘트), 대상 저장소의 `AGENTS.md`(스택·명령·규칙), 저장소 파일
 - **출력**: 파일 변경 → 작업 브랜치 커밋·푸시 → PR(`main`에 직접 병합하지 않음)
-- **PR 이후**: 서버(`delivery.py`)가 CI와 CodeRabbit을 감시한다. 실패·지적은 이 에이전트(`fix_pull_request`)가 고쳐 같은 브랜치에 다시 푸시하고(최대 3회), CI가 통과하면 서버가 squash 병합한다. CI가 없는 저장소는 `.github/workflows/ci.yml`을 먼저 추가한다.
+- **PR 이후**: 서버(`delivery.py`)가 CI와 CodeRabbit을 감시한다. 실패·지적은 이 에이전트(`fix_pull_request`)가 고쳐 같은 브랜치에 다시 푸시하고(최대 3회), CI가 통과하고 CodeRabbit 리뷰를 받았으면 서버가 squash 병합한다. CI가 없는 저장소는 `.github/workflows/ci.yml`을 먼저 추가한다.
 - **프로젝트 문서 작성**(코드 이름 onboarding): 전체 작업 계획·기본 문서 단계는 `templates/` 틀 문서를 받아 그 형식대로 만들고, 1단계 끝에는 문답 기록을 `AGENTS.md`에 덧붙인다.
 - **보호 경로**: `policy.py`의 경로(`.env` 등)는 고칠 수 없다(`.env.example`은 허용).
 - 아래 `## 지침` 절이 모델에게 그대로 전달된다.

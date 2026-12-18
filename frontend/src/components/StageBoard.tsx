@@ -5,11 +5,7 @@ import { api, type ApiIssue, type IssuePriority } from '../services/api';
 import { IssueDetailModal } from './IssueDetailModal';
 import { stageAnchor } from '../services/format';
 import { displayRepo, issueAnchor, issueRef } from '../services/format';
-import { STAGE_NAMES } from '../services/stages';
-
-
-// 중요도 정렬 가중치 (높음이 칸 위쪽)
-const PRIORITY_ORDER: Record<string, number> = { 높음: 0, 보통: 1, 낮음: 2 };
+import { byQueueOrder, STAGE_NAMES } from '../services/stages';
 
 // 이슈 번호는 저장소마다 겹치므로 저장소+번호를 고유 키로 쓴다
 const issueKey = (issue: ApiIssue) => `${issue.repo}#${issue.id}`;
@@ -28,9 +24,15 @@ function CardSummary({ issue, saving = false }: { issue: Issue; saving?: boolean
     <>
       <div className="flex items-start justify-between mb-2">
         <span className="text-xs font-mono text-crt-dim">{issueRef(issue.repo, issue.id)}</span>
-        {issue.priority && (
-          <span className={`text-xs px-2 py-1 ${priorityBadgeClass(issue.priority)}`}>{issue.priority}</span>
-        )}
+        <span className="flex items-center gap-1">
+          {/* 서버가 스스로 넘기지 못해 대표가 봐야 하는 이슈 (사유는 상세보기의 진행 기록에 있다) */}
+          {issue.stopped && issue.stage !== 'closed' && (
+            <span className="text-xs px-2 py-1 border border-red-400 text-red-400">멈춤</span>
+          )}
+          {issue.priority && (
+            <span className={`text-xs px-2 py-1 ${priorityBadgeClass(issue.priority)}`}>{issue.priority}</span>
+          )}
+        </span>
       </div>
       <h4 className="text-sm font-medium">{issue.title}</h4>
       {/* 단계·중요도 저장 요청이 끝나기 전까지 표시 */}
@@ -147,10 +149,10 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
 
   // 단계별 이슈 그룹화 (5단계 시스템)
   const issuesByStage: Record<string, Issue[]> = {
-    pending: [],      // 대기
-    development: [],  // 개발 (구현 → PR)
-    deploy: [],       // 배포 (PR 감시: CI·리뷰 반영 → 병합·릴리스)
-    qa: [],           // QA (대표가 화면 확인)
+    pending: [],      // 대기 (차례를 기다리는 줄)
+    kickoff: [],      // 착수 (기획자: 질문 → 기획서)
+    development: [],  // 개발 (개발자: 구현 → PR)
+    qa: [],           // QA (PR 감시: CI·리뷰 반영 → 병합·릴리스)
     closed: []        // 종료
   };
 
@@ -163,12 +165,8 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     }
   });
 
-  // 같은 칸 안에서는 중요도 높은 순으로 정렬 (같으면 번호 순)
-  Object.values(issuesByStage).forEach(list =>
-    list.sort((x, y) =>
-      (PRIORITY_ORDER[x.priority ?? '보통'] ?? 1) - (PRIORITY_ORDER[y.priority ?? '보통'] ?? 1) || x.id - y.id
-    )
-  );
+  // 칸 안의 순서는 서버가 줄 세우는 순서와 같다: 중요도 높음이 맨 위, 그 밖에는 먼저 등록한 순서
+  Object.values(issuesByStage).forEach(list => list.sort(byQueueOrder));
 
   // 칸반 보드 컬럼 (5단계 시스템)
   const columns = Object.entries(STAGE_NAMES).map(([id, name]) => ({ id, name }));

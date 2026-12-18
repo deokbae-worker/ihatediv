@@ -49,7 +49,7 @@ docker build -t ihatediv-designer:2.5.1 designer/      # 화면 작업용: Playw
 ```bash
 python3 scripts/rehearsal.py --name rehearsal-MMDD --items 3 --timeout-min 180   # --delete를 붙이면 끝난 뒤 테스트 저장소를 지운다
 ```
-단계별 시각·걸린 시간·모델 수정 횟수를 `agent-server/logs/rehearsal-<이름>.md`에 남긴다. 멈춤 표시(멈췄어요·실행하지 못했어요)가 보이면 바로 끝낸다.
+단계별 시각·걸린 시간·모델 수정 횟수를 `agent-server/logs/rehearsal-<이름>.md`에 남긴다. 멈춤 표시(멈췄어요·실행하지 못했어요)가 보이면 바로 끝낸다. 기획자의 착수 질문에는 추천 보기로 자동 답한다(직접 답하려면 `--no-auto-answer`).
 
 ## 2. Git 브랜치 및 커밋 컨벤션
 
@@ -144,5 +144,5 @@ tail -f logs/watchdog.log               # 확인
 curl -H "X-API-Key: your-secret-key" http://localhost:8000/api/issues
 ```
 
-**인증이 필요한 엔드포인트**: `/api/*` 전부(이슈, 단계·중요도 변경, 저장소 목록, QA 응답(종료·대기), 비서용 현황 `/api/status` 등)
-**인증이 없는 엔드포인트**: `/`, `/health*`, `/ws`(WebSocket, tailnet 전용이라 별도 인증 없음), `/webhook/github`(GitHub 서명으로 검증)
+**인증이 필요한 엔드포인트**: `/api/*` 전부(이슈, 단계·중요도 변경, 저장소 목록, 착수 질문·답변, 비서용 현황 `/api/status` 등)
+**인증이 없는 엔드포인트**: `/`, `/health*`, `/ws`(WebSocket, tailnet 전용이라 별도 인증 없음). GitHub 웹훅(`/webhook/github`)은 v3.0.0에서 없앴다

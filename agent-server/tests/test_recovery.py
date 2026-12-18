@@ -42,12 +42,33 @@ async def _recover(orch, issues, **kw):
 
 
 @pytest.mark.asyncio
-async def test_restarts_interrupted_planning_and_pending():
+async def test_restarts_interrupted_kickoff_and_pending():
+    """끊긴 착수와 대기를 다시 시작한다. 옛 기획 및 디자인 라벨은 착수로 보고, 라벨은 단계 실행이 옮긴다"""
     orch = Orchestrator()
-    restarted, process, _ = await _recover(orch, [_issue(1, "planning"), _issue(2, "pending")])
-    assert restarted == ["o/r#1:planning", "o/r#2:pending"]
+    restarted, process, _ = await _recover(orch, [_issue(1, "planning"), _issue(2, "pending"), _issue(3, "kickoff")])
+    assert restarted == ["o/r#1:kickoff", "o/r#2:pending", "o/r#3:kickoff"]
     process.assert_any_await("planning", 1, "o/r")
     process.assert_any_await("pending", 2, "o/r")
+    process.assert_any_await("kickoff", 3, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_kickoff_waiting_for_answer_is_not_restarted():
+    """대표의 답을 기다리는 착수 이슈는 다시 시작하지 않는다 (답이 오면 이어 간다)"""
+    orch = Orchestrator()
+    restarted, process, _ = await _recover(orch, [_issue(3, "kickoff")], approval={"status": "pending"})
+    assert restarted == [] and not process.await_count
+
+
+@pytest.mark.asyncio
+async def test_stopped_issue_waits_for_the_boss():
+    """멈춤 라벨이 붙은 이슈는 대표가 카드를 옮길 때까지 어느 칸에 있든 다시 시작하지 않는다"""
+    orch = Orchestrator()
+    pr = {"number": 13, "branch": "b", "url": "u"}
+    stopped = [{**_issue(n, stage), "labels": [f"stage/{stage}", "status/stopped"]} for n, stage in ((1, "kickoff"), (2, "development"), (3, "qa"))]
+    restarted, process, resume = await _recover(orch, stopped, open_pr=pr)
+    assert restarted == [] and not process.await_count
+    resume.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -58,27 +79,38 @@ async def test_development_with_open_pr_resumes_watch_instead_of_rewriting():
     assert restarted == ["o/r#10:delivery"]
     resume.assert_called_once_with("o/r", 10, pr)
     process.assert_not_awaited()
-    # PR이 이미 있으면 개발은 끝난 것: 배포 칸으로 옮긴다 (v2.0.0)
-    orch.last_relabel.assert_called_once_with("o/r", 10, "stage/", "stage/deploy")
+    # PR이 이미 있으면 개발은 끝난 것: QA 칸으로 옮긴다
+    orch.last_relabel.assert_called_once_with("o/r", 10, "stage/", "stage/qa")
 
 
 @pytest.mark.asyncio
-async def test_deploy_with_open_pr_resumes_watch_without_relabel():
+async def test_qa_with_open_pr_resumes_watch_without_relabel():
     orch = Orchestrator()
     pr = {"number": 13, "branch": "agent/issue-10-x", "url": "u"}
-    restarted, process, resume = await _recover(orch, [_issue(10, "deploy")], open_pr=pr)
+    restarted, process, resume = await _recover(orch, [_issue(10, "qa")], open_pr=pr)
     assert restarted == ["o/r#10:delivery"]
     resume.assert_called_once_with("o/r", 10, pr)
     orch.last_relabel.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_deploy_without_pr_reruns_the_stage():
-    """배포 칸인데 PR이 없으면 그 단계를 다시 실행한다 (배포 실행이 PR이 없으면 개발로 되돌린다)"""
+async def test_qa_without_pr_reruns_the_stage():
+    """QA 칸인데 PR이 없으면 그 단계를 다시 실행한다 (QA 실행이 병합됐으면 병합 뒤 처리로, 아니면 개발로 되돌린다)"""
     orch = Orchestrator()
-    restarted, process, _ = await _recover(orch, [_issue(10, "deploy")])
-    assert restarted == ["o/r#10:deploy"]
-    process.assert_awaited_once_with("deploy", 10, "o/r")
+    restarted, process, _ = await _recover(orch, [_issue(10, "qa")])
+    assert restarted == ["o/r#10:qa"]
+    process.assert_awaited_once_with("qa", 10, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_old_deploy_label_with_open_pr_moves_to_qa():
+    """옛 배포 라벨이 남은 이슈는 QA로 옮겨 PR 감시를 이어 간다"""
+    orch = Orchestrator()
+    pr = {"number": 13, "branch": "b", "url": "u"}
+    restarted, _, resume = await _recover(orch, [_issue(10, "deploy")], open_pr=pr)
+    assert restarted == ["o/r#10:delivery"]
+    resume.assert_called_once_with("o/r", 10, pr)
+    orch.last_relabel.assert_called_once_with("o/r", 10, "stage/", "stage/qa")
 
 
 @pytest.mark.asyncio
@@ -120,22 +152,13 @@ async def test_llm_down_defers_llm_stages_but_still_resumes_pr_watch():
 
 
 @pytest.mark.asyncio
-async def test_qa_without_pending_approval_recreates_request():
-    orch = Orchestrator()
-    restarted, process, _ = await _recover(orch, [_issue(5, "qa")], approval=None)
-    assert restarted == ["o/r#5:qa"]
-    restarted, _, _ = await _recover(orch, [_issue(5, "qa")], approval={"status": "pending"})
-    assert restarted == []
-
-
-@pytest.mark.asyncio
 async def test_gives_up_after_max_attempts_and_warns_once():
     orch = Orchestrator()
     with patch.object(orch, "_warn_give_up", new=AsyncMock()) as warn:
         for _ in range(orch_module.MAX_RECOVERY_ATTEMPTS + 2):
-            await _recover(orch, [_issue(1, "planning")])
-    assert orch._recovery_attempts["o/r#1:planning"] == orch_module.MAX_RECOVERY_ATTEMPTS
-    warn.assert_called_once_with("o/r", 1, "planning")
+            await _recover(orch, [_issue(1, "kickoff")])
+    assert orch._recovery_attempts["o/r#1:kickoff"] == orch_module.MAX_RECOVERY_ATTEMPTS
+    warn.assert_called_once_with("o/r", 1, "kickoff")
 
 
 @pytest.mark.asyncio

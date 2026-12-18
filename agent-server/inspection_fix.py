@@ -4,7 +4,7 @@
 - 시작할 때 다시 점검해 이미 해결됐으면 바로 닫는다
 - 설정으로 고치는 항목(Dependabot 경고 켜기, 빠진 릴리스)은 서버가 GitHub API로 직접 고친다
 - 사람만 할 수 있는 항목(오래 열린 PR 정리 등)은 "대표 조치 필요"로 QA에 올린다
-- 나머지(코드로 고치는 항목)는 평소처럼 개발 → 배포로 보내고, 병합 뒤 다시 점검해 해결됐으면 QA 없이 닫는다
+- 나머지(코드로 고치는 항목)는 평소처럼 착수 → 개발 → QA로 보내고, 병합 뒤 다시 점검해 해결됐으면 닫는다
 """
 
 import asyncio
@@ -67,6 +67,17 @@ def _mark_enabled(repo: str) -> None:
             json.dump(_security_enabled_at, f)
     except OSError as e:
         logger.warning(f"보안 업데이트 켠 시각을 저장하지 못했습니다 (메모리에만 둠): {e}")
+
+
+def forget_repo(repo: str) -> None:
+    """지워진 저장소의 기록을 지운다"""
+    if _security_enabled_at.pop(repo, None) is None:
+        return
+    try:
+        with open(_enabled_file(), "w", encoding="utf-8") as f:
+            json.dump(_security_enabled_at, f)
+    except OSError as e:
+        logger.warning(f"보안 업데이트 기록을 정리하지 못했습니다 (무시): {e}")
 
 
 _security_enabled_at: dict = _load_enabled()

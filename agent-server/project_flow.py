@@ -39,6 +39,7 @@ BASE_DOCS_DONE = "## 🏗️ 기본 문서를 준비했어요"
 DESIGN_DOC_DONE = "## 🎨 디자인 기준을 정했어요"
 DOCS_STARTED = "## 🏗️ 프로젝트 문서를 작성하고 있어요"
 PLAN_DONE = "## 🗺️ 로드맵 작업을 등록했어요"
+MVP_DONE = "## 🎉 MVP 작업을 모두 마쳤어요"
 SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
 
 # 한 번에 만드는 작업 이슈 최대 수 (너무 큰 ROADMAP은 앞부분부터)
@@ -46,7 +47,8 @@ MAX_PLAN_ITEMS = int(os.getenv("MAX_PLAN_ITEMS", "30"))
 # 이 말이 들어간 절은 이번 범위가 아니다 (백로그·미정)
 _SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 요약|변경 이력|history|changelog", re.I)
 # MVP 뒤 단계(고도화·베타·출시·운영, Phase 2 이후): 작업 이슈로 만들지 않는다. MVP를 화면으로 확인하고 방향을 정한 뒤 사람이 시작한다 (2026-12-17 대표 결정)
-_ADVANCED_SECTION = re.compile(r"고도화|베타|정식 출시|출시|운영|phase\s*[2-9]", re.I)
+# "운영"·"출시" 같은 흔한 낱말은 보지 않는다: "운영자 화면"처럼 MVP 절 제목에도 나올 수 있다
+_ADVANCED_SECTION = re.compile(r"고도화|베타|정식 출시|phase\s*[2-9]", re.I)
 _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*system|design\s*token", re.I)
 # 화면이 없는 작업(구조·품질·테스트·CI·데이터 등): 브라우저 없는 이미지에서 레퍼런스 분석 없이 개발한다
 _DEV_TASK = re.compile(
@@ -428,6 +430,27 @@ class ProjectMixin:
         if same and not self._is_active(repo, same[0][1]["number"]):
             nxt = same[0][1]
             await self.process_stage(_stage_label(nxt) or "pending", nxt["number"], repo)
+            return
+        # 같은 계획의 열린 작업이 더 없으면 MVP가 끝난 것이다: 조용히 멈추지 않고 대표에게 알린다
+        remaining = [i for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0] and it[1] != item[1]]
+        if not remaining:
+            await self._announce_mvp_done(repo, item[0])
+
+    async def _announce_mvp_done(self, repo: str, plan_number: int):
+        """MVP 작업이 모두 끝났다고 계획 이슈와 맥 알림으로 알린다 (고도화는 대표가 화면을 보고 방향을 정한 뒤 시작한다)"""
+        import mac_notify
+        try:
+            comments = await asyncio.to_thread(self.github.get_comments, repo, plan_number)
+            if any((c.get("body") or "").startswith(MVP_DONE) for c in comments):
+                return
+            await asyncio.to_thread(
+                self.github.add_comment, repo, plan_number,
+                f"{MVP_DONE}\n\n`docs/ROADMAP.md`의 MVP(Phase 0·1) 작업이 모두 끝났어요. 화면을 확인한 뒤, "
+                "고도화(Phase 2 이후)에서 할 일을 이슈로 등록해 주세요.",
+            )
+        except Exception as e:
+            logger.warning(f"MVP 완료 코멘트 실패 (무시): {e}")
+        mac_notify.notify(f"MVP 완료: {repo.split('/')[-1]}", "MVP 작업이 모두 끝났어요. 화면을 확인하고 고도화 방향을 정해 주세요.", key=f"mvp:{repo}")
 
     async def is_plan_item_turn(self, repo: str, body: Optional[str]) -> bool:
         """작업 이슈가 지금 차례인지 (같은 계획에서 앞 차례가 열려 있지 않음). 작업 이슈가 아니면 항상 True"""

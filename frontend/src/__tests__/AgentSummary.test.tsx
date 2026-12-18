@@ -17,9 +17,9 @@ describe('AgentSummary (현황판)', () => {
     expect(within(board).queryByText('착수')).not.toBeInTheDocument();
   });
 
-  it('작업에는 개발, 배포, QA 단계가 합산된다', () => {
+  it('작업에는 착수, 개발, QA 단계가 합산된다', () => {
     render(
-      <AgentSummary issues={[issue(1, 'pending'), issue(2, 'development'), issue(3, 'deploy'), issue(4, 'qa'), issue(5, 'closed'), issue(6, 'closed')]} onSelect={vi.fn()} />
+      <AgentSummary issues={[issue(1, 'pending'), issue(2, 'kickoff'), issue(3, 'development'), issue(4, 'qa'), issue(5, 'closed'), issue(6, 'closed')]} onSelect={vi.fn()} />
     );
     const board = screen.getByRole('region', { name: '현황판' });
     expect(within(board).getByText('대기').parentElement).toHaveTextContent('대기1');
@@ -27,11 +27,11 @@ describe('AgentSummary (현황판)', () => {
     expect(within(board).getByText('종료').parentElement).toHaveTextContent('종료2');
   });
 
-  it('칸을 누르면 보드의 해당 칸으로 이동한다 (작업은 개발 칸)', async () => {
+  it('칸을 누르면 보드의 해당 칸으로 이동한다 (작업은 첫 작업 칸인 착수)', async () => {
     const onSelect = vi.fn();
     render(<AgentSummary issues={[issue(1, 'pending')]} onSelect={onSelect} />);
     await userEvent.click(screen.getByRole('button', { name: /^작업 0건/ }));
-    expect(onSelect).toHaveBeenCalledWith('stage-development');
+    expect(onSelect).toHaveBeenCalledWith('stage-kickoff');
     await userEvent.click(screen.getByRole('button', { name: /^대기 1건/ }));
     expect(onSelect).toHaveBeenLastCalledWith('stage-pending');
   });
