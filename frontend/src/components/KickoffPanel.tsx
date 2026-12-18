@@ -101,7 +101,8 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
     <section id={KICKOFF_ANCHOR} tabIndex={-1} className="px-4 sm:px-6 lg:px-8" aria-label="착수 질문">
       {/* 모바일은 테두리 안 여백을 줄인다: 테두리가 세 겹 겹쳐 보기 칸이 좁아졌다 (test-4) */}
       <div className="border-2 border-crt-line p-3 sm:p-4">
-        <h2 className="text-base font-semibold">착수 질문 ({pending.length})</h2>
+        {/* 0은 현황판처럼 - 로 보인다 (대표 요청) */}
+        <h2 className="text-base font-semibold">착수 질문 ({pending.length || '-'})</h2>
         {pending.length > 0 && (
           <p className="mt-1 mb-4 text-sm text-crt-dim">기획자가 개발 전에 확인할 것을 물었습니다. 보기를 고르면 그대로 기획서에 반영됩니다.</p>
         )}
@@ -129,8 +130,9 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
                     const picked = choiceOf(item, i);
                     const group = `${key}:${i}`;
                     const bad = invalid?.key === key && invalid.index === i;
+                    // fieldset은 기본으로 내용보다 좁아지지 않아(min-content), 휴대폰에서 글자를 크게 하면 화면 밖으로 넘쳤다: 폭을 부모에 맞춘다
                     return (
-                      <fieldset key={q.question} className="space-y-1">
+                      <fieldset key={q.question} className="min-w-0 space-y-1">
                         <legend className="mb-2 text-sm leading-relaxed">
                           {i + 1}. {q.question}
                         </legend>
@@ -144,7 +146,7 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
                               onChange={() => choose(item, i, n)}
                               className="accent-current"
                             />
-                            <span className="min-w-0 flex-1 break-words">{option}</span>
+                            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{option}</span>
                             {n === q.recommended && <span className="shrink-0 border border-crt-line px-1 text-xs text-crt-dim">추천</span>}
                           </label>
                         ))}

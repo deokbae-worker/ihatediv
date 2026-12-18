@@ -53,6 +53,8 @@ describe('KickoffPanel (착수 질문)', () => {
     await user.click(screen.getByRole('button', { name: '답변 보내기' }));
     expect(api.answerKickoff).toHaveBeenCalledWith('deokbae-worker/CineHouse', 12, ['더 보기 버튼', '추천 검색어']);
     expect(await screen.findByRole('status')).toHaveTextContent('CineHouse#12에 답했습니다');
+    // 남은 질문이 없으면 개수는 0 대신 - 로 보인다 (현황판과 같게)
+    expect(screen.getByRole('heading', { name: '착수 질문 (-)' })).toBeInTheDocument();
   });
 
   it('보기에 없는 답은 직접 입력으로 적어 보낸다', async () => {
