@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 3.1.2 - 2026-12-18
+
+### 수정
+- 프로젝트 안의 실행 앱 `ihatediv on.app`이 로고가 아니라 기본 아이콘으로 보이던 문제: 함께 들어 있던 기본 아이콘 묶음(`Assets.car`, `CFBundleIconName`)을 macOS가 먼저 써서였다. 앱을 만들 때 이를 빼 로고(`applet.icns`)가 보이게 했다
+
 ## 3.1.1 - 2026-12-18
 
 ### 추가
