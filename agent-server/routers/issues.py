@@ -267,6 +267,29 @@ _issues_cache: dict = {"at": 0.0, "body": None}
 
 _issues_lock = asyncio.Lock()
 
+# 대표가 방금 옮긴 카드의 단계 ((저장소, 번호) → (단계, 시각)). GitHub 이슈 목록은 라벨을 바꾼 뒤 몇 초 동안 옛 라벨을 돌려줄 때가 있어,
+# 화면이 다시 읽으면 카드가 옛 칸으로 돌아갔다가 한참 뒤에 옮겨졌다 (test-4, PC·모바일). 잠깐 동안은 옮긴 단계를 믿는다
+_recent_moves: dict = {}
+RECENT_MOVE_SECONDS = 60
+
+
+def _apply_recent_moves(body: dict) -> dict:
+    """GitHub가 아직 옛 단계를 돌려주는 이슈는 대표가 옮긴 단계로 보여 준다 (GitHub가 따라오면 기록을 지운다)"""
+    now = time.time()
+    for key, (stage, at) in list(_recent_moves.items()):
+        if now - at > RECENT_MOVE_SECONDS:
+            _recent_moves.pop(key, None)
+    for issue in body.get("issues", []):
+        key = (issue.get("repo"), issue.get("id"))
+        if key not in _recent_moves:
+            continue
+        stage = _recent_moves[key][0]
+        if issue.get("stage") == stage:
+            _recent_moves.pop(key, None)
+        else:
+            issue["stage"] = stage
+    return body
+
 
 # 이슈 목록이 바뀌었을 수 있는 방송 (이때 캐시를 비운다)
 _ISSUE_CHANGE_TYPES = {"issue_created", "issue_updated", "stage_changed", "priority_updated", "agent_finished", "question_updated"}
@@ -288,7 +311,7 @@ async def get_issues(api_key: str = Depends(verify_api_key)):
     async with _issues_lock:
         if _issues_cache["body"] is not None and time.time() - _issues_cache["at"] < ISSUES_CACHE_SECONDS:
             return JSONResponse(_issues_cache["body"])
-        body = await _load_issue_list()
+        body = _apply_recent_moves(await _load_issue_list())
         _issues_cache.update(at=time.time(), body=body)
         return JSONResponse(body)
 
@@ -366,6 +389,7 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
         await asyncio.to_thread(
             orchestrator.github.replace_label_group, repo, issue_id, "stage/", f"stage/{new_stage}"
         )
+        _recent_moves[(repo, issue_id)] = (new_stage, time.time())
 
         # 종료는 GitHub 이슈를 닫고, 그 밖의 단계로 옮기면(다시 열기 포함) 연다
         await asyncio.to_thread(

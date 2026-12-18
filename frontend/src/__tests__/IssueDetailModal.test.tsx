@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { IssueDetailModal } from '../components/IssueDetailModal';
 import { api } from '../services/api';
@@ -77,8 +78,13 @@ describe('IssueDetailModal 소요 시간과 멈춤', () => {
       comments: [{ user: 'bot', body: '## ⚠️ QA를 멈췄어요\n\nCodeRabbit 리뷰가 오지 않았어요', created_at: '2026-12-18T01:00:00+00:00' }],
       pulls: []
     });
-    render(<IssueDetailModal issue={{ ...closed, stage: 'qa', stopped: true }} stageName="QA" onClose={vi.fn()} onPriorityChange={vi.fn()} />);
-    expect(await screen.findByText(/⚠️ QA를 멈췄어요 아래 진행 기록을 확인한 뒤 카드를 옮기면 다시 진행합니다/)).toBeInTheDocument();
+    const onResume = vi.fn();
+    const issue = { ...closed, stage: 'qa', stopped: true };
+    render(<IssueDetailModal issue={issue} stageName="QA" onClose={vi.fn()} onPriorityChange={vi.fn()} onResume={onResume} />);
+    expect(await screen.findByText(/⚠️ QA를 멈췄어요 아래 진행 기록을 확인한 뒤 다시 진행을 누르면 이 단계부터 이어 갑니다/)).toBeInTheDocument();
     expect(screen.getByText('멈춤')).toBeInTheDocument();
+    // 같은 칸에는 끌어 놓을 수 없어 버튼으로 다시 진행한다 (test-4: 대기로 갔다가 QA로 두 번 옮겨야 했다)
+    await userEvent.setup().click(screen.getByRole('button', { name: '다시 진행' }));
+    expect(onResume).toHaveBeenCalledWith(issue);
   });
 });

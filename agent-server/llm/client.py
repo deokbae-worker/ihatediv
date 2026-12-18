@@ -123,7 +123,7 @@ def preset_problem(model: str) -> str:
         else:
             # 지정이 안 됐거나 다른 preset이면 멈춘다 (온도·생각 길이 상한이 달라 결과·시간이 달라진다)
             problem = (f"LM Studio에서 모델 `{model}`의 기본 preset이 `{required}`이 아니에요"
-                       f"(지금: `{_preset_names().get(current, current) or '없음'}`). My Models에서 기본 preset을 지정한 뒤 카드를 다시 옮겨 주세요.")
+                       f"(지금: `{_preset_names().get(current, current) or '없음'}`). My Models에서 기본 preset을 지정한 뒤 상세보기의 **다시 진행** 버튼을 눌러 주세요.")
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         problem = f"LM Studio 설정을 읽지 못해 preset을 확인할 수 없어요: {e}"
     _preset_cache[model] = (time.time(), problem)

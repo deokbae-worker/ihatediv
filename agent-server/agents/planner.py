@@ -15,6 +15,9 @@ import kickoff
 import onboarding
 from task_types import KICKOFF_STARTED, PLAN_HEADER
 from .base import BaseAgent, load_skill
+from logger import get_logger
+
+logger = get_logger("planner")
 
 # 기획서에 넣는 앞선 기획서·이슈 본문의 최대 글자 수 (모델 문맥을 넘지 않게)
 TEXT_LIMIT = 6000
@@ -61,6 +64,10 @@ class PlannerAgent(BaseAgent):
             return await self._hand_over(repo, number, DOCS_PLAN)
 
         rules = await self.project_rules(repo)
+        # 같은 계획의 앞선 이슈에서 대표가 정한 것: 아직 AGENTS.md에 병합되지 않았어도 다시 묻지 않게 함께 보여 준다
+        earlier = await self._earlier_decisions(repo, issue)
+        if earlier:
+            rules = f"{rules}\n\n## 앞선 이슈에서 대표가 정한 것 (다시 묻지 말고 따를 것)\n{earlier}".strip()
         # 질문은 이슈마다 한 차례, 대표가 등록한 이슈와 ROADMAP 작업에만 한다 (점검 이슈는 본문이 항목을 정해 두었다)
         if not now["asked"] and not inspection_fix.marker_key(issue.get("body")):
             questions = await self._ask(self.ASK, rules, self._issue_text(issue))
@@ -89,6 +96,27 @@ class PlannerAgent(BaseAgent):
                       "### 완료 기준\n- 기존 내용은 그대로 두고 문답만 추가돼 있습니다.")
         await self.gh("replace_label_group", repo, number, "stage/", "stage/development")
         return {"status": "success", "message": "문답 완료, 개발 단계로 이동", "data": None}
+
+    async def _earlier_decisions(self, repo: str, issue: Dict[str, Any]) -> str:
+        """같은 ROADMAP 계획의 다른 작업 이슈에 남은 대표 답변을 모은다 (계획 작업이 아니거나 읽지 못하면 빈 문자열)"""
+        import project_flow
+        item = project_flow.item_of(issue.get("body"))
+        if not item:
+            return ""
+        try:
+            issues = await self.gh("get_issues", repo, "all", None, 30)
+            parts = []
+            for other in sorted(issues, key=lambda i: i.get("number", 0)):
+                it = project_flow.item_of(other.get("body"))
+                if not it or it[0] != item[0] or other.get("number") == issue.get("number"):
+                    continue
+                answers = kickoff.answers_text(await self.gh("get_comments", repo, other["number"]))
+                if answers:
+                    parts.append(f"### #{other['number']} {other.get('title', '')}\n{answers}")
+            return "\n\n".join(parts)[:TEXT_LIMIT]
+        except Exception as e:
+            logger.warning(f"앞선 결정을 읽지 못했습니다 (없이 진행): {e}")
+            return ""
 
     async def _ask(self, instruction: str, rules: str, text: str) -> List[Dict[str, Any]]:
         response = await self.llm.chat(

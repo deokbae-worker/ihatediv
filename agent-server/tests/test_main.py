@@ -421,7 +421,7 @@ def test_orchestrator_status_lists_running_and_queued():
     from orchestrator import Orchestrator
 
     orch = Orchestrator()
-    assert orch.status() == {"current": None, "queued": [], "deliveries": [], "fixing": [], "verifying": [], "delivery_since": {}, "github_remaining": None}
+    assert orch.status() == {"current": None, "queued": [], "deliveries": [], "fixing": [], "verifying": [], "preparing": [], "delivery_since": {}, "github_remaining": None}
     orch._queued_tasks.add("o/r:development:5")
     assert orch.status()["queued"] == ["o/r#5"]
 
@@ -456,3 +456,17 @@ def test_root_reports_project_version(client):
     from pathlib import Path
     version = json.loads((Path(__file__).resolve().parents[2] / "frontend" / "package.json").read_text())["version"]
     assert client.get("/").json()["version"] == version
+
+
+def test_방금_옮긴_카드는_GitHub가_옛_라벨을_돌려줘도_옮긴_칸에_보인다(monkeypatch):
+    """GitHub 목록이 잠깐 옛 라벨을 돌려줘 카드가 되돌아갔다가 한참 뒤 옮겨지던 문제 (test-4, PC·모바일)"""
+    from routers import issues as r
+    monkeypatch.setattr(r, "_recent_moves", {("o/r", 5): ("qa", r.time.time())})
+    body = r._apply_recent_moves({"issues": [{"repo": "o/r", "id": 5, "stage": "pending"}, {"repo": "o/r", "id": 6, "stage": "pending"}]})
+    assert [i["stage"] for i in body["issues"]] == ["qa", "pending"]
+    # GitHub가 따라오면 기록을 지운다
+    r._apply_recent_moves({"issues": [{"repo": "o/r", "id": 5, "stage": "qa"}]})
+    assert r._recent_moves == {}
+    # 오래된 기록은 쓰지 않는다
+    r._recent_moves[("o/r", 5)] = ("qa", r.time.time() - 120)
+    assert r._apply_recent_moves({"issues": [{"repo": "o/r", "id": 5, "stage": "pending"}]})["issues"][0]["stage"] == "pending"

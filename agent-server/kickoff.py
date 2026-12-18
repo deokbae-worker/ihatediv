@@ -56,9 +56,12 @@ def parse_model_questions(response: str) -> List[Dict[str, Any]]:
     if start < 0 or end <= start:
         return []
     try:
-        return _valid(json.loads(text[start:end + 1]))
+        questions = _valid(json.loads(text[start:end + 1]))
     except ValueError:
         return []
+    # 추천 보기를 맨 앞에 둔다 (대표가 가장 먼저 보게, 2026-12-18 대표 요청). 나머지는 모델이 쓴 순서 그대로
+    return [{**q, "options": [q["options"][q["recommended"]], *(o for n, o in enumerate(q["options"]) if n != q["recommended"])],
+             "recommended": 0} for q in questions]
 
 
 def render_question_comment(questions: List[Dict[str, Any]], intro: str = "") -> str:
@@ -138,3 +141,28 @@ def rework_reasons(comments: List[Dict[str, Any]]) -> List[str]:
 def pending_from(body: Optional[str]) -> List[Dict[str, Any]]:
     """화면에 보낼 질문 목록 (질문 코멘트가 아니면 빈 목록)"""
     return read_questions(body or "") if (body or "").strip().startswith(QUESTION_HEADER) else []
+
+
+DECISIONS_HEADER = "## 대표 결정 사항"
+
+
+def record_decisions(repo_path, issue_number: int, title: str, answers: str) -> list:
+    """대표 답변을 저장소 AGENTS.md의 `## 대표 결정 사항`에 덧붙인다 (같은 종류를 다음 이슈에서 다시 묻지 않게).
+    이미 이 이슈의 기록이 있으면 그대로 둔다. 바꿨으면 ["AGENTS.md"], 아니면 []"""
+    from pathlib import Path
+    if not answers.strip():
+        return []
+    path = Path(repo_path) / "AGENTS.md"
+    if not path.exists():
+        return []
+    text = path.read_text(encoding="utf-8")
+    marker = f"<!-- decision: #{issue_number} -->"
+    if marker in text:
+        return []
+    entry = f"{marker}\n### #{issue_number} {title.strip()}\n{answers.strip()}\n"
+    if DECISIONS_HEADER in text:
+        text = text.rstrip("\n") + "\n\n" + entry
+    else:
+        text = text.rstrip("\n") + f"\n\n{DECISIONS_HEADER}\n착수 질문에 대표가 답한 내용이에요. 기획자는 같은 종류를 다시 묻지 않고 이 결정을 따릅니다.\n\n" + entry
+    path.write_text(text, encoding="utf-8")
+    return ["AGENTS.md"]

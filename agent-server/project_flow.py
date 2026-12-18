@@ -243,10 +243,12 @@ class ProjectMixin:
         job = asyncio.create_task(self._advance_project(repo, issue_number))
         self._deliveries[key] = job
         self._delivery_since[key] = time.time()
+        self._preparing.add(key)
 
         def _done(_j, k=key):
             self._deliveries.pop(k, None)
             self._delivery_since.pop(k, None)
+            self._preparing.discard(k)
 
         job.add_done_callback(_done)
 
@@ -416,6 +418,26 @@ class ProjectMixin:
         if created:
             await self.process_stage("pending", created[0], repo)
 
+    async def kickoff_next_plan_item(self, repo: str, issue_number: int):
+        """작업 이슈가 QA에 들어가면 다음 차례의 착수(질문·기획서)를 미리 시작한다.
+        리뷰를 기다리는 동안 모델이 놀지 않게 한다 (test-4: QA 동안 다음 착수가 멈춰 있었다).
+        개발은 지금처럼 앞 작업이 끝난 뒤 start_next_plan_item이 시작한다(차례가 오기 전에는 개발로 넘어가지 않는다)"""
+        issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+        item = item_of(issue.get("body"))
+        if not item:
+            return
+        opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
+        later = sorted(
+            ((it[1], i) for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0] and it[1] > item[1]),
+            key=lambda pair: pair[0],
+        )
+        if not later:
+            return
+        nxt = later[0][1]
+        # 아직 대기에 있는 다음 차례만 미리 착수한다 (이미 착수·개발로 옮겨졌거나 진행 중이면 그대로 둔다)
+        if (_stage_label(nxt) or "pending") == "pending" and not self._is_active(repo, nxt["number"]):
+            await self.process_stage("kickoff", nxt["number"], repo)
+
     async def start_next_plan_item(self, repo: str, closed_body: Optional[str]):
         """작업 이슈 하나가 끝나면 같은 계획의 다음 차례를 시작한다 (이미 단계가 옮겨져 있으면 그 단계부터 이어 간다)"""
         item = item_of(closed_body)
@@ -452,19 +474,23 @@ class ProjectMixin:
             logger.warning(f"MVP 완료 코멘트 실패 (무시): {e}")
         mac_notify.notify(f"MVP 완료: {repo.split('/')[-1]}", "MVP 작업이 모두 끝났어요. 화면을 확인하고 고도화 방향을 정해 주세요.", key=f"mvp:{repo}")
 
-    async def is_plan_item_turn(self, repo: str, body: Optional[str]) -> bool:
-        """작업 이슈가 지금 차례인지 (같은 계획에서 앞 차례가 열려 있지 않음). 작업 이슈가 아니면 항상 True"""
+    async def is_plan_item_turn(self, repo: str, body: Optional[str], kickoff: bool = False) -> bool:
+        """작업 이슈가 지금 차례인지 (같은 계획에서 앞 차례가 열려 있지 않음). 작업 이슈가 아니면 항상 True.
+        kickoff=True면 착수만 하는 경우라, 열린 앞 차례가 QA(리뷰 대기) 하나뿐이어도 차례로 본다 (착수를 미리 해 둔다)"""
         item = item_of(body)
         if not item:
             return True
         opened = await asyncio.to_thread(self.github.get_issues, repo, "open")
         earlier = [i for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0] and it[1] < item[1]]
+        still_open = []
         for issue in earlier:
             # 목록에는 방금 닫힌 이슈가 잠깐 남을 수 있어, 이슈 하나를 다시 조회해 정말 열려 있는지 본다
             fresh = await asyncio.to_thread(self.github.get_issue, repo, issue["number"])
             if fresh.get("state", "open") == "open":
-                return False
-        return True
+                still_open.append(fresh)
+        if not still_open:
+            return True
+        return kickoff and len(still_open) == 1 and _stage_label(still_open[0]) == "qa"
 
 
 async def commit_base_docs(github: Any, repo: str, form: ProjectForm) -> str:
