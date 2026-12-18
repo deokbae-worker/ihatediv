@@ -75,11 +75,7 @@ DEVELOPMENT_MODEL=여기에_모델_이름
 ```
 
 - **`GITHUB_TOKEN`**: 2단계에서 복사한 토큰이에요.
-- **`DEVELOPMENT_MODEL`**: LM Studio에 받아 둔 모델의 이름이에요. 아래 명령으로 나오는 이름을 **그대로** 적어요.
-
-  ```bash
-  lms ls
-  ```
+- **`DEVELOPMENT_MODEL`**: LM Studio에 받아 둔 모델의 이름이에요. 처음 돌린 설정 스크립트가 "LM Studio에 없습니다" 아래에 **쓸 수 있는 이름 목록**을 보여 줘요. 그중 하나를 **그대로** 적어요. (`lms ls`로도 볼 수 있지만, 이름 뒤의 `(1 variant)` 같은 설명은 빼고 적어야 해요.)
 
 - 세 번째인 `IHATEDIV_API_KEY`는 설정 스크립트가 자동으로 만들어 넣었으니 건드리지 않아도 돼요.
 

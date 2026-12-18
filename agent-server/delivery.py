@@ -47,7 +47,7 @@ NO_CI_REQUEST = (
 )
 
 
-# 리뷰 요청 코멘트: 별 10개 미만 공개 저장소는 CodeRabbit이 자동으로 리뷰하지 않아 커밋마다 직접 부른다
+# 리뷰 요청 코멘트: 별 10개 미만 공개 저장소는 CodeRabbit이 자동으로 리뷰하지 않아 직접 부른다 (PR당 한 번, v3.3.0)
 REVIEW_REQUEST = "@coderabbitai review"
 # 리뷰 한도로 기다렸다 다시 요청하는 최대 횟수 (커밋 하나에, 그 뒤에도 없으면 제한 시간 뒤 멈춘다)
 MAX_REVIEW_LIMIT_WAITS = 3
@@ -108,7 +108,7 @@ class DeliveryPipeline:
         self.github = github
         # False면 CodeRabbit 리뷰를 요청하지도 기다리지도 않는다 (서버가 정해진 방식으로 만드는 초기 세팅 PR과 봇 PR: CI만 본다)
         self.use_review = use_review
-        # 리뷰를 요청한 커밋 → (요청 시각 monotonic, 요청 시각 ISO). 커밋마다 한 번만 요청한다
+        # 리뷰를 요청한 커밋 → (요청 시각 monotonic, 요청 시각 ISO). 한 커밋에 한 번만 요청한다
         self._review_requested: Dict[str, tuple] = {}
         # 이미 리뷰를 받은 PR의 수정 커밋: 리뷰 없이 CI만 본다
         self._review_waived: set = set()

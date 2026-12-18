@@ -1,5 +1,5 @@
 """
-에이전트 실행기: 개발자(qwen 하나)를 OpenCode로 돌려, 작업 폴더 사본에서 직접 읽고·고치고·명령을 실행하게 한다.
+에이전트 실행기: 개발자(`DEVELOPMENT_MODEL`)를 OpenCode로 돌려, 작업 폴더 사본에서 직접 읽고·고치고·명령을 실행하게 한다.
 화면 작업과 디자인 기준 작성은 브라우저가 든 이미지에서 돌려 디자인 레퍼런스를 직접 열고 캡처해 보게 한다(v2.0.0).
 
 대표가 OpenCode로 하던 방식 그대로다(docs/REDESIGN.md). 모델이 맥에서 명령을 실행하지 않도록 Docker 안에서만 돌리고,
@@ -115,7 +115,7 @@ def opencode_config(model: str, role: str = "developer") -> dict:
         # LM Studio가 메모리 부족으로 요청을 계속 거절했다, 리허설)
         "compaction": {"auto": True},
     }
-    # 모델은 qwen 하나(LM Studio 문맥 131072)라 역할과 관계없이 같은 한도를 알린다
+    # 역할과 관계없이 같은 모델이라 같은 문맥 한도를 알린다 (AGENT_CONTEXT_TOKENS는 LM Studio 문맥 길이보다 작게)
     cfg["providers"]["lmstudio"]["models"] = {model: {"limit": {"context": CONTEXT_TOKENS, "input": CONTEXT_TOKENS, "output": OUTPUT_TOKENS}}}
     # LM Studio는 모델 기본 preset을 API 요청에 적용하지 않아(2026-12-17 실측) OpenCode가 보내는 요청마다 preset을 싣는다
     if preset := required_preset():

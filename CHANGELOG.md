@@ -3,6 +3,18 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 3.3.1 - 2026-12-18
+
+테스트 전 프로젝트 검수(문서 정합성·사소한 오류)다.
+
+### 수정
+- README의 "커밋마다 CodeRabbit 리뷰" 문구를 PR당 한 번으로, `skills/development`의 "배포 단계"를 QA 단계로 고쳤다
+- API 문서 루트 응답 예시의 버전(1.0.0)을 실제 값으로, 개발·운영 문서에 적힌 개인 tailnet 주소를 확인 방법으로 바꿨다
+- 설치 안내: 모델 이름은 설정 스크립트가 보여 주는 목록에서 고르게 했다(`lms ls`의 `(1 variant)`를 함께 적는 실수 방지)
+- 작업 흐름·AGENTS.md에 CodeRabbit 한도 자동 대기와 PR당 한 번 리뷰를 적었다
+- 다시 진행 코멘트 문구(카드 이동·버튼 공통), 옛 "qwen 하나" 주석, 자리표시자 없는 f-string 정리
+- `.env.example`에 빠진 `LMSTUDIO_HOME`·`LLM_FREE_OTHER_MODELS`를 넣고, 전역 규칙대로 `CLAUDE.md`(`@AGENTS.md`)를 추가했다
+
 ## 3.3.0 - 2026-12-18
 
 test-4 보고서 6.2에서 대표가 고른 시간 단축이다.

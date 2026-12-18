@@ -108,10 +108,7 @@ PR마다 frontend(lint, 테스트, 빌드, E2E)와 backend(pytest) 잡이 돈다
 코드를 바꾼 뒤에는 `stop` → `start`로 재기동해야 반영된다(프론트엔드는 재빌드됨). 로그는 `logs/backend.log`, `logs/caddy.log`, `logs/build.log`.
 
 ### 접근: Tailscale Serve (tailnet 전용)
-인터넷 공개(Funnel)는 쓰지 않는다. Tailscale에 로그인한 기기에서만 접속된다.
-```
-https://ryushin0-macbookpro.tail82a564.ts.net/
-```
+인터넷 공개(Funnel)는 쓰지 않는다. Tailscale에 로그인한 기기에서만 접속된다. 주소는 `tailscale serve status`(또는 `ihatediv on`의 안내)로 확인하고, 이 맥에서는 `http://127.0.0.1:8080/`으로 연다.
 
 **라우팅 구조** (Caddy :8080):
 - `/api/*` → localhost:8000 (백엔드, `X-API-Key` 주입)
@@ -131,9 +128,9 @@ tail -f logs/watchdog.log               # 확인
 ```
 `logs/watchdog.launchd.log`에 `Operation not permitted`가 보이면 권한이 아직 없는 것이다. 감시 스크립트는 서버를 띄우고 바로 끝나므로 launchd 설정에 `AbandonProcessGroup`을 켜 둔다(끄면 launchd가 띄운 서버까지 함께 종료한다). `start-servers.sh`의 시작·중지는 `/tmp/ihatediv-servers.lock`으로 한 번에 하나만 하며, 감시는 이 잠금이 있으면 그 회차를 건너뛴다.
 
-### 모델과 preset (v2.0.0)
-모델은 qwen 하나라 단계가 바뀌어도 모델을 바꿔 올리지 않는다(예전 gemma↔qwen 교체는 작업마다 30초~1분). LM Studio에서 한 번 해 둘 것:
-1. qwen4-35b-a3b 모델을 문맥 131072로 적재되게 둔다
+### 모델과 preset
+기획자와 개발자가 같은 모델(`DEVELOPMENT_MODEL`, 지금은 qwen4-35b-a3b)을 쓰므로 단계가 바뀌어도 모델을 바꿔 올리지 않는다(예전 gemma↔qwen 교체는 작업마다 30초~1분). 이 운영 기기에서 LM Studio에 한 번 해 둔 것:
+1. 모델을 문맥 131072로 적재되게 둔다
 2. 그 모델의 **기본 preset을 `Qwen4 35B A3B`**로 지정한다(My Models → 모델 설정 → preset). 이 preset은 추론 설정(temperature 0.6, top_p 0.95, top_k 20, presence penalty 1.5, 생각 길이 상한 1024토큰)이라 `lms load`로는 고를 수 없다
 
 v3.1.0부터 preset 확인은 선택이다: `.env`에 `LLM_REQUIRED_PRESET`을 적은 경우에만 확인하고 요청에 싣는다(적지 않으면 모델 이름만 바꿔 바로 쓸 수 있다. 처음 쓰는 사람용 안내는 [SETUP.md](SETUP.md)). 이 운영 기기는 `LLM_REQUIRED_PRESET=Qwen4 35B A3B`를 적어 두었다. 값을 적으면 서버는 모델을 쓰기 전에 기본 preset이 그 이름인지 확인하고, 아니면 작업을 멈추고 이슈 코멘트·맥 알림으로 알린다. 다만 LM Studio는 모델 기본 preset을 API 요청에 적용하지 않으므로(2026-12-17 실측: preset 시스템 프롬프트에 넣은 표식이 기본 preset 지정만으로는 응답에 안 나오고, 요청 본문에 `"preset"`을 넣으면 나옴), 서버(`llm/client.py`)와 OpenCode(`opencode.json`의 `extraBody`)가 모든 요청 본문에 `"preset": "Qwen4 35B A3B"`를 싣고 temperature는 따로 보내지 않는다.
