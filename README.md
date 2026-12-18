@@ -87,7 +87,7 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ git_client/, llm/       GitHub·LLM 클라이언트
 └─ tests/                  pytest
 
-scripts/                   setup.sh(처음 설정), ihatediv(실행 명령: on·off·status·open), install-launcher.sh(더블클릭 실행 앱 만들기), start-servers.sh(start·stop·restart·status), watchdog.sh·install-autostart.sh(자동 시작·재시작), ship.sh(병합·릴리스), Caddyfile
+scripts/                   setup.sh(처음 설정), ihatediv(실행 명령: on·off·status·open), ihatediv-on.applescript·install-launcher.sh(더블클릭 실행 앱 원본과 다시 만들기), start-servers.sh(start·stop·restart·status), watchdog.sh·install-autostart.sh(자동 시작·재시작), ship.sh(병합·릴리스), Caddyfile
 templates/                 AGENTS.md(10년 차 시니어 지침)·ROADMAP·기본 문서 틀
 docs/                      설계·운영 문서
 ```
@@ -96,7 +96,7 @@ docs/                      설계·운영 문서
 처음 설치한다면 [설치 안내(SETUP.md)](./docs/SETUP.md)를 차례로 따라 하면 돼요. 요약하면 이래요.
 
 ```bash
-# 준비: Node.js 24 이상, Python 3.11 이상, Docker, LM Studio(모델 하나 받아 두기)
+# 준비: macOS(Apple Silicon), Node.js 24 이상, Python 3.11 이상, Docker, LM Studio(모델 하나 받아 두기)
 
 # 1) 처음 설정 (여러 번 실행해도 안전해요. 에이전트가 작업 중일 때는 실행하지 마세요)
 ./scripts/setup.sh
@@ -105,7 +105,7 @@ docs/                      설계·운영 문서
 #    GITHUB_TOKEN=...        GitHub 토큰 (범위: repo, workflow)
 #    DEVELOPMENT_MODEL=...   LM Studio에 받아 둔 모델 이름 (이 한 줄만 바꾸면 모델이 바뀌어요)
 
-# 3) 켜기·끄기·상태·화면 열기
+# 3) 켜기·끄기·상태·화면 열기 (프로젝트 폴더의 "ihatediv on" 앱을 더블클릭해도 켜져요)
 ihatediv on
 ihatediv status
 ihatediv open

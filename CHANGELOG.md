@@ -8,7 +8,7 @@
 ### 추가
 - 처음 쓰는 사람을 위한 설치 안내 `docs/SETUP.md`(준비물, 설정, 켜고 쓰기, 모델 바꾸기, 문제 해결)
 - 실행 명령 `ihatediv {on|off|restart|status|open|setup|logs}`(`scripts/ihatediv`, `setup.sh`가 `~/.local/bin`에 연결). `on`은 이미 켜져 있으면 상태만 보이고, 아니면 Docker(Colima)·LM Studio 서버·백엔드·화면·Caddy를 모두 켠다
-- 더블클릭으로 켜는 실행 앱 "ihatediv on"을 만드는 `scripts/install-launcher.sh`(프로젝트 위치에 맞춰 생성)
+- 더블클릭으로 켜는 실행 앱 `ihatediv on.app`을 프로젝트 맨 위에 넣었다. 자기 위치에서 프로젝트를 찾고, 다른 폴더로 옮기면 `~/.local/bin/ihatediv`를 쓴다(원본 `scripts/ihatediv-on.applescript`, 다시 만들기 `scripts/install-launcher.sh`)
 - `start-servers.sh start`가 Docker(Colima)가 꺼져 있으면 켠다(전에는 감시 스크립트만 켰다)
 - `setup.sh`가 API 키를 자동으로 만들어 넣고, LM Studio에 받아 둔 모델 목록을 보여 주고, 실행 이미지가 없으면 만든다
 - `start-servers.sh status`가 설정한 모델 이름이 LM Studio에 있는지 보인다(없으면 쓸 수 있는 이름 목록)
