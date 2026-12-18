@@ -1,4 +1,4 @@
-"""개발 및 배포 단계의 PR 감시(delivery.py)와 오케스트레이터 연결 테스트"""
+"""QA 단계의 PR 감시(delivery.py)와 오케스트레이터 연결 테스트"""
 import pytest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -17,7 +17,7 @@ def fast_timing(monkeypatch):
     monkeypatch.setenv("DELIVERY_MAX_FIX_ROUNDS", "2")
 
 
-def make_github(ci_states, feedback_rounds=None, merge=None):
+def make_github(ci_states, feedback_rounds=None, merge=None, review=(False, True)):
     """ci_states: 라운드마다 get_ci_status가 돌려줄 값 목록 (하나씩 소진, 마지막 값은 반복)"""
     gh = Mock()
     gh.get_pr_info = Mock(return_value={"head_sha": "abc", "branch": "b", "state": "open", "merged": False, "mergeable": True})
@@ -29,6 +29,10 @@ def make_github(ci_states, feedback_rounds=None, merge=None):
     # 기본은 워크플로가 없는 저장소 (CI 없음 테스트가 CI 추가 요청을 확인한다)
     gh.has_workflows = Mock(return_value=False)
     gh.update_pr_branch = Mock(return_value=True)
+    # review: 리뷰가 왔는지 물을 때마다 돌려줄 값 (마지막 값은 반복). 기본은 "요청 전에는 없고, 요청하면 온다"
+    arrived = list(review)
+    gh.review_arrived = Mock(side_effect=lambda *a, **k: arrived.pop(0) if len(arrived) > 1 else arrived[0])
+    gh.commit_time = Mock(return_value="2026-12-18T00:00:00+00:00")
     return gh
 
 
@@ -134,7 +138,8 @@ async def test_development_success_with_pr_starts_delivery_instead_of_chaining()
     agent.execute.return_value = {"status": "success", "data": {"pr_number": 7, "branch": "agent/x"}}
     task = Task(stage=Stage.DEVELOPMENT, issue_number=3, repo_owner="o", repo_name="r")
 
-    orch.github = Mock(get_issue=Mock(return_value={"title": "작업", "body": "", "labels": ["stage/development"]}))
+    orch.github = Mock(get_issue=Mock(return_value={"title": "작업", "body": "", "labels": ["stage/development"]}),
+                       get_comments=Mock(return_value=[{"body": "## 📋 기획서\n\n목표"}]))
     with patch.object(orch, "get_agent", return_value=agent), \
          patch.object(orch, "_start_delivery") as start, \
          patch.object(orch, "_advance", new=AsyncMock()) as advance, \
@@ -144,8 +149,8 @@ async def test_development_success_with_pr_starts_delivery_instead_of_chaining()
 
     start.assert_called_once()
     advance.assert_not_called()
-    # PR을 올리면 단계를 배포로 옮긴다 (개발은 PR까지, 배포는 CI·리뷰·병합)
-    orch.github.replace_label_group.assert_called_once_with("o/r", 3, "stage/", "stage/deploy")
+    # PR을 올리면 단계를 QA로 옮긴다 (개발은 PR까지, QA는 CI·리뷰·병합)
+    orch.github.replace_label_group.assert_called_once_with("o/r", 3, "stage/", "stage/qa")
 
 
 @pytest.mark.asyncio
@@ -190,15 +195,19 @@ async def test_failed_delivery_comments_and_keeps_stage():
     with patch.object(orch, "get_agent", return_value=fake_agent), \
          patch("delivery.DeliveryPipeline.run", new=fake_run), \
          patch.object(orch.github, "add_comment") as comment, \
-         patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development"]}), \
+         patch.object(orch.github, "add_label") as label, \
+         patch.object(orch.github, "get_issue", return_value={"labels": ["stage/qa"]}), \
          patch.object(orch.github, "replace_label_group") as replace, \
          patch.object(orch, "process_stage", new=AsyncMock()) as process, \
+         patch("mac_notify.notify"), \
          patch("websocket.manager.broadcast", new=AsyncMock()):
         await orch._deliver(task, "o/r", {"pr_number": 7, "branch": "agent/x"})
 
     replace.assert_not_called()
     process.assert_not_awaited()
-    assert "자동 배포를 멈췄어요" in comment.call_args_list[-1].args[2]
+    assert "QA를 멈췄어요" in comment.call_args_list[-1].args[2]
+    # 카드에 "멈춤"으로 보이고 복구 순찰이 다시 시작하지 않게 라벨을 붙인다
+    label.assert_called_once_with("o/r", 3, "status/stopped")
 
 
 # ---- GitHubClient: CI·리뷰 요약 로직 (PyGithub 객체를 흉내 내서 검증) ----
@@ -337,7 +346,7 @@ def _auto_qa_patches(orch, ci, comments=()):
         patch.object(orch.github, "get_comments", return_value=list(comments)),
         patch.object(orch.github, "replace_label_group"),
         patch.object(orch, "process_stage", new=AsyncMock()),
-        patch.object(orch, "_move_to_qa", new=AsyncMock()),
+        patch.object(orch, "_stop_for_boss", new=AsyncMock()),
         patch("websocket.manager.broadcast", new=AsyncMock()),
     )
 
@@ -347,13 +356,15 @@ async def test_auto_qa_failure_sends_back_to_pending_with_reason_for_developer()
     from agents.development import DevelopmentAgent
     orch = Orchestrator()
     p = _auto_qa_patches(orch, {"ci": "failure", "failures": ["test: 2 failed"]})
-    with p[0] as comment, p[1], p[2], p[3], p[4] as replace, p[5] as process, p[6] as qa, p[7]:
+    with p[0] as comment, p[1], p[2], p[3], p[4] as replace, p[5] as process, p[6] as stop, p[7]:
         await orch._run_auto_qa("o/r", 3)
     replace.assert_called_once_with("o/r", 3, "stage/", "stage/pending")
     process.assert_awaited_once_with("pending", 3, "o/r", chained=True)
-    qa.assert_not_awaited()
+    stop.assert_not_awaited()
     rework = comment.call_args.args[2]
-    # 개발 에이전트가 재작업 사유로 읽는 형식이다
+    # 기획자(다시 착수할 때)와 개발자가 재작업 사유로 읽는 형식이다
+    import kickoff
+    assert "test: 2 failed" in kickoff.rework_reasons([{"body": rework}])[0]
     context = DevelopmentAgent._issue_context([{"body": rework}])
     assert "test: 2 failed" in context
 
@@ -364,11 +375,13 @@ async def test_auto_qa_gives_up_to_boss_after_max_reworks():
     orch = Orchestrator()
     previous = [{"body": f"## ↩️ 대기로 이동\n\n{auto_qa.FAILED_NOTE}."}] * auto_qa.MAX_REWORKS
     p = _auto_qa_patches(orch, {"ci": "failure", "failures": ["x"]}, previous)
-    with p[0] as comment, p[1], p[2], p[3], p[4] as replace, p[5] as process, p[6] as qa, p[7]:
+    with p[0], p[1], p[2], p[3], p[4] as replace, p[5] as process, p[6] as stop, p[7]:
         await orch._run_auto_qa("o/r", 3)
-    qa.assert_awaited_once_with("o/r", 3)
+    # 사람이 확인하는 QA 단계는 없다: 그 칸에 둔 채 멈추고 대표에게 알린다
+    stop.assert_awaited_once()
+    assert stop.await_args.args[:2] == ("o/r", 3) and "재작업" in stop.await_args.args[2]
     replace.assert_not_called()
-    assert "대표 조치가 필요해요" in comment.call_args.args[2]
+    process.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -465,13 +478,15 @@ async def test_minor_only_feedback_merges_without_fix_round():
 
 @pytest.mark.asyncio
 async def test_setup_pr_does_not_wait_for_or_act_on_review():
-    """초기 세팅 PR(뼈대·문서)은 CodeRabbit을 기다리지 않고 CI가 통과하면 병합한다"""
+    """초기 세팅 PR(뼈대·문서)과 봇 PR은 CodeRabbit 리뷰를 요청하지도 기다리지도 않고 CI가 통과하면 병합한다"""
     pending_review = {"ci": "success", "review": "pending", "failures": []}
     gh = make_github([pending_review], feedback_rounds=[[_rabbit(1, "Major")]])
     fixer = AsyncMock(return_value=True)
     result = await pipeline(gh, fixer, use_review=False).run("o/r", 1, 10, "b")
     assert result.merged and fixer.await_count == 0
     gh.get_review_feedback.assert_not_called()
+    gh.add_comment.assert_not_called()
+    gh.review_arrived.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -492,21 +507,54 @@ def test_fix_rounds_so_far_counts_after_the_pr_was_opened():
     assert fix_rounds_so_far(comments, 9) == 0
 
 
-def test_review_wait_is_capped_at_three_minutes_by_default(monkeypatch):
-    """CodeRabbit 리뷰는 기본 3분만 기다린다 (그 뒤에는 그때까지 온 지적만 보고 CI가 통과했으면 병합)"""
+def test_review_wait_is_ten_minutes_by_default(monkeypatch):
+    """CodeRabbit 리뷰는 기본 10분까지 기다린다 (리뷰는 반드시 받는다. 2026-12-18 대표 결정)"""
     import delivery
     monkeypatch.delenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", raising=False)
-    assert delivery._cfg()["review_timeout"] == 180
+    assert delivery._cfg()["review_timeout"] == 600
 
 
 @pytest.mark.asyncio
-async def test_skipped_coderabbit_review_is_requested_once_and_awaited():
-    """별 10개 미만 공개 저장소는 CodeRabbit이 자동 리뷰를 건너뛴다: 커밋마다 한 번 수동으로 요청하고 리뷰를 기다린다 (test-3)"""
-    skipped = {"ci": "success", "review": "done", "review_skipped": True, "failures": []}
-    gh = make_github([skipped, skipped, OK])
-    gh.add_comment = Mock()
+async def test_review_is_requested_once_per_commit_and_awaited():
+    """개발 PR은 커밋마다 `@coderabbitai review`를 한 번 달아 리뷰를 요청하고, 리뷰가 올 때까지 병합하지 않는다"""
+    # 요청 전 확인(없음) → 기다리는 동안 두 번 더 없음 → 도착
+    gh = make_github([OK], review=(False, False, False, True))
     result = await pipeline(gh).run("o/r", 1, 7, "b")
     assert result.merged
     gh.add_comment.assert_called_once_with("o/r", 7, "@coderabbitai review")
-    # 건너뜀을 본 뒤 리뷰가 끝날 때까지 상태를 더 읽었다
-    assert gh.get_ci_status.call_count >= 3
+    assert gh.review_arrived.call_count == 4
+
+
+@pytest.mark.asyncio
+async def test_existing_review_of_the_commit_is_not_requested_again():
+    """이 커밋의 리뷰가 이미 와 있으면(서버를 다시 켠 뒤 이어 감시) 또 부르지 않는다"""
+    gh = make_github([OK], review=(True,))
+    result = await pipeline(gh).run("o/r", 1, 7, "b")
+    assert result.merged
+    gh.add_comment.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_no_review_within_the_limit_stops_without_merging(monkeypatch):
+    """리뷰가 제한 시간 안에 오지 않으면 CI가 통과해도 병합하지 않고 멈춘다"""
+    monkeypatch.setenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "0")
+    gh = make_github([OK], review=(False,))
+    result = await pipeline(gh).run("o/r", 1, 7, "b")
+    assert not result.merged and "CodeRabbit 리뷰" in result.message
+    gh.squash_merge_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_ci_failure_is_fixed_even_when_review_did_not_arrive(monkeypatch):
+    """리뷰가 안 왔어도 CI 실패가 있으면 그것부터 고치고, 고친 커밋에서 리뷰를 다시 요청한다"""
+    monkeypatch.setenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "0")
+    gh = make_github([FAIL, OK], review=(False, False, False, True))
+    fixed = []
+    gh.get_pr_info = Mock(side_effect=lambda *a: {"head_sha": "b2" if fixed else "a1", "branch": "b", "state": "open", "merged": False, "mergeable": True})
+
+    async def fixer(*a):
+        fixed.append(1)
+        return True
+
+    result = await pipeline(gh, fixer).run("o/r", 1, 7, "b")
+    assert result.merged and len(fixed) == 1 and gh.add_comment.call_count == 2

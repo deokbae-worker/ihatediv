@@ -112,7 +112,7 @@ def _issue(body):
 
 
 @pytest.mark.asyncio
-async def test_resolved_inspection_issue_is_closed_without_triage_or_qa():
+async def test_resolved_inspection_issue_is_closed_without_kickoff():
     orch = Orchestrator()
     task = Task(stage=Stage.PENDING, issue_number=11, repo_owner="o", repo_name="r")
     agent = AsyncMock()
@@ -134,7 +134,8 @@ async def test_resolved_inspection_issue_is_closed_without_triage_or_qa():
 
 
 @pytest.mark.asyncio
-async def test_manual_inspection_issue_goes_to_qa_with_note():
+async def test_manual_inspection_issue_stops_for_the_boss_with_note():
+    """사람만 할 수 있는 점검 항목: 착수·개발로 보내지 않고 그 칸에서 멈추고 대표에게 알린다 (사람 QA 단계는 없다)"""
     orch = Orchestrator()
     task = Task(stage=Stage.PENDING, issue_number=11, repo_owner="o", repo_name="r")
     stale = _stale_repo((3, "someone"))
@@ -142,32 +143,35 @@ async def test_manual_inspection_issue_goes_to_qa_with_note():
          patch.object(orch.github, "get_issue", return_value=_issue("<!-- inspection: N일 넘게 열린 PR N건 -->")), \
          patch.object(orch.github, "repo_snapshot", return_value=stale), \
          patch.object(orch.github, "add_comment") as comment, \
-         patch.object(orch, "_move_to_qa", new=AsyncMock()) as qa, \
+         patch.object(orch.github, "add_label") as label, \
+         patch("mac_notify.notify") as notify, \
+         patch("websocket.manager.broadcast", new=AsyncMock()), \
          patch.object(orch, "get_agent", return_value=AsyncMock()) as get_agent:
         await orch._execute_task(task)
 
-    qa.assert_awaited_once_with("o/r", 11)
-    assert fix.MANUAL_HEADER in comment.call_args.args[2]
+    assert comment.call_args.args[2].startswith("## ⚠️ 대표 확인이 필요해 멈췄어요")
+    label.assert_called_once_with("o/r", 11, "status/stopped")
+    notify.assert_called_once()
     get_agent.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_merged_inspection_fix_closes_when_resolved_else_qa():
+async def test_merged_inspection_fix_closes_when_resolved_else_stops_for_the_boss():
     orch = Orchestrator()
     body = f"<!-- inspection: {NO_CONFIG} -->"
     with patch.object(orch.github, "repo_snapshot", return_value=HEALTHY), \
          patch.object(orch, "_close_resolved", new=AsyncMock()) as close, \
-         patch.object(orch, "_move_to_qa", new=AsyncMock()) as qa:
+         patch.object(orch, "_stop_for_boss", new=AsyncMock()) as stop:
         await orch._finish_after_merge("o/r", 10, body)
     close.assert_awaited_once()
-    qa.assert_not_awaited()
+    stop.assert_not_awaited()
 
     with patch.object(orch.github, "repo_snapshot", return_value={**HEALTHY, "dependabot_config": False}), \
          patch.object(orch, "_close_resolved", new=AsyncMock()) as close, \
-         patch.object(orch, "_move_to_qa", new=AsyncMock()) as qa:
+         patch.object(orch, "_stop_for_boss", new=AsyncMock()) as stop:
         await orch._finish_after_merge("o/r", 10, body)
     close.assert_not_awaited()
-    qa.assert_awaited_once_with("o/r", 10)
+    assert stop.await_args.args[:2] == ("o/r", 10)
 
 
 def test_closing_an_issue_clears_the_inspection_cache():
@@ -178,23 +182,6 @@ def test_closing_an_issue_clears_the_inspection_cache():
     assert inspection._cache["at"] == 12345.0
     inspection._on_broadcast({"type": "issue_updated", "issue_id": 1, "repo": "o/r", "new_stage": "closed"})
     assert inspection._cache["at"] == 0.0
-
-
-@pytest.mark.asyncio
-async def test_manual_qa_request_asks_for_action_not_screen_check():
-    """대표 조치 필요로 올린 이슈의 QA 안내는 '화면 확인'이 아니라 '조치 후 종료'라고 쓴다"""
-    orch = Orchestrator()
-    task = Task(stage=Stage.QA, issue_number=11, repo_owner="o", repo_name="r")
-    orch._manual_qa.add("o/r#11")
-    queue = Mock()
-    with patch("approval.get_approval_queue", return_value=queue), \
-         patch("websocket.manager.broadcast", new=AsyncMock()), \
-         patch.object(orch.github, "add_comment") as comment:
-        await orch._request_qa_check(task, "o/r")
-        await orch._request_qa_check(task, "o/r")
-    first, second = (c.args[2] for c in comment.call_args_list)
-    assert "대표 조치가 필요해요" in first and "화면을 확인" not in first
-    assert "화면을 확인" in second
 
 
 # ---- 자동 점검: 대표가 버튼을 누르지 않아도 이상 항목을 이슈로 등록 ----
@@ -245,7 +232,6 @@ async def test_auto_inspect_skips_existing_recently_closed_failed_and_unmanaged(
 
     created, create, _ = await _auto(monkeypatch, _health("o/other", findings[:1]))
     assert created == [] and not create.await_count
-
 
 
 @pytest.mark.asyncio
@@ -306,7 +292,6 @@ async def test_auto_inspect_reads_issue_lists_once_per_repo(monkeypatch):
     assert inspection.orchestrator.github.get_issues.call_count == 2
 
 
-
 @pytest.mark.asyncio
 async def test_conflicting_bot_pr_is_sent_for_fixing():
     """충돌한 봇 PR은 CI 결과가 없어도 고칠 대상에 넣는다 (CineHouse #18이 조용히 멈춰 있던 문제)"""
@@ -315,7 +300,6 @@ async def test_conflicting_bot_pr_is_sent_for_fixing():
     _, _, _, failing = await fix.tidy_pulls(gh, "o/r")
     assert failing == [(18, "dependabot/npm/vitest", "conflict")]
     gh.get_ci_status.assert_not_called()
-
 
 
 @pytest.mark.asyncio

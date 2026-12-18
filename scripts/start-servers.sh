@@ -193,7 +193,7 @@ case "${1:-start}" in
     ;;
 
   *)
-    echo "사용법: $0 {start|stop|status}"
+    echo "사용법: $0 {start|stop|restart|status} [--force]"
     exit 1
     ;;
 esac

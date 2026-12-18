@@ -137,24 +137,6 @@ def test_issue_list_is_cached_until_a_change_is_broadcast(monkeypatch):
     issues_router._issues_cache.update(at=0.0, body=None)
 
 
-def test_qa_comment_is_read_once_per_request(monkeypatch):
-    """같은 QA 요청의 마지막 코멘트는 한 번만 읽는다"""
-    import main
-    from approval import get_approval_queue
-    from fastapi.testclient import TestClient
-    monkeypatch.setenv("IHATEDIV_API_KEY", "k")
-    from routers import approvals as approvals_router
-    approvals_router._qa_comment_cache.clear()
-    get_approval_queue().request_approval(4321, "qa", "o/cache")
-    with patch.object(main.orchestrator.github, "get_comments", return_value=[{"body": "질문입니다"}]) as comments:
-        client = TestClient(main.app)
-        for _ in range(3):
-            res = client.get("/api/approvals", headers={"X-API-Key": "k"})
-    item = next(a for a in res.json()["approvals"] if a["issue_number"] == 4321)
-    assert item["last_comment"] == "질문입니다"
-    assert comments.call_count == 1
-
-
 def test_forget_issue_clears_only_that_issue(tmp_path):
     """종료한 이슈의 결과·잠금·연쇄 횟수·DB 기록만 지우고 다른 저장소의 같은 번호는 남긴다"""
     from cache.sqlite_cache import SQLiteCache, AgentResult

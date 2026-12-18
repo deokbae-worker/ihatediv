@@ -5,7 +5,7 @@ from github import GithubException
 
 from agents.base import BaseAgent
 from agents.development import DevelopmentAgent
-from agents.onboarding_qna import OnboardingQnAAgent
+from agents.planner import PlannerAgent
 from git_client.client import GitHubClient
 
 RULES = "## 규칙\n- 반드시 한국어로 답한다\n- 버튼은 <button>을 쓴다"
@@ -34,11 +34,11 @@ def _system_messages(llm):
 
 
 @pytest.mark.asyncio
-async def test_onboarding_qna_reads_repo_rules():
-    """규칙 문답 에이전트는 저장소 AGENTS.md를 읽고 질문한다 (v2.0.0: 남은 에이전트는 개발·문답 둘)"""
-    llm = Mock(chat=AsyncMock(return_value="NONE"))
-    await OnboardingQnAAgent(llm, _github()).execute({"repo": "o/r", "issue_number": 1})
-    assert RULES in llm.chat.await_args.args[0][1]["content"]
+async def test_planner_reads_repo_rules():
+    """기획자는 질문할 때도 기획서를 쓸 때도 저장소 AGENTS.md를 규칙으로 받는다"""
+    llm = Mock(chat=AsyncMock(side_effect=["NONE", "### 목표\n버튼 추가"]))
+    await PlannerAgent(llm, _github()).execute({"repo": "o/r", "issue_number": 1})
+    assert all(RULES in system for system in _system_messages(llm)) and llm.chat.await_count == 2
 
 
 @pytest.mark.asyncio

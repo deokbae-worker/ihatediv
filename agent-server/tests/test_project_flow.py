@@ -150,7 +150,7 @@ async def test_closing_an_item_starts_the_next_one():
 
 
 @pytest.mark.asyncio
-async def test_plan_issue_in_pending_runs_project_flow_not_triage():
+async def test_plan_issue_in_pending_runs_project_flow_not_kickoff():
     orch = Orchestrator()
     task = Task(stage=Stage.PENDING, issue_number=5, repo_owner="o", repo_name="r")
     agent = AsyncMock()
@@ -215,7 +215,6 @@ def test_pr_title_drops_issue_prefix_and_picks_type_by_files():
     assert title("[프로젝트 설정] 전체 작업 계획 작성 (ROADMAP)", ["docs/ROADMAP.md", "CHANGELOG.md"]) == "docs: 전체 작업 계획 작성 (ROADMAP)"
     assert title("[점검] 의존성 자동 업데이트 설정이 없습니다", [".github/dependabot.yml"]) == "feat: 의존성 자동 업데이트 설정이 없습니다"
     assert title("목록 화면", ["src/App.tsx", "README.md"]) == "feat: 목록 화면"
-
 
 
 @pytest.mark.asyncio
@@ -350,8 +349,8 @@ def test_only_screen_work_captures_the_design_reference(title, screen):
 
 
 @pytest.mark.asyncio
-async def test_plan_item_goes_straight_to_development():
-    """ROADMAP 작업도 대기 검토 없이 바로 개발로 간다 (화면 작업이어도)"""
+async def test_plan_item_goes_to_kickoff_like_any_issue():
+    """ROADMAP 작업도 차례가 오면 다른 이슈처럼 착수부터 거친다"""
     orch = Orchestrator()
     task = Task(stage=Stage.PENDING, issue_number=8, repo_owner="o", repo_name="r")
     issue = {"number": 8, "title": "메인 화면: 진열", "body": "<!-- plan-item: parent=1 order=1 -->", "labels": ["stage/pending"]}
@@ -363,8 +362,8 @@ async def test_plan_item_goes_straight_to_development():
          patch("websocket.manager.broadcast", new=AsyncMock()):
         await orch._execute_task(task)
     get_agent.assert_not_called()
-    relabel.assert_called_once_with("o/r", 8, "stage/", "stage/development")
-    process.assert_awaited_once_with("development", 8, "o/r", chained=True)
+    relabel.assert_called_once_with("o/r", 8, "stage/", "stage/kickoff")
+    process.assert_awaited_once_with("kickoff", 8, "o/r", chained=True)
 
 
 @pytest.mark.asyncio

@@ -12,7 +12,6 @@ import os
 import re
 import shutil
 import subprocess
-import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -62,25 +61,10 @@ class RunResult:
     changed: List[str] = field(default_factory=list)
     # 에이전트가 /task/result.md에 남긴 글 (디자인 기준처럼 파일이 아닌 결과)
     result: str = ""
-    # 중요도 높은 이슈에 양보하려고 도중에 멈췄는지 (그때까지 바꾼 파일은 changed에 있다)
-    preempted: bool = False
 
 
-# 중요도 높은 이슈가 왔다는 신호: 지금 도는 개발(첫 구현) 실행을 멈추게 한다. 오케스트레이터가 켜고, 다음 작업을 꺼낼 때 끈다
-# (실행 시작 때 끄면 모델 잠금을 기다리는 사이에 온 신호를 놓친다)
-_PREEMPT = threading.Event()
-# 끼어들기 신호를 확인하는 간격(초). 헤맴 확인(STEER_POLL_SECONDS)보다 짧게 둬 몇 초 안에 멈춘다
-PREEMPT_POLL_SECONDS = float(os.getenv("AGENT_PREEMPT_POLL_SECONDS", "5"))
-
-
-def request_preempt() -> None:
-    """지금 하는 개발 작업의 구현 실행에 멈추라고 알린다"""
-    _PREEMPT.set()
-
-
-def clear_preempt() -> None:
-    """끼어들기 신호를 지운다 (오케스트레이터가 다음 작업을 시작할 때)"""
-    _PREEMPT.clear()
+# 컨테이너가 끝났는지 확인하는 간격(초). 헤맴 확인(STEER_POLL_SECONDS)보다 짧게 둬 끝나면 바로 넘어간다
+WAIT_POLL_SECONDS = 5.0
 
 
 def enabled(role: str = "developer") -> bool:
@@ -246,21 +230,20 @@ def apply_back(staged: Path, repo_path: Path) -> List[str]:
     return sorted(set(changed))
 
 
-def run(repo_path: Path, task: str, model: str, role: str = "developer", preemptible: bool = False) -> RunResult:
+def run(repo_path: Path, task: str, model: str, role: str = "developer") -> RunResult:
     """작업 하나를 OpenCode로 돌리고 변경을 작업 폴더에 반영한다
     (role: developer=구현, screen=레퍼런스를 보며 하는 화면 구현, designer=디자인 기준 작성. 모델은 모두 qwen).
-    preemptible=True(개발 작업의 첫 구현)면 중요도 높은 이슈가 왔을 때 도중에 멈춘다(PR 수정 등은 멈추지 않는다).
     모델을 쓰는 다른 일과 겹치지 않게 MODEL_LOCK을 잡고, 모델 적재가 실패하면 한 번 다시 한다"""
     # 정해진 preset이 아니면 시작하지 않는다 (예외: 호출한 단계가 사유를 이슈에 남긴다)
     ensure_preset(model)
     with MODEL_LOCK:
         free_other_models(model)
-        result = _run_once(repo_path, task, model, role, preemptible)
+        result = _run_once(repo_path, task, model, role)
         if not result.ok and _LOAD_FAILED in result.summary:
             logger.warning(f"모델 적재 실패로 다시 실행합니다({role})")
             time.sleep(LOAD_RETRY_SECONDS)
             free_other_models(model)
-            result = _run_once(repo_path, task, model, role, preemptible)
+            result = _run_once(repo_path, task, model, role)
     return result
 
 
@@ -292,15 +275,15 @@ def detect_stray(lines: List[str], idle_seconds: float, elapsed: float, used: se
     return next((key for key, hit in checks if hit and key not in used), "")
 
 
-def _watch(cmd: List[str], cfg: Path, role: str, preemptible: bool = False) -> str:
+def _watch(cmd: List[str], cfg: Path, role: str) -> str:
     """컨테이너를 돌리며 실행 기록을 읽어 헤매면 바로잡는 지시를 남긴다(개발자만, 최대 2번).
-    결과: "done"(끝남), "timeout"(시간 초과), "preempted"(중요도 높은 이슈에 양보하려고 멈춤)"""
+    결과: "done"(끝남), "timeout"(시간 초과)"""
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     start = last_write = last_steer = time.time()
     writes, used = 0, set()
     while True:
         try:
-            proc.wait(timeout=PREEMPT_POLL_SECONDS)
+            proc.wait(timeout=WAIT_POLL_SECONDS)
             return "done"
         except subprocess.TimeoutExpired:
             pass
@@ -308,10 +291,7 @@ def _watch(cmd: List[str], cfg: Path, role: str, preemptible: bool = False) -> s
         if now - start > TIMEOUT_SECONDS:
             proc.kill()
             return "timeout"
-        if preemptible and _PREEMPT.is_set():
-            proc.kill()
-            return "preempted"
-        # 헤맴 확인은 실행 기록을 읽으므로 끼어들기 확인보다 드물게 한다
+        # 헤맴 확인은 실행 기록을 읽으므로 종료 확인보다 드물게 한다
         if now - last_steer < STEER_POLL_SECONDS:
             continue
         last_steer = now
@@ -342,7 +322,7 @@ def _cleanup_stale(folder: Path) -> None:
             pass
 
 
-def _run_once(repo_path: Path, task: str, model: str, role: str, preemptible: bool = False) -> RunResult:
+def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
     _cleanup_stale(repo_path.parent)
     staged = local_check.stage_source(repo_path)
     cfg = repo_path.parent / f".agent-cfg-{uuid.uuid4().hex[:8]}"
@@ -360,14 +340,12 @@ def _run_once(repo_path: Path, task: str, model: str, role: str, preemptible: bo
         for volume in local_check.CACHE_VOLUMES:
             cmd += ["-v", volume]
         cmd += [DESIGNER_IMAGE if role in BROWSER_ROLES else IMAGE, "sh", "/task/run.sh"]
-        outcome = _watch(cmd, cfg, role, preemptible)
-        timed_out, preempted = outcome == "timeout", outcome == "preempted"
-        if timed_out or preempted:
-            # 시간이 다 되거나 양보해도 그때까지 한 작업은 버리지 않는다 (CineHouse #9: 40분 작업을 통째로 버림).
-            # 시간 초과면 푸시 전 검사가, 양보면 그 이슈의 브랜치 보관이 이 변경을 이어받는다
+        timed_out = _watch(cmd, cfg, role) == "timeout"
+        if timed_out:
+            # 시간이 다 돼도 그때까지 한 작업은 버리지 않는다 (CineHouse #9: 40분 작업을 통째로 버림). 푸시 전 검사가 이 변경을 이어받는다
             subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=60)
         log = _ANSI.sub("", (cfg / "out.log").read_text(encoding="utf-8", errors="replace")) if (cfg / "out.log").exists() else ""
-        exit_code = (cfg / "exit").read_text().strip() if (cfg / "exit").exists() else ("시간 초과" if timed_out else "양보" if preempted else "없음")
+        exit_code = (cfg / "exit").read_text().strip() if (cfg / "exit").exists() else ("시간 초과" if timed_out else "없음")
         # 실행 기록은 임시 폴더와 함께 지워지므로 따로 남긴다 (실패 원인을 나중에 볼 수 있게)
         RUN_LOGS.mkdir(parents=True, exist_ok=True)
         install = (cfg / "install.log").read_text(encoding="utf-8", errors="replace")[-3000:] if (cfg / "install.log").exists() else ""
@@ -382,9 +360,7 @@ def _run_once(repo_path: Path, task: str, model: str, role: str, preemptible: bo
         summary = log[-LOG_TAIL_CHARS:]
         if timed_out:
             summary = f"에이전트가 {TIMEOUT_SECONDS // 60}분 안에 끝내지 못했습니다(그때까지 바꾼 파일 {len(changed)}개는 가져옴).\n{summary}"
-        if preempted:
-            summary = f"중요도 높은 이슈에 양보하려고 멈췄습니다(그때까지 바꾼 파일 {len(changed)}개는 가져옴).\n{summary}"
-        return RunResult(ok, summary, changed, result, preempted)
+        return RunResult(ok, summary, changed, result)
     finally:
         shutil.rmtree(staged, ignore_errors=True)
         shutil.rmtree(cfg, ignore_errors=True)

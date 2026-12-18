@@ -1,0 +1,133 @@
+"""
+ihatediv Planner Agent (기획자: 착수 단계)
+
+이슈를 개발하기 전에 반드시 거치는 단계다.
+1. 이슈와 프로젝트 규칙을 읽고, 꼭 확인할 것이 있으면 대표에게 객관식으로 묻는다 (이슈마다 한 차례, 3문항까지).
+   답을 기다리는 동안 이슈는 착수 칸에 머물고 다른 이슈는 계속 진행된다.
+2. 답(또는 질문 없음)을 반영해 기획서를 이슈 코멘트로 남기고 개발로 넘긴다. 개발자는 그 기획서대로 구현한다.
+점검 이슈와 프로젝트 설정 문서 이슈에는 묻지 않는다. 규칙 문답 이슈(처음 보는 저장소)는 AGENTS.md의 빈 곳을 같은 방식으로 묻는다.
+"""
+
+from typing import Any, Dict, List
+
+import inspection_fix
+import kickoff
+import onboarding
+from task_types import KICKOFF_STARTED, PLAN_HEADER
+from .base import BaseAgent, load_skill
+
+# 기획서에 넣는 앞선 기획서·이슈 본문의 최대 글자 수 (모델 문맥을 넘지 않게)
+TEXT_LIMIT = 6000
+# 서버가 틀대로 만드는 문서 작업(ROADMAP·기본 문서)의 기획서: 이슈 본문이 이미 할 일을 다 정해 두었다
+DOCS_PLAN = (
+    "### 목표\n이슈 본문에 적힌 프로젝트 문서를 틀대로 작성합니다.\n\n"
+    "### 할 일\n1. 이슈 본문의 지시와 첨부된 틀을 그대로 따라 문서를 작성합니다.\n\n"
+    "### 하지 않는 것\n문서(`.md`)가 아닌 파일은 바꾸지 않습니다.\n\n"
+    "### 완료 기준\n- 이슈 본문에 적힌 문서가 틀의 형식대로 만들어져 있습니다.\n\n"
+    "### 결정 사항\n- 서버가 정한 틀을 따르는 작업이라 대표에게 묻지 않았습니다."
+)
+
+
+class PlannerAgent(BaseAgent):
+    """착수 단계의 기획자"""
+
+    # 지금은 개발자와 같은 모델이지만 따로 둘 수 있게 설정 이름을 나눈다
+    MODEL_ENV = "PLANNER_MODEL"
+
+    ASK = load_skill("planner", "질문 지침")
+    PLAN = load_skill("planner", "기획서 지침")
+    RULES_ASK = load_skill("planner", "규칙 문답 지침")
+
+    async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
+        repo = task.get("repo", "")
+        number = task.get("issue_number")
+        issue = await self.gh("get_issue", repo, number)
+        comments = await self.gh("get_comments", repo, number)
+        now = kickoff.state(comments)
+
+        # 답을 기다리는 중이면 다시 묻지 않는다 (서버 재시작·복구 순찰로 다시 들어온 경우)
+        if now["waiting"]:
+            return self._waiting(kickoff.read_questions(now["question"]))
+
+        # 답변을 받고 이어 가는 것이 아니면 착수를 시작했다고 남긴다 (소요 시간 계산의 기준)
+        if now["last"] != "answer":
+            await self.gh("add_comment", repo, number, f"{KICKOFF_STARTED}: 기획자가 이슈를 확인하고 있어요.")
+
+        step = onboarding.step_of(issue.get("body"))
+        if step == 1:
+            return await self._rules_qna(repo, number, now)
+        if step:
+            # ROADMAP·기본 문서: 틀이 할 일을 정해 두어 모델 없이 기획서를 남기고 넘긴다
+            return await self._hand_over(repo, number, DOCS_PLAN)
+
+        rules = await self.project_rules(repo)
+        # 질문은 이슈마다 한 차례, 대표가 등록한 이슈와 ROADMAP 작업에만 한다 (점검 이슈는 본문이 항목을 정해 두었다)
+        if not now["asked"] and not inspection_fix.marker_key(issue.get("body")):
+            questions = await self._ask(self.ASK, rules, self._issue_text(issue))
+            if questions:
+                await self.gh("add_comment", repo, number, kickoff.render_question_comment(questions))
+                return self._waiting(questions)
+
+        plan = await self._write_plan(rules, issue, comments)
+        if not plan:
+            return {"status": "error", "message": "기획자가 기획서를 쓰지 못했어요(모델 응답이 비어 있음).", "data": None}
+        return await self._hand_over(repo, number, plan)
+
+    async def _rules_qna(self, repo: str, number: int, now: Dict[str, Any]) -> Dict[str, Any]:
+        """규칙 문답 이슈: AGENTS.md의 빈 곳을 묻고, 답을 받았거나 물을 것이 없으면 개발로 넘긴다(문답 기록 PR은 개발 단계가 만든다)"""
+        if not now["asked"]:
+            rules = await self.project_rules(repo)
+            if not rules.strip():
+                return {"status": "error", "message": "저장소 루트에 AGENTS.md가 없어요. 먼저 올려 주세요.", "data": None}
+            questions = await self._ask(self.RULES_ASK, "", f"# AGENTS.md\n{rules}")
+            if questions:
+                intro = "프로젝트 규칙에서 확인할 것이 있어요. 대시보드의 **착수 질문**에서 보기를 골라 주세요."
+                await self.gh("add_comment", repo, number, kickoff.render_question_comment(questions, intro))
+                return self._waiting(questions)
+        await self.gh("add_comment", repo, number,
+                      f"{PLAN_HEADER}\n\n### 목표\n문답을 `AGENTS.md`의 `## 문답 기록`에 덧붙입니다.\n\n"
+                      "### 완료 기준\n- 기존 내용은 그대로 두고 문답만 추가돼 있습니다.")
+        await self.gh("replace_label_group", repo, number, "stage/", "stage/development")
+        return {"status": "success", "message": "문답 완료, 개발 단계로 이동", "data": None}
+
+    async def _ask(self, instruction: str, rules: str, text: str) -> List[Dict[str, Any]]:
+        response = await self.llm.chat(
+            [{"role": "system", "content": self.system_with_rules(instruction, rules)}, {"role": "user", "content": text}],
+            model=self.model,
+        )
+        return kickoff.parse_model_questions(response)
+
+    async def _write_plan(self, rules: str, issue: Dict[str, Any], comments: List[Dict[str, Any]]) -> str:
+        parts = [self._issue_text(issue)]
+        answers = kickoff.answers_text(comments)
+        if answers:
+            parts.append(f"# 대표의 답변 (결정 사항)\n{answers}")
+        reasons = kickoff.rework_reasons(comments)
+        if reasons:
+            # 재작업: 앞선 기획서와 돌려보낸 사유를 함께 보여 무엇이 모자랐는지 알게 한다
+            parts.append("# 재작업 사유 (반드시 반영)\n" + "\n".join(f"- {r}" for r in reasons))
+            previous = kickoff.latest_plan(comments)
+            if previous:
+                parts.append(f"# 앞선 기획서\n{previous[:TEXT_LIMIT]}")
+        response = await self.llm.chat(
+            [{"role": "system", "content": self.system_with_rules(self.PLAN, rules)}, {"role": "user", "content": "\n\n".join(parts)}],
+            model=self.model,
+        )
+        return kickoff.clean_response(response)
+
+    @staticmethod
+    def _issue_text(issue: Dict[str, Any]) -> str:
+        return f"# 이슈 #{issue.get('number')}: {issue.get('title')}\n{(issue.get('body') or '').strip()[:TEXT_LIMIT]}"
+
+    async def _hand_over(self, repo: str, number: int, plan: str) -> Dict[str, Any]:
+        """기획서를 남기고 개발로 넘긴다 (개발자는 이 코멘트를 읽는다)"""
+        await self.gh("add_comment", repo, number, f"{PLAN_HEADER}\n\n{plan}")
+        await self.gh("replace_label_group", repo, number, "stage/", "stage/development")
+        return {"status": "success", "message": "기획서를 쓰고 개발로 넘겼어요.", "data": {"plan": plan[:2000]}}
+
+    @staticmethod
+    def _waiting(questions: List[Dict[str, Any]]) -> Dict[str, Any]:
+        return {"status": "waiting", "message": f"대표에게 질문 {len(questions)}개를 하고 답을 기다리고 있어요.", "data": {"questions": questions}}
+
+    async def validate_output(self, task: Dict[str, Any], result: Dict[str, Any]) -> bool:
+        return all(key in result for key in ["status", "message"])

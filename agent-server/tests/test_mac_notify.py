@@ -39,14 +39,29 @@ from unittest.mock import AsyncMock, Mock
 
 
 @pytest.mark.asyncio
-async def test_qa_request_notifies_boss():
-    """QA 확인을 요청하면 대표에게 맥 알림을 보낸다"""
+async def test_kickoff_question_notifies_boss_once():
+    """기획자가 질문하면 대표에게 맥 알림을 보낸다 (이미 올라 있는 질문은 다시 알리지 않는다)"""
     from orchestrator import Orchestrator, Stage, Task
     orch = Orchestrator()
-    task = Task(stage=Stage.QA, issue_number=32, repo_owner="o", repo_name="CineHouse")
-    with patch("approval.get_approval_queue", return_value=Mock()), \
-         patch("websocket.manager.broadcast", new=AsyncMock()), \
-         patch.object(orch.github, "add_comment"), \
+    task = Task(stage=Stage.KICKOFF, issue_number=32, repo_owner="o", repo_name="CineHouse")
+    with patch("websocket.manager.broadcast", new=AsyncMock()), \
          patch("orchestrator.mac_notify.notify") as notify:
-        await orch._request_qa_check(task, "o/CineHouse")
-    assert notify.call_args.args[0] == "QA 확인 필요: CineHouse#32"
+        await orch._request_answer(task, "o/CineHouse", [{"question": "?"}])
+        await orch._request_answer(task, "o/CineHouse", [{"question": "?"}])
+    notify.assert_called_once()
+    assert notify.call_args.args[0] == "답변 필요: CineHouse#32"
+
+
+@pytest.mark.asyncio
+async def test_stop_for_boss_comments_notifies_and_marks_stopped():
+    """서버가 스스로 넘길 수 없으면 사유를 남기고, 맥 알림을 보내고, 멈춤 라벨을 붙인다"""
+    from orchestrator import Orchestrator
+    orch = Orchestrator()
+    with patch("websocket.manager.broadcast", new=AsyncMock()), \
+         patch.object(orch.github, "add_comment") as comment, \
+         patch.object(orch.github, "add_label") as label, \
+         patch("orchestrator.mac_notify.notify") as notify:
+        await orch._stop_for_boss("o/CineHouse", 7, "기본 브랜치 CI가 여전히 실패해요.")
+    assert "기본 브랜치 CI가 여전히 실패해요." in comment.call_args.args[2]
+    label.assert_called_once_with("o/CineHouse", 7, "status/stopped")
+    assert notify.call_args.args[0] == "대표 확인 필요: CineHouse#7"

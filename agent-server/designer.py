@@ -47,7 +47,8 @@ def reference_steps(refs: List[str]) -> str:
 
 
 def model() -> str:
-    return BaseAgent.resolve_model("DEVELOPMENT_MODEL")
+    # 디자인 기준은 기획자의 일이다 (기획자 모델을 따로 정하지 않으면 개발자와 같은 모델)
+    return BaseAgent.resolve_model("PLANNER_MODEL")
 
 
 def design_doc_task(refs: List[str]) -> str:

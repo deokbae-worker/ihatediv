@@ -153,7 +153,10 @@ class GitHubClient:
                 "body": issue.body or "",
                 "state": issue.state,
                 "repo": repo,
-                "labels": [label.name for label in issue.labels]
+                "labels": [label.name for label in issue.labels],
+                # 소요 시간 기록에 쓴다
+                "created_at": issue.created_at.isoformat() if issue.created_at else None,
+                "closed_at": issue.closed_at.isoformat() if issue.closed_at else None,
             }
         except GithubException as e:
             self._handle_github_error(e, "이슈 조회")
@@ -184,6 +187,8 @@ class GitHubClient:
                     "state": issue.state,
                     "repo": repo,
                     "labels": [label.name for label in issue.labels],
+                    # 대기 칸을 등록순으로 보여 주는 데 쓴다
+                    "created_at": issue.created_at.isoformat() if issue.created_at else None,
                     "closed_at": issue.closed_at.isoformat() if issue.closed_at else None,
                 })
                 if limit is not None and len(result) >= limit:
@@ -213,7 +218,8 @@ class GitHubClient:
         try:
             self._check_rate_limit()
             issue = self.client.get_repo(repo).get_issue(issue_number)
-            return [{"user": c.user.login if c.user else "", "body": c.body or ""} for c in issue.get_comments()]
+            return [{"user": c.user.login if c.user else "", "body": c.body or "",
+                     "created_at": c.created_at.isoformat() if c.created_at else None} for c in issue.get_comments()]
         except GithubException as e:
             self._handle_github_error(e, "코멘트 조회")
             raise
@@ -223,7 +229,9 @@ class GitHubClient:
         try:
             self._check_rate_limit()
             repo_obj = self.client.get_repo(repo, lazy=True)
-            comments = list(repo_obj.get_issue(issue_number).get_comments())[-limit:]
+            issue = repo_obj.get_issue(issue_number)
+            everything = list(issue.get_comments())
+            comments = everything[-limit:]
             prefix = f"agent/issue-{issue_number}-"
             pulls = []
             # 최근 PR 30개만 본다 (오래된 PR까지 훑으면 호출이 늘어난다)
@@ -237,6 +245,10 @@ class GitHubClient:
                     for c in comments
                 ],
                 "pulls": pulls,
+                # 소요 시간 계산용: 이슈의 생성·종료 시각과 모든 코멘트의 시각·첫 줄
+                "created_at": issue.created_at.isoformat() if issue.created_at else None,
+                "closed_at": issue.closed_at.isoformat() if issue.closed_at else None,
+                "marks": [{"created_at": c.created_at.isoformat(), "body": (c.body or "")[:120]} for c in everything],
             }
         except GithubException as e:
             self._handle_github_error(e, "이슈 진행 기록 조회")
@@ -268,6 +280,38 @@ class GitHubClient:
             return new_labels
         except GithubException as e:
             self._handle_github_error(e, "라벨 교체")
+            raise
+
+    def add_label(self, repo: str, issue_number: int, label: str) -> None:
+        """라벨 하나를 붙인다 (저장소에 없는 라벨이면 GitHub가 만든다)"""
+        try:
+            self._check_rate_limit()
+            self.client.get_repo(repo).get_issue(issue_number).add_to_labels(label)
+        except GithubException as e:
+            self._handle_github_error(e, "라벨 추가")
+            raise
+
+    def remove_label(self, repo: str, issue_number: int, label: str) -> None:
+        """라벨 하나를 뗀다 (붙어 있지 않으면 아무 일도 하지 않는다)"""
+        try:
+            self._check_rate_limit()
+            issue = self.client.get_repo(repo).get_issue(issue_number)
+            if any(l.name == label for l in issue.labels):
+                issue.remove_from_labels(label)
+        except GithubException as e:
+            self._handle_github_error(e, "라벨 제거")
+            raise
+
+    def repo_exists(self, repo: str) -> bool:
+        """저장소가 있는지 (지워진 저장소의 기록을 정리할 때 쓴다). 없다고 확인될 때만 False, 그 밖의 오류는 그대로 올린다"""
+        try:
+            self._check_rate_limit()
+            self.client.get_repo(repo)
+            return True
+        except GithubException as e:
+            if e.status == 404:
+                return False
+            self._handle_github_error(e, "저장소 조회")
             raise
 
     def set_issue_state(self, repo: str, issue_number: int, state: str) -> bool:
@@ -435,6 +479,18 @@ class GitHubClient:
             self._handle_github_error(e, "PR 정보 조회")
             raise
 
+    def commit_time(self, repo: str, sha: str) -> str:
+        """커밋 시각(ISO). 리뷰가 이 커밋 뒤에 온 것인지 가리는 기준으로 쓴다 (읽지 못하면 빈 문자열)"""
+        try:
+            self._check_rate_limit()
+            moment = self.client.get_repo(repo).get_commit(sha).commit.committer.date
+            if moment.tzinfo is None:
+                from datetime import timezone
+                moment = moment.replace(tzinfo=timezone.utc)
+            return moment.isoformat()
+        except GithubException:
+            return ""
+
     # CI 로그에서 모델에게 보여 줄 끝부분 줄 수·글자 수 (프롬프트가 너무 커지지 않게)
     LOG_TAIL_LINES = 80
     LOG_TAIL_CHARS = 6000
@@ -475,14 +531,10 @@ class GitHubClient:
             ci_states: List[str] = []
             review_states: List[str] = []
             failures: List[str] = []
-            review_skipped = False
 
             for run in commit.get_check_runs():
                 name = run.name or ""
                 is_review = "coderabbit" in name.lower()
-                # 별 10개 미만 공개 저장소는 CodeRabbit이 자동 리뷰를 건너뛴다(conclusion=skipped): PR 감시가 수동으로 요청한다
-                if is_review and run.status == "completed" and run.conclusion == "skipped":
-                    review_skipped = True
                 if run.status != "completed":
                     state = "pending"
                 elif run.conclusion in ("success", "neutral", "skipped"):
@@ -521,7 +573,6 @@ class GitHubClient:
             return {
                 "ci": summarize(ci_states),
                 "review": {"success": "done", "failure": "done"}.get(review, review),
-                "review_skipped": review_skipped,
                 "failures": failures,
             }
         except GithubException as e:
@@ -546,6 +597,42 @@ class GitHubClient:
             return result
         except GithubException as e:
             self._handle_github_error(e, "리뷰 코멘트 조회")
+            raise
+
+    def review_arrived(self, repo: str, pr_number: int, since: str, reviewer: str = "coderabbitai") -> bool:
+        """since(ISO 시각) 뒤에 이 리뷰어가 리뷰를 냈는지: 리뷰 제출, 또는 요약 코멘트를 새로 쓰거나 고쳤는지로 본다.
+        요청을 받았다는 답("Review triggered")과 한도 초과 안내는 리뷰가 아니다"""
+        try:
+            self._check_rate_limit()
+            from datetime import datetime, timezone
+            started = datetime.fromisoformat(since)
+            if started.tzinfo is None:
+                started = started.replace(tzinfo=timezone.utc)
+
+            def after(moment) -> bool:
+                if not moment:
+                    return False
+                if moment.tzinfo is None:
+                    moment = moment.replace(tzinfo=timezone.utc)
+                return moment >= started
+
+            repo_obj = self.client.get_repo(repo)
+            pr = repo_obj.get_pull(pr_number)
+            for review in pr.get_reviews():
+                login = (review.user.login if review.user else "") or ""
+                if login.lower().startswith(reviewer) and after(review.submitted_at):
+                    return True
+            for c in repo_obj.get_issue(pr_number).get_comments():
+                login = (c.user.login if c.user else "") or ""
+                body = (c.body or "").lower()
+                if not login.lower().startswith(reviewer) or not after(c.updated_at or c.created_at):
+                    continue
+                if "review triggered" in body or "rate limit" in body:
+                    continue
+                return True
+            return False
+        except GithubException as e:
+            self._handle_github_error(e, "리뷰 도착 확인")
             raise
 
     def squash_merge_pr(self, repo: str, pr_number: int, title: Optional[str] = None) -> Dict[str, Any]:

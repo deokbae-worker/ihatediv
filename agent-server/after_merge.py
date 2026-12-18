@@ -7,6 +7,7 @@ import time
 from typing import Optional
 
 import auto_qa
+import durations
 import inspection_fix
 import onboarding
 import mac_notify
@@ -20,7 +21,7 @@ logger = get_logger("orchestrator")
 
 
 class AfterMergeMixin:
-    """병합 뒤 처리 (self.github, self._move_to_qa 등 Orchestrator의 속성을 쓴다)"""
+    """병합 뒤 처리 (self.github, self._stop_for_boss 등 Orchestrator의 속성을 쓴다)"""
 
     async def fix_bot_pull(self, repo: str, pr_number: int, branch: str, reason: str = "ci") -> bool:
         """CI가 실패한 봇 PR(Dependabot 등)을 개발 에이전트가 고치고 CI 통과 뒤 병합하게 한다 (시작했으면 True)
@@ -52,7 +53,9 @@ class AfterMergeMixin:
             await progress("CI가 실패해 개발 에이전트가 고쳐요. CI가 통과하면 병합할게요.")
         agent = self.get_agent(Stage.DEVELOPMENT)
         try:
-            result = await DeliveryPipeline(self.github, self.tracked_fixer(repo, pr_number, agent.fix_pull_request), progress, None).run(repo, pr_number, pr_number, branch)
+            # 봇이 올린 PR은 CodeRabbit이 리뷰하지 않으므로 리뷰를 요청하지 않고 CI만 본다
+            result = await DeliveryPipeline(self.github, self.tracked_fixer(repo, pr_number, agent.fix_pull_request), progress, None,
+                                            use_review=False).run(repo, pr_number, pr_number, branch)
         except Exception as e:
             result = DeliveryResult(False, f"수정 중 오류가 났어요: {e}")
         if result.merged:
@@ -78,7 +81,7 @@ class AfterMergeMixin:
         job.add_done_callback(_done)
 
     async def _finish_after_merge(self, repo: str, issue_number: int, body: Optional[str]):
-        """배포가 끝난 이슈를 다음 칸으로: 온보딩이면 닫고 다음 차례, 점검 이슈는 해결이 확인되면 닫고, 아니면 QA"""
+        """병합이 끝난 이슈를 마무리한다: 온보딩이면 닫고 다음 차례, 점검 이슈는 해결이 확인되면 닫고, 중요도 높음은 자동 QA를 거친다"""
         if onboarding.step_of(body):
             await self._close_onboarding_issue(repo, issue_number, body)
             return
@@ -87,27 +90,27 @@ class AfterMergeMixin:
             try:
                 resolved = not await inspection_fix.still_present(self.github, repo, key)
             except Exception as e:
-                logger.warning(f"병합 뒤 재점검 실패 (QA로 넘김): {e}")
+                logger.warning(f"병합 뒤 재점검 실패 (대표에게 알림): {e}")
                 resolved = False
             if resolved:
                 await self._close_resolved(repo, issue_number, "병합 뒤 다시 점검해 이 항목이 해결된 것을 확인했어요.")
                 return
             # 고쳤는데도 항목이 남았으면 중요도와 관계없이 대표가 본다
-            await self._move_to_qa(repo, issue_number)
+            await self._stop_for_boss(repo, issue_number, "PR을 병합했지만 다시 점검해 보니 이 점검 항목이 아직 남아 있어요.")
             return
         # 보통·낮음은 CI 통과·병합으로 끝낸다. 높음은 자동 QA(병합 뒤 기본 브랜치 CI)로 확인한다 (2026-12-15 대표 결정)
         issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
         if QA_PRIORITY_LABEL not in issue.get("labels", []):
             await self._close_without_qa(
                 repo, issue_number, AUTO_CLOSED_HEADER,
-                "중요도가 높음이 아니라 추가 확인 없이 종료해요. 문제가 있으면 이슈를 다시 열거나 카드를 대기로 옮겨 주세요.",
+                "CI와 리뷰를 통과해 병합했어요. 문제가 있으면 카드를 착수로 옮겨 주세요.",
             )
             return
         await self._run_auto_qa(repo, issue_number)
 
     async def _run_auto_qa(self, repo: str, issue_number: int):
-        """중요도 높음 이슈의 자동 QA: 통과면 종료, 실패면 사유를 남기고 대기로(재작업), 판단할 수 없으면 대표에게"""
-        # 도는 동안 대시보드가 PR 감시(CI 대기)와 구분해 "QA 담당자가 테스트 중"으로 보인다
+        """중요도 높음 이슈의 자동 QA: 통과면 종료, 실패면 사유를 남기고 대기로(재작업), 판단할 수 없으면 멈추고 대표에게"""
+        # 도는 동안 대시보드가 PR 감시(CI 대기)와 구분해 "병합 결과를 확인하는 중"으로 보인다
         key = self.issue_key(repo, issue_number)
         self._verifying.add(key)
         try:
@@ -122,12 +125,12 @@ class AfterMergeMixin:
         except Exception as e:
             passed, detail = None, f"자동 QA를 하지 못했어요: {e}"
         if passed:
-            await self._close_without_qa(repo, issue_number, auto_qa.PASSED_HEADER, f"{detail}\n\n대표 확인 없이 종료해요.")
+            await self._close_without_qa(repo, issue_number, auto_qa.PASSED_HEADER, detail)
             return
         if passed is False:
             comments = await asyncio.to_thread(self.github.get_comments, repo, issue_number)
             if auto_qa.rework_count(comments) < auto_qa.MAX_REWORKS:
-                # 개발 에이전트가 읽는 재작업 사유 형식(↩️ 대기로 이동 / **사유:**)으로 남겨 다음 개발에 반영되게 한다
+                # 기획자와 개발자가 읽는 재작업 사유 형식(↩️ 대기로 돌려보냄 / **사유:**)으로 남겨 다시 착수할 때 반영되게 한다
                 await asyncio.to_thread(
                     self.github.add_comment, repo, issue_number,
                     f"## ↩️ 대기로 돌려보냈어요\n\n{auto_qa.FAILED_NOTE}. 자동으로 대기로 돌려보내 다시 작업할게요.\n\n**사유:** 병합 뒤 기본 브랜치 CI 실패를 고쳐 주세요.\n{detail}",
@@ -137,18 +140,16 @@ class AfterMergeMixin:
                 await self.process_stage("pending", issue_number, repo, chained=True)
                 return
             detail = f"자동 QA 실패로 {auto_qa.MAX_REWORKS}번 재작업했지만 기본 브랜치 CI가 여전히 실패해요.\n{detail}"
-        # 시간 초과·반복 실패: 대표가 본다
-        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{inspection_fix.MANUAL_HEADER}\n\n{detail}")
-        self._manual_qa.add(self.issue_key(repo, issue_number))
-        await self._move_to_qa(repo, issue_number)
+        # 시간 초과·반복 실패: 멈추고 대표가 본다
+        await self._stop_for_boss(repo, issue_number, detail)
 
     async def _handle_inspection_start(self, task: Task, repo: str) -> bool:
-        """점검 이슈의 개발 전 처리 (처리를 끝냈으면 True, 평소처럼 개발로 보낼 것이면 False)"""
+        """점검 이슈의 착수 전 처리 (처리를 끝냈으면 True, 평소처럼 착수·개발로 보낼 것이면 False)"""
         try:
             issue = await asyncio.to_thread(self.github.get_issue, repo, task.issue_number)
         except Exception as e:
-            # 이슈를 못 읽으면 판단하지 않고 평소처럼 개발로 보낸다
-            logger.warning(f"점검 이슈 확인 실패 (개발로 진행): {e}")
+            # 이슈를 못 읽으면 판단하지 않고 평소처럼 진행한다
+            logger.warning(f"점검 이슈 확인 실패 (그대로 진행): {e}")
             return False
         key = inspection_fix.marker_key(issue.get("body"))
         if not key:
@@ -161,20 +162,18 @@ class AfterMergeMixin:
             await self._close_without_qa(repo, task.issue_number, inspection_fix.HANDED_OFF_HEADER, note)
             return True
         if outcome == inspection_fix.MANUAL:
-            await asyncio.to_thread(self.github.add_comment, repo, task.issue_number, f"{inspection_fix.MANUAL_HEADER}\n\n{note}")
-            # QA 요청 안내를 "화면 확인" 대신 "조치 후 종료"로 남기도록 표시해 둔다
-            self._manual_qa.add(self.issue_key(repo, task.issue_number))
-            await self._move_to_qa(repo, task.issue_number)
+            # 사람만 할 수 있는 항목: 멈추고 대표에게 알린다 (조치한 뒤 대표가 카드를 종료로 옮긴다)
+            await self._stop_for_boss(repo, task.issue_number, note)
             return True
         return False
 
     async def _close_resolved(self, repo: str, issue_number: int, note: str):
-        """해결이 확인된 점검 이슈를 QA 없이 닫는다"""
-        await self._close_without_qa(repo, issue_number, inspection_fix.RESOLVED_HEADER, f"{note}\n\n대표 확인 없이 종료해요.")
+        """해결이 확인된 점검 이슈를 닫는다"""
+        await self._close_without_qa(repo, issue_number, inspection_fix.RESOLVED_HEADER, note)
 
     async def _close_without_qa(self, repo: str, issue_number: int, header: str, note: str):
-        """사유 코멘트를 남기고 QA 없이 종료한다 (ROADMAP 작업 이슈면 같은 계획의 다음 차례를 시작한다)"""
-        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{header}\n\n{note}")
+        """사유와 소요 시간을 코멘트로 남기고 종료한다 (ROADMAP 작업 이슈면 같은 계획의 다음 차례를 시작한다)"""
+        await asyncio.to_thread(self.github.add_comment, repo, issue_number, f"{header}\n\n{note}{await self._duration_note(repo, issue_number)}")
         await asyncio.to_thread(self.github.replace_label_group, repo, issue_number, "stage/", "stage/closed")
         await asyncio.to_thread(self.github.set_issue_state, repo, issue_number, "closed")
         await self._broadcast_stage(issue_number, repo, "closed")
@@ -183,3 +182,15 @@ class AfterMergeMixin:
             await self.start_next_plan_item(repo, closed.get("body"))
         except Exception as e:
             logger.warning(f"다음 작업 시작 실패 (복구 순찰이 이어서 시작): {e}")
+
+    async def _duration_note(self, repo: str, issue_number: int) -> str:
+        """종료 코멘트에 붙일 소요 시간 기록 (읽지 못하면 빈 문자열: 종료를 막지 않는다)"""
+        try:
+            from datetime import datetime, timezone
+            issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
+            comments = await asyncio.to_thread(self.github.get_comments, repo, issue_number)
+            line = durations.summary(durations.timeline(issue.get("created_at"), datetime.now(timezone.utc).isoformat(), comments))
+            return f"\n\n{durations.RECORD_PREFIX} {line}" if line else ""
+        except Exception as e:
+            logger.warning(f"소요 시간 기록 실패 (무시): {e}")
+            return ""

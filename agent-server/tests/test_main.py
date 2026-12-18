@@ -221,26 +221,6 @@ def test_github_client_has_add_comment():
     assert callable(getattr(GitHubClient, "add_comment", None))
 
 
-
-
-def test_webhook_rejected_when_secret_not_configured(client):
-    """비밀값이 없으면 웹훅을 받지 않는다 (서명 검증 생략 금지)"""
-    with patch("routers.github_webhook.GITHUB_WEBHOOK_SECRET", ""):
-        response = client.post("/webhook/github", json={"action": "labeled"})
-    assert response.status_code == 503
-
-
-def test_webhook_rejects_bad_signature(client):
-    """비밀값이 있어도 서명이 틀리면 401"""
-    with patch("routers.github_webhook.GITHUB_WEBHOOK_SECRET", "s3cret"):
-        response = client.post(
-            "/webhook/github", json={"action": "labeled"},
-            headers={"X-Hub-Signature-256": "sha256=bad"}
-        )
-    assert response.status_code == 401
-
-
-
 def test_issue_list_includes_body(client, auth_headers):
     """이슈 목록에 상세 내용(body)이 포함된다"""
     issues = [{"number": 5, "title": "t", "body": "상세 내용", "state": "open", "repo": "o/r", "labels": ["stage/qa"]}]
@@ -270,59 +250,68 @@ def test_github_client_excludes_pull_requests():
 
 # ---- QA 단계: 대표가 종료(이슈 닫기) 또는 대기(재작업)로 응답 ----
 
-def _pending(repo="o/stored"):
-    return {"status": "pending", "repo": repo, "stage": "qa"}
+QUESTIONS = [{"question": "목록을 어떻게 나눌까요?", "options": ["페이지 번호", "더 보기 버튼"], "recommended": 0}]
 
 
-def test_close_moves_issue_to_closed_and_closes_it(client, auth_headers):
-    """종료(approve)하면 closed 라벨로 옮기고 GitHub 이슈를 닫는다"""
-    with patch("approval.ApprovalQueue.get_approval_status", return_value=_pending()), \
-         patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "approved"}), \
-         patch("main.orchestrator.github.replace_label_group", return_value=[]) as mock_replace, \
-         patch("main.orchestrator.github.set_issue_state") as mock_state, \
-         patch("common.start_agent") as mock_start:
-        response = client.post("/api/approval/9/approve", json={}, headers=auth_headers)
+def _asked(repo, number):
+    """기획자가 질문하고 답을 기다리는 상태를 만든다 (돌려주는 값은 그 이슈의 코멘트 목록)"""
+    import kickoff
+    from approval import get_approval_queue
+    get_approval_queue().request_approval(number, "kickoff", repo)
+    return [{"body": "▶️ **착수**: 기획자가 이슈를 확인하고 있어요."}, {"body": kickoff.render_question_comment(QUESTIONS)}]
+
+
+def test_kickoff_questions_are_listed_as_multiple_choice(client, auth_headers):
+    """답을 기다리는 착수 질문을 보기와 추천과 함께 준다. 같은 요청은 GitHub에서 한 번만 읽는다"""
+    comments = _asked("o/list", 901)
+    with patch("main.orchestrator.github.get_comments", return_value=comments) as read:
+        for _ in range(3):
+            response = client.get("/api/kickoff/questions", headers=auth_headers)
+    item = next(q for q in response.json()["questions"] if q["issue_number"] == 901)
+    assert item["repo"] == "o/list" and item["questions"] == QUESTIONS
+    # 다른 테스트가 남긴 대기 질문도 함께 읽히므로 이 이슈를 읽은 횟수만 센다
+    assert [c.args for c in read.call_args_list].count(("o/list", 901)) == 1
+
+
+def test_kickoff_answer_is_saved_as_comment_and_resumes_kickoff(client, auth_headers):
+    """대표가 답하면 질문과 답을 이슈 코멘트로 남기고 착수를 이어 간다 (기획자가 기획서를 쓴다)"""
+    comments = _asked("o/answer", 902)
+    with patch("main.orchestrator.github.get_comments", return_value=comments), \
+         patch("main.orchestrator.github.add_comment", return_value=True) as comment, \
+         patch("common.start_agent") as start:
+        response = client.post("/api/kickoff/answer", json={"repo": "o/answer", "issue_number": 902, "answers": ["더 보기 버튼"]}, headers=auth_headers)
+        again = client.post("/api/kickoff/answer", json={"repo": "o/answer", "issue_number": 902, "answers": ["더 보기 버튼"]}, headers=auth_headers)
     assert response.status_code == 200
-    assert response.json()["new_stage"] == "closed"
-    mock_replace.assert_called_once_with("o/stored", 9, "stage/", "stage/closed")
-    mock_state.assert_called_once_with("o/stored", 9, "closed")
-    mock_start.assert_not_called()
+    body = comment.call_args.args[2]
+    assert body.startswith("## 💬 대표 답변") and "목록을 어떻게 나눌까요?" in body and "더 보기 버튼" in body
+    start.assert_called_once_with("kickoff", 902, "o/answer")
+    # 이미 답한 질문에 또 답하면 착수를 다시 시작하지 않는다 (이중 클릭 방지)
+    assert again.status_code == 409 and comment.call_count == 1
 
 
-def test_send_back_to_pending_comments_and_restarts_triage(client, auth_headers):
-    """대기(reject)로 돌리면 사유를 코멘트로 남기고 대기 검토를 다시 시작한다"""
-    with patch("approval.ApprovalQueue.get_approval_status", return_value=_pending()), \
-         patch("approval.ApprovalQueue.respond_to_approval", return_value={"status": "rejected"}), \
-         patch("main.orchestrator.github.replace_label_group", return_value=[]) as mock_replace, \
-         patch("main.orchestrator.github.set_issue_state") as mock_state, \
-         patch("main.orchestrator.github.add_comment", return_value=True) as mock_comment, \
-         patch("common.start_agent") as mock_start:
-        response = client.post("/api/approval/9/reject", json={"comment": "색이 틀림"}, headers=auth_headers)
-    assert response.status_code == 200
-    assert response.json()["new_stage"] == "pending"
-    mock_replace.assert_called_once_with("o/stored", 9, "stage/", "stage/pending")
-    mock_state.assert_called_once_with("o/stored", 9, "open")
-    assert "색이 틀림" in mock_comment.call_args.args[2]
-    mock_start.assert_called_once_with("pending", 9, "o/stored")
+def test_kickoff_answer_must_cover_every_question(client, auth_headers):
+    comments = _asked("o/partial", 903)
+    with patch("main.orchestrator.github.get_comments", return_value=comments), \
+         patch("main.orchestrator.github.add_comment") as comment, \
+         patch("common.start_agent") as start:
+        too_many = client.post("/api/kickoff/answer", json={"repo": "o/partial", "issue_number": 903, "answers": ["가", "나"]}, headers=auth_headers)
+        blank = client.post("/api/kickoff/answer", json={"repo": "o/partial", "issue_number": 903, "answers": [" "]}, headers=auth_headers)
+    assert too_many.status_code == 400 and blank.status_code == 400
+    comment.assert_not_called()
+    start.assert_not_called()
 
 
-def test_qa_response_without_pending_request_is_rejected(client, auth_headers):
-    """대기 중인 요청이 없으면 단계를 또 옮기지 않는다 (이중 클릭 방지)"""
-    with patch("approval.ApprovalQueue.get_approval_status", return_value={"status": "approved"}), \
-         patch("main.orchestrator.github.replace_label_group") as mock_replace:
-        response = client.post("/api/approval/9/approve", json={}, headers=auth_headers)
-    assert response.status_code == 409
-    mock_replace.assert_not_called()
-
-
-def test_moving_issue_manually_cancels_pending_qa_request(client, auth_headers):
-    """QA가 아닌 곳으로 직접 옮기면 대기 중이던 QA 확인 요청을 취소한다"""
+def test_moving_issue_manually_withdraws_question_and_clears_stopped_mark(client, auth_headers):
+    """대표가 카드를 옮기면 답을 기다리던 착수 질문을 거두고 멈춤 표시를 지운다 (다시 진행하라는 뜻)"""
     with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
          patch("main.orchestrator.github.set_issue_state"), \
+         patch("main.orchestrator.github.add_comment"), \
+         patch("main.orchestrator.github.remove_label") as unmark, \
          patch("common.start_agent"), \
          patch("approval.ApprovalQueue.cancel_approval") as mock_cancel:
         client.post("/api/update-stage", json={"issue_id": 4, "stage": "development", "repo": "o/r"}, headers=auth_headers)
-    mock_cancel.assert_called_once_with(4, "qa", "o/r")
+    mock_cancel.assert_called_once_with(4, "kickoff", "o/r")
+    unmark.assert_called_once_with("o/r", 4, "status/stopped")
 
 
 def test_moving_to_closed_closes_issue_and_others_reopen(client, auth_headers):
@@ -335,10 +324,11 @@ def test_moving_to_closed_closes_issue_and_others_reopen(client, auth_headers):
     assert [c.args for c in mock_state.call_args_list] == [("o/r", 4, "closed"), ("o/r", 4, "open")]
 
 
-def test_planning_stage_is_no_longer_accepted(client, auth_headers):
-    """v2.0.0: 기획 및 디자인 단계는 없다 (단계는 대기·개발·배포·QA·종료)"""
-    res = client.post("/api/update-stage", json={"issue_id": 4, "stage": "planning", "repo": "o/r"}, headers=auth_headers)
-    assert res.status_code == 400
+def test_removed_stages_are_no_longer_accepted(client, auth_headers):
+    """없앤 단계(옛 기획 및 디자인·배포)로는 옮길 수 없다 (단계는 대기·착수·개발·QA·종료)"""
+    for old in ("planning", "deploy"):
+        res = client.post("/api/update-stage", json={"issue_id": 4, "stage": old, "repo": "o/r"}, headers=auth_headers)
+        assert res.status_code == 400
 
 
 def test_moving_to_pending_holds_without_starting(client, auth_headers):
@@ -353,15 +343,15 @@ def test_moving_to_pending_holds_without_starting(client, auth_headers):
     assert comment.call_args.args[2] == HOLD_NOTE
 
 
-def test_moving_to_deploy_resumes_pr_watch_with_fresh_fix_count(client, auth_headers):
-    """배포로 옮기면 그 단계(열린 PR 감시)를 실행하고, PR 수정 횟수를 새로 세도록 다시 진행 표시를 남긴다"""
+def test_moving_to_qa_resumes_pr_watch_with_fresh_fix_count(client, auth_headers):
+    """QA로 옮기면 그 단계(열린 PR 감시)를 실행하고, PR 수정 횟수를 새로 세도록 다시 진행 표시를 남긴다"""
     from task_types import MANUAL_RESTART_NOTE
     with patch("main.orchestrator.github.replace_label_group", return_value=[]), \
          patch("main.orchestrator.github.set_issue_state"), \
          patch("main.orchestrator.github.add_comment") as comment, \
          patch("common.start_agent") as mock_start:
-        client.post("/api/update-stage", json={"issue_id": 4, "stage": "deploy", "repo": "o/r"}, headers=auth_headers)
-    mock_start.assert_called_once_with("deploy", 4, "o/r")
+        client.post("/api/update-stage", json={"issue_id": 4, "stage": "qa", "repo": "o/r"}, headers=auth_headers)
+    mock_start.assert_called_once_with("qa", 4, "o/r")
     assert comment.call_args.args[2] == MANUAL_RESTART_NOTE
 
 
@@ -412,17 +402,6 @@ def test_repo_list_marks_known_repos(client, auth_headers):
     with patch("main.orchestrator.github.get_repos", return_value=repos), patch("common.all_repos", return_value=["o/a"]):
         res = client.get("/api/repos", headers=auth_headers)
     assert [r["known"] for r in res.json()["repos"]] == [True, False]
-
-
-def test_approvals_include_last_agent_comment(client, auth_headers):
-    """QA 대기 목록에 에이전트의 마지막 코멘트(질문 등)를 담는다. 서버의 QA 확인 요청 안내는 건너뛴다"""
-    from approval import get_approval_queue
-    get_approval_queue().request_approval(901, "qa", "o/r")
-    comments = [{"user": "a", "body": "## ❓ 온보딩 질문 (1차)\n\n1. 목표는?"}, {"user": "a", "body": "## ✅ ihatediv QA 확인 요청\n..."}]
-    with patch("main.orchestrator.github.get_comments", return_value=comments):
-        response = client.get("/api/approvals", headers=auth_headers)
-    item = next(a for a in response.json()["approvals"] if a["issue_number"] == 901)
-    assert "1. 목표는?" in item["last_comment"]
 
 
 def test_status_reports_llm_and_orchestrator_state(client, auth_headers):

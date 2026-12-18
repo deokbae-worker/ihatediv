@@ -23,7 +23,7 @@ import local_check
 import agent_runner
 import designer
 import project_flow
-from task_types import DEPLOYED_HEADER, PAUSED_BRANCH_MARK, PAUSED_HEADER, has_header
+from task_types import PLAN_HEADER, has_header
 import mac_notify
 from logger import get_logger
 
@@ -39,19 +39,6 @@ BRIEF_RETRY = (
     "\n\n[중요] 앞선 시도에서 생각이 너무 길어져 답을 내지 못했습니다. 생각은 몇 줄로 끝내고, "
     "라이브러리는 공식 문서의 기본 예제 방식을 그대로 쓰며, 곧바로 ===FILE: 형식으로 파일 변경만 출력하세요."
 )
-
-
-class Preempted(Exception):
-    """중요도 높은 이슈에 양보하려고 구현을 멈췄다 (branch: 하던 작업을 보관한 브랜치, 보관할 것이 없었으면 빈 문자열)"""
-
-    def __init__(self, changed: List[str], branch: str = ""):
-        super().__init__("중요도 높은 이슈에 양보")
-        self.changed = changed
-        self.branch = branch
-
-
-# 양보할 때 남긴 코멘트에서 보관 브랜치 이름을 읽는 표식
-_PAUSED_BRANCH = re.compile(re.escape(PAUSED_BRANCH_MARK).replace(re.escape("{branch}"), r"(\S+)"))
 
 
 # 작업 사이 인수인계 문서와 절 이름 (다음 작업이 소스를 처음부터 다시 뒤지지 않게 하는 핵심)
@@ -126,8 +113,6 @@ class DevelopmentAgent(BaseAgent):
             context = self._issue_context(comments)
             if context:
                 templates = f"{context}\n\n{templates}".strip()
-        # 중요도 높은 이슈에 양보하며 보관해 둔 브랜치가 있으면 그 브랜치에서 이어 간다
-        paused_branch = self._paused_branch(comments)
         # 화면 작업은 브라우저 이미지에서 디자인 레퍼런스를 직접 캡처·분석하며 개발한다 (v2.0.0)
         screen = step == 0 and project_flow.is_screen_task(issue["title"])
         refs = designer.design_refs(rules) if screen else []
@@ -165,7 +150,7 @@ class DevelopmentAgent(BaseAgent):
             return {"status": "error", "message": message, "data": None}
         if step == 0 and await asyncio.to_thread(agent_runner.enabled, role):
             # 일반 작업은 OpenCode 에이전트가 직접 읽고·고치고·검사한다 (파일 전체를 한 번에 쓰게 하지 않는다)
-            agent_task = self._agent_task(issue_number, issue, context, overview, refs, resumed=bool(paused_branch))
+            agent_task = self._agent_task(issue_number, issue, context, overview, refs)
             changes = []
         elif step == 1:
             # 문답 기록은 모델이 고쳐 쓰지 않고 코멘트를 그대로 AGENTS.md 끝에 덧붙인다 (기존 내용 보존)
@@ -195,25 +180,21 @@ class DevelopmentAgent(BaseAgent):
             return {"status": "error", "message": f"정책 위반: {reason}", "data": None}
 
         token = os.getenv("GITHUB_TOKEN", "")
-        # 재작업 때 병합된 옛 브랜치를 다시 쓰지 않도록 시각을 붙여 매번 새 브랜치를 최신 기본 브랜치에서 만든다.
-        # 양보하며 보관한 브랜치가 있으면 그 브랜치에서 이어 간다
-        branch_name = paused_branch or f"agent/issue-{issue_number}-{self._slug(issue['title'])}-{time.strftime('%m%d%H%M%S')}"
+        # 재작업 때 병합된 옛 브랜치를 다시 쓰지 않도록 시각을 붙여 매번 새 브랜치를 최신 기본 브랜치에서 만든다
+        branch_name = f"agent/issue-{issue_number}-{self._slug(issue['title'])}-{time.strftime('%m%d%H%M%S')}"
 
         try:
             # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
             changed_files = await self._publish(
                 owner, name, token, branch_name, changes,
-                f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}", bool(paused_branch), system, agent_task,
+                f"feat: 이슈 #{issue_number} {self._short_title(issue['title'])}", False, system, agent_task,
                 # ROADMAP 작업 이슈면 서버가 ROADMAP 상태를 DONE으로 바꾼다
                 issue["title"] if project_flow.item_of(issue.get("body")) else "",
-                # 이어 가기면 그사이 병합된 이슈(끼어든 높음 이슈 등)와 충돌하지 않게 최신 기본 브랜치를 먼저 합친다
-                role=role, preemptible=bool(agent_task), merge_default=bool(paused_branch),
+                role=role,
                 allow_workflows=self._is_ci_task(issue["title"]),
                 # 프로젝트 설정 문서 이슈(문답·ROADMAP·기본 문서)는 문서만 바꾼다
                 docs_only=step != 0,
             )
-        except Preempted as p:
-            return await self._pause(repo, issue_number, p)
         except Exception as e:
             return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
 
@@ -243,26 +224,6 @@ class DevelopmentAgent(BaseAgent):
             },
         }
 
-    async def _pause(self, repo: str, issue_number: int, p: "Preempted") -> Dict[str, Any]:
-        """양보한 결과를 이슈에 남긴다 (보관 브랜치 표식은 다시 시작할 때 그 브랜치에서 이어 가는 데 쓴다)"""
-        kept = (f"그때까지 고친 파일 {len(p.changed)}개는 브랜치 `{p.branch}`에 보관했고, 다시 시작하면 그 브랜치에서 이어 가요.\n\n"
-                + PAUSED_BRANCH_MARK.format(branch=p.branch)) if p.branch else "아직 고친 파일이 없어 처음부터 다시 시작해요."
-        await self.gh("add_comment", repo, issue_number, f"{PAUSED_HEADER}\n\n중요도 높은 이슈를 먼저 개발하고 있어요. {kept}")
-        return {"status": "paused", "message": "중요도 높은 이슈에 양보", "data": {"branch": p.branch}}
-
-    @staticmethod
-    def _paused_branch(comments: List[Dict[str, str]]) -> str:
-        """가장 최근 양보 코멘트에 남긴 보관 브랜치 (그 뒤에 PR을 올렸거나 없으면 빈 문자열)"""
-        for c in reversed(comments):
-            body = c.get("body") or ""
-            # 양보 뒤에 PR 감시·배포가 있었으면 그 브랜치는 이미 PR이 됐다(병합되면 지워진다)
-            if body.startswith("🚚") or has_header(body, DEPLOYED_HEADER):
-                return ""
-            if body.startswith(PAUSED_HEADER):
-                m = _PAUSED_BRANCH.search(body)
-                return m.group(1) if m else ""
-        return ""
-
     @staticmethod
     def _fix_onboarding_docs(changes: List[Dict[str, Any]], step: int) -> List[Dict[str, Any]]:
         """온보딩 2·3번 결과를 규칙대로 바로잡는다: ROADMAP·DEPLOYMENT·DEVELOPMENT는 docs/ 아래, CLAUDE.md는 고정 한 줄(3번)"""
@@ -278,7 +239,7 @@ class DevelopmentAgent(BaseAgent):
 
     async def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str,
                        existing: bool, system: str = "", agent_task: str = "", roadmap_title: str = "",
-                       role: str = "developer", preemptible: bool = False, merge_default: bool = False,
+                       role: str = "developer", merge_default: bool = False,
                        allow_workflows: bool = False, docs_only: bool = False) -> List[str]:
         """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
         agent_task가 있으면 변경을 받아 적는 대신 OpenCode 에이전트가 작업 폴더 사본에서 직접 작업한다(docs/REDESIGN.md)"""
@@ -296,15 +257,7 @@ class DevelopmentAgent(BaseAgent):
                 # 옛 방식(에이전트 없음)은 충돌을 풀 주체가 없어 합치기를 취소한다 (충돌 표시가 커밋되지 않게)
                 await asyncio.to_thread(self.workspace.abort_merge, repo_path)
         if agent_task:
-            try:
-                changed = await self._run_agent(repo_path, agent_task, role, preemptible)
-            except Preempted as p:
-                # 양보: 그때까지 고친 것을 이 브랜치에 커밋·푸시해 보관한다 (PR은 올리지 않는다)
-                if not p.changed:
-                    raise
-                await asyncio.to_thread(self.workspace.commit_changes, repo_path, f"wip: {message} (중요도 높은 이슈에 양보, 이어서 함)")
-                await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
-                raise Preempted(p.changed, branch)
+            changed = await self._run_agent(repo_path, agent_task, role)
             if roadmap_title:
                 changed = sorted(set(changed) | set(self._mark_roadmap(repo_path, roadmap_title)))
         else:
@@ -337,7 +290,7 @@ class DevelopmentAgent(BaseAgent):
 
     @staticmethod
     def _agent_task(issue_number: int, issue: Dict[str, Any], context: str, overview: str = "",
-                    refs: List[str] = (), resumed: bool = False) -> str:
+                    refs: List[str] = ()) -> str:
         """에이전트에게 줄 작업 지시. {checks}는 실행 직전에 저장소 CI의 검사 명령으로 바뀐다.
         시간 대부분이 모델의 생각과 탐색이라(CineHouse 측정: 작업당 요청 50번, 생성 시간이 전체의 80%) 그 둘을 줄이는 규칙을 둔다"""
         return "\n".join([
@@ -346,10 +299,7 @@ class DevelopmentAgent(BaseAgent):
             f"## 작업: 이슈 #{issue_number} {issue['title']}",
             (issue.get("body") or "").strip(),
             "",
-            f"## 대표의 요청\n{context}" if context else "",
-            # 양보로 멈췄다가 다시 시작: 이 브랜치에는 앞서 하던 작업이 커밋돼 있다
-            "## 이어서 하기\n이 브랜치에는 앞서 하던 이 작업이 일부 커밋돼 있습니다. `git log -1 -p --stat`으로 무엇을 했는지 확인하고, "
-            "처음부터 다시 하지 말고 남은 부분만 이어서 끝내세요.\n" if resumed else "",
+            context if context else "",
             # 화면 작업: 레퍼런스를 직접 캡처·분석한 뒤 구현한다 (디자인 지시·검수 단계를 대신한다)
             "## 화면 작업: 디자인 레퍼런스를 먼저 분석하세요\n" + designer.reference_steps(list(refs))
             + "\n분석이 끝나면 그 구조(영역 배치·비율·색·글꼴·핵심 요소)와 docs/DESIGN.md를 함께 기준으로 삼아 이 작업의 화면을 구현하세요. "
@@ -406,9 +356,8 @@ class DevelopmentAgent(BaseAgent):
                          "CI 설정 자체가 원인이면 고치지 말고 요약에 그렇게 적으세요.")
         return "\n".join(lines)
 
-    async def _run_agent(self, repo_path, task: str, role: str = "developer", preemptible: bool = False) -> List[str]:
-        """OpenCode 에이전트로 작업하고 바뀐 파일 목록을 돌려준다 (아무것도 바꾸지 못하면 예외: 실패 코멘트로 남는다).
-        preemptible이면 중요도 높은 이슈가 왔을 때 멈추고 Preempted를 던진다"""
+    async def _run_agent(self, repo_path, task: str, role: str = "developer") -> List[str]:
+        """OpenCode 에이전트로 작업하고 바뀐 파일 목록을 돌려준다 (아무것도 바꾸지 못하면 예외: 실패 코멘트로 남는다)"""
         try:
             checks = local_check.ci_scripts(repo_path, local_check._scripts(repo_path)) if (repo_path / "package.json").exists() else []
         except ValueError:
@@ -416,9 +365,7 @@ class DevelopmentAgent(BaseAgent):
             checks = []
         pm = local_check.package_manager(repo_path)
         full = task.replace("{checks}", ", ".join(f"{local_check.RUN[pm]} {c}" for c in checks) or "저장소의 검사 스크립트")
-        result = await asyncio.to_thread(agent_runner.run, repo_path, full, self.model, role, preemptible)
-        if result.preempted:
-            raise Preempted(result.changed)
+        result = await asyncio.to_thread(agent_runner.run, repo_path, full, self.model, role)
         if not result.changed:
             raise RuntimeError(f"에이전트가 파일을 바꾸지 못했습니다. 실행 기록 끝부분:\n{result.summary[-1500:]}")
         return result.changed
@@ -599,7 +546,8 @@ class DevelopmentAgent(BaseAgent):
         return True
 
     # 이슈 코멘트 머리말: 옛 기획·디자인 문서(v2.0.0 전 이슈에 남은 것), 대표의 재작업 사유
-    PLAN_HEADER = "## 📋 설계 문서"
+    # 옛 기획·디자인 단계(v2.0.0 전)가 남긴 문서 머리말. 지금 기획서는 task_types.PLAN_HEADER
+    OLD_PLAN_HEADER = "## 📋 설계 문서"
     DESIGN_HEADER = "## 🎨 디자인 문서"
     REWORK_HEADER = "## ↩️ 대기로 돌려보냈어요"
     # 문서 하나를 프롬프트에 넣는 최대 글자 수 (모델 문맥을 넘지 않게)
@@ -607,19 +555,20 @@ class DevelopmentAgent(BaseAgent):
 
     @classmethod
     def _issue_context(cls, comments: List[Dict[str, str]]) -> str:
-        """이슈 코멘트에서 최신 기획·디자인 문서 전문과 지금까지의 재작업 사유를 모은다 (없으면 빈 문자열)"""
+        """이슈 코멘트에서 기획자가 쓴 최신 기획서(옛 이슈면 옛 기획·디자인 문서)와 지금까지의 재작업 사유를 모은다 (없으면 빈 문자열)"""
         bodies = [(c.get("body") or "").strip() for c in comments]
         latest = lambda header: next((b[len(header):].strip() for b in reversed(bodies) if b.startswith(header)), "")
         parts = []
-        plan, design = latest(cls.PLAN_HEADER), latest(cls.DESIGN_HEADER)
+        plan, design = latest(PLAN_HEADER) or latest(cls.OLD_PLAN_HEADER), latest(cls.DESIGN_HEADER)
         if plan:
-            parts.append(f"## 기획(설계) 문서\n{plan[:cls.DOC_LIMIT]}")
+            # 착수 단계에서 기획자가 대표 답변까지 반영해 정리한 범위다: 개발자는 이대로 구현한다
+            parts.append(f"## 기획서 (기획자가 정리함. 이 범위와 완료 기준대로 구현)\n{plan[:cls.DOC_LIMIT]}")
         if design:
             parts.append(f"## 디자인 문서\n{design[:cls.DOC_LIMIT]}")
         reasons = [b.split("**사유:**", 1)[1].strip() for b in bodies if has_header(b, cls.REWORK_HEADER) and "**사유:**" in b]
         if reasons:
-            # 대표가 QA에서 돌려보낸 이유: 이번 작업에서 반드시 고쳐야 한다
-            parts.append("## 대표의 재작업 요청 (반드시 반영)\n" + "\n".join(f"- {r}" for r in reasons))
+            # 병합 뒤 자동 QA 실패 등으로 돌려보낸 이유: 이번 작업에서 반드시 고쳐야 한다
+            parts.append("## 재작업 요청 (반드시 반영)\n" + "\n".join(f"- {r}" for r in reasons))
         return "\n\n".join(parts)
 
     # 프로젝트가 어떤 도구를 쓰는지 알려 주는 파일들 (CI 명령을 정할 근거)
