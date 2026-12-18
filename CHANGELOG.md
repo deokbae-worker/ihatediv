@@ -3,6 +3,33 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 3.0.0 - 2026-12-18
+
+BREAKING CHANGE: 단계 이름과 API가 바뀌었다. `stage/deploy`는 `stage/qa`(PR 감시·병합)로, 대표가 화면을 확인하던 옛 QA 단계와 `/api/approval*` API는 없어졌고, GitHub 웹훅(`POST /webhook/github`, `GITHUB_WEBHOOK_SECRET`)도 없앴다. 옛 `stage/planning`·`stage/deploy` 라벨은 서버가 착수·QA로 읽어 이어 간다.
+
+### 추가
+- **착수 단계와 기획자**: 단계를 대기 → 착수 → 개발 → QA → 종료로 바꿨다. 착수에서 기획자(`agents/planner.py`, `PLANNER_MODEL`)가 이슈를 확인하고, 필요한 것만 대표에게 객관식으로 묻고(이슈마다 한 차례, 3문항까지, 보기 2~4개와 추천 하나), 답을 반영한 기획서를 이슈 코멘트 `## 📋 기획서`로 남긴다. 개발자는 그 기획서대로 구현한다
+- **착수 질문 패널**: 대시보드에서 보기를 고르거나 직접 적어 답한다(`GET /api/kickoff/questions`, `POST /api/kickoff/answer`). 답을 기다리는 동안 그 이슈만 착수 칸에 머물고 다른 이슈는 계속 진행된다. 맥 알림과 비서로 알린다
+- **소요 시간**: 이슈를 종료할 때 전체와 단계별(대기·착수·답 대기·개발·QA) 소요 시간을 종료 코멘트에 남기고, 상세 창에도 보인다(`durations.py`, `issue-activity`의 `timeline`)
+- **멈춤 표시**: 서버가 스스로 넘기지 못한 이슈는 그 칸에 둔 채 `status/stopped` 라벨과 사유를 남기고 카드에 "멈춤" 배지를 보인다. 대표가 카드를 옮기면 다시 진행한다
+- 리허설 스크립트가 착수 질문에 추천 보기로 자동 답한다(`--no-auto-answer`로 끔)
+
+### 변경
+- **대기 순서**: 등록순(FIFO)이고 중요도 높음만 맨 앞에 선다. 보통과 낮음은 구분하지 않는다. 화면의 칸 안 순서도 같다
+- **QA(옛 배포)**: 모든 개발 PR에 커밋마다 `@coderabbitai review`로 리뷰를 요청하고, 리뷰를 받아야 병합한다. 10분(`DELIVERY_REVIEW_TIMEOUT_SECONDS`=600) 안에 오지 않으면 병합하지 않고 멈춘다. 서버가 만드는 초기 세팅 PR과 봇 PR은 CI만 본다
+- 같은 저장소의 다음 개발은 앞 PR이 끝날 때까지 그 개발만 미루고, 그동안 다른 이슈의 착수 등은 먼저 진행한다
+- 새 저장소의 규칙 문답도 착수 질문과 같은 객관식으로 묻는다
+- "지금 하는 일"과 비서, 현황판(작업 = 착수 + 개발 + QA)을 새 단계에 맞췄다
+
+### 제거
+- 대표가 화면을 확인하던 QA 단계와 QA 담당자, QA 대기 패널, `/api/approval*` API
+- 쓰이지 않던 GitHub 웹훅(`routers/github_webhook.py`, `webhook.py`, `GITHUB_WEBHOOK_SECRET`)과 끼어들기 잔여 코드
+
+### 수정
+- watchdog과 `start-servers.sh`가 LM Studio 서버가 꺼져 있어도 켜진 것으로 잘못 판단하던 문제("The server is not running."의 "running"에 걸림): "running on port"로 확인한다
+- 지워진 저장소가 기억 목록과 작업 폴더에 남아 복구 순찰이 계속 오류를 내던 문제: 저장소가 없으면 기록과 작업 폴더를 정리한다
+- `.env.example`에 빠져 있던 설정과 코드와 달랐던 기본값을 맞췄다
+
 ## 2.3.0 - 2026-12-17
 
 ### 변경

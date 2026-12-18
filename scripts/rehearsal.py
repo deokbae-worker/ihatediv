@@ -93,8 +93,8 @@ def report(repo: str, started: str, issues: list, outcome: str, items_goal: int)
         prev_closed = ""
         for i in items:
             cs = i["comments_list"]
-            # v2.0.0부터 개발 시작 코멘트가 없어 첫 코멘트는 PR 뒤의 배포 코멘트다. 작업은 한 번에 하나씩 돌므로
-            # 이슈가 만들어진 때와 앞 작업이 끝난 때 중 늦은 쪽을 시작으로 본다 (ISO 시각이라 문자열 비교로 충분)
+            # 작업은 한 번에 하나씩 돌므로 이슈가 만들어진 때와 앞 작업이 끝난 때 중 늦은 쪽을 시작으로 본다
+            # (ISO 시각이라 문자열 비교로 충분). 단계별 시간은 서버가 종료 코멘트에 남긴 "⏱️ 소요 시간"에 있다
             first = max(i["created_at"], prev_closed)
             prev_closed = i.get("closed_at") or prev_closed
             rounds = max([int(m.group(1)) for c in cs for m in [re.search(r"수정 (\d+)회차", c["body"])] if m] or [0])
@@ -103,6 +103,25 @@ def report(repo: str, started: str, issues: list, outcome: str, items_goal: int)
             state = "완료" if i["state"] == "closed" else f"진행 중 ({last})"
             lines.append(f"| {ITEM_RE.search(i['body']).group(2)} | #{i['number']} | {i['title'][:40]} | {took} | {rounds} | {state} |")
     return "\n".join(lines) + "\n"
+
+
+def answer_questions(repo: str, api_key: str):
+    """이 저장소의 착수 질문에 기획자 추천 보기로 답한다 (답을 기다리느라 리허설이 서지 않게)"""
+    try:
+        pending = call(f"{API}/api/kickoff/questions", api_key=api_key).get("questions", [])
+    except (urllib.error.URLError, ValueError) as e:
+        print(f"착수 질문 조회 실패(다시 시도): {e}", flush=True)
+        return
+    for item in pending:
+        if item.get("repo") != repo:
+            continue
+        answers = [q["options"][q.get("recommended", 0)] for q in item["questions"]]
+        try:
+            call(f"{API}/api/kickoff/answer", api_key=api_key, method="POST",
+                 body={"repo": repo, "issue_number": item["issue_number"], "answers": answers})
+            print(f"착수 질문 자동 답변(추천): #{item['issue_number']} {answers}", flush=True)
+        except urllib.error.URLError as e:
+            print(f"착수 답변 실패(다시 시도): {e}", flush=True)
 
 
 def cleanup(repo: str, token: str):
@@ -126,6 +145,8 @@ def main():
     parser.add_argument("--items", type=int, default=3)
     parser.add_argument("--timeout-min", type=int, default=180)
     parser.add_argument("--delete", action="store_true")
+    # 착수 질문에 사람이 답하게 두려면 이 옵션을 준다 (기본은 기획자 추천 보기로 자동 답변: 사람 없이 끝까지 돌리기 위함)
+    parser.add_argument("--no-auto-answer", action="store_true")
     args = parser.parse_args()
     token, api_key = env("GITHUB_TOKEN"), env("IHATEDIV_API_KEY")
     repo = f"{OWNER}/{args.name}"
@@ -139,6 +160,8 @@ def main():
     outcome, issues, seen = "시간 초과", [], set()
     while time.time() < deadline:
         time.sleep(30)
+        if not args.no_auto_answer:
+            answer_questions(repo, api_key)
         try:
             issues = snapshot(repo, token)
         except urllib.error.URLError as e:

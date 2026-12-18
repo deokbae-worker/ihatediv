@@ -44,7 +44,7 @@ tail -f logs/backend.log
 
 ### 서버 전용 변수 (절대 노출 금지)
 - `GITHUB_TOKEN`: GitHub API 접근 토큰
-- `GITHUB_WEBHOOK_SECRET`: 웹훅 검증 시크릿 (없으면 웹훅을 503으로 거부)
+- `PLANNER_MODEL`: 기획자 모델 (선택, 없으면 개발자와 같은 모델). `GITHUB_WEBHOOK_SECRET`은 v3.0.0에서 웹훅과 함께 없앴다(남아 있어도 무시됨)
 - `IHATEDIV_API_KEY`: `/api/*` 인증 키 (없으면 모든 API가 503)
 - `LLM_API_KEY`: LLM 서버 API 키 (로컬이므로 더미 값 사용 가능)
 
@@ -66,6 +66,6 @@ tail -f logs/backend.log
 
 ## 7. 노출 방식과 서버 관리 (2026-12-13)
 - **Tailscale Serve(tailnet 전용)**를 쓴다. Funnel(인터넷 공개)은 끈다. `./scripts/start-servers.sh start`가 `tailscale funnel reset` 후 `tailscale serve --bg 8080`을 실행한다.
-- 따라서 GitHub 웹훅은 서버에 닿지 않는다(Caddy에도 `/webhook/*` 경로가 없다). 에이전트는 대시보드에서 단계를 옮길 때 실행되고, 이후 단계는 서버가 이어서 실행한다.
+- 따라서 GitHub 웹훅은 쓰지 않는다(v3.0.0에서 코드도 없앰). 에이전트는 이슈를 등록하거나 대시보드에서 단계를 옮길 때 실행되고, 이후 단계는 서버가 이어서 실행한다.
 - 백엔드는 `uvicorn main:app`으로 뜨고 로그는 `logs/backend.log`에 쌓인다.
 - 코드를 바꾼 뒤에는 `stop` → `start`로 재기동해야 새 프런트엔드 빌드와 백엔드가 적용된다.

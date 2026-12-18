@@ -29,7 +29,8 @@ fi
 
 # LM Studio 서버: 꺼져 있으면 켠다 (모델은 에이전트가 부를 때 JIT로 올라간다)
 LMS="$HOME/.lmstudio/bin/lms"
-if [ -x "$LMS" ] && ! "$LMS" server status 2>&1 | grep -q "running"; then
+# 꺼져 있으면 "The server is not running."이라고 나오므로 "running"만 찾으면 켜진 것으로 잘못 본다 (2026-12-18 발견)
+if [ -x "$LMS" ] && ! "$LMS" server status 2>&1 | grep -q "running on port"; then
   if "$LMS" server start --port 1234 >/dev/null 2>&1; then log "LM Studio 서버를 켰습니다"; else log "LM Studio 서버를 켜지 못했습니다"; fi
 fi
 
