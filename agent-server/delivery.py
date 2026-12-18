@@ -110,6 +110,8 @@ class DeliveryPipeline:
         self.use_review = use_review
         # 리뷰를 요청한 커밋 → (요청 시각 monotonic, 요청 시각 ISO). 커밋마다 한 번만 요청한다
         self._review_requested: Dict[str, tuple] = {}
+        # 이미 리뷰를 받은 PR의 수정 커밋: 리뷰 없이 CI만 본다
+        self._review_waived: set = set()
         # 리뷰 한도로 다시 요청할 시각(monotonic)과 한도로 기다린 횟수 (커밋별)
         self._review_retry: Dict[str, float] = {}
         self._review_limit_waits: Dict[str, int] = {}
@@ -243,18 +245,24 @@ class DeliveryPipeline:
                 review_done = True
             else:
                 sha = info["head_sha"]
-                if sha not in self._review_requested:
-                    # 이 커밋이 올라온 뒤의 리뷰만 센다 (앞 커밋의 리뷰를 이 커밋의 리뷰로 보지 않게)
-                    from datetime import datetime, timezone
-                    since = await asyncio.to_thread(self.github.commit_time, repo, sha) or datetime.now(timezone.utc).isoformat()
-                    # 이미 리뷰가 와 있으면(서버를 다시 켠 뒤 이어 감시하는 PR) 또 부르지 않는다
-                    if not await asyncio.to_thread(self.github.review_arrived, repo, pr_number, since):
-                        await asyncio.to_thread(self.github.add_comment, repo, pr_number, REVIEW_REQUEST)
-                    self._review_requested[sha] = (time.monotonic(), since)
-                requested_at, since = self._review_requested[sha]
-                review_done = bool(await asyncio.to_thread(self.github.review_arrived, repo, pr_number, since))
-                if not review_done:
-                    review_done, review_missing = await self._wait_out_review_limit(repo, pr_number, sha, cfg)
+                # 리뷰는 PR당 한 번만 받는다: 앞 커밋에서 이미 받았으면 수정 커밋은 CI만 본다 (리뷰 한도를 아끼려고, 2026-12-18 대표 결정)
+                if sha not in self._review_requested and await asyncio.to_thread(self.github.pr_reviewed, repo, pr_number):
+                    self._review_waived.add(sha)
+                if sha in self._review_waived:
+                    review_done = True
+                else:
+                    if sha not in self._review_requested:
+                        # 이 커밋이 올라온 뒤의 리뷰만 센다 (앞 커밋의 리뷰를 이 커밋의 리뷰로 보지 않게)
+                        from datetime import datetime, timezone
+                        since = await asyncio.to_thread(self.github.commit_time, repo, sha) or datetime.now(timezone.utc).isoformat()
+                        # 이미 리뷰가 와 있으면(서버를 다시 켠 뒤 이어 감시하는 PR) 또 부르지 않는다
+                        if not await asyncio.to_thread(self.github.review_arrived, repo, pr_number, since):
+                            await asyncio.to_thread(self.github.add_comment, repo, pr_number, REVIEW_REQUEST)
+                        self._review_requested[sha] = (time.monotonic(), since)
+                    requested_at, since = self._review_requested[sha]
+                    review_done = bool(await asyncio.to_thread(self.github.review_arrived, repo, pr_number, since))
+                    if not review_done:
+                        review_done, review_missing = await self._wait_out_review_limit(repo, pr_number, sha, cfg)
             if ci_done and review_done:
                 return {**status, "timed_out": False, "review_missing": review_missing}
             # CI 제한 시간은 CI가 끝나지 않을 때만 본다 (CI가 끝나고 리뷰 한도가 풀리기를 기다리는 동안은 넘어가지 않게)
