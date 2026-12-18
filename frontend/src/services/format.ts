@@ -7,7 +7,7 @@ export const issueRef = (repo: string, id: number) => `${displayRepo(repo)}#${id
 // 비서 알림을 누르면 이동할 화면 위치의 id (저장소 이름의 / 는 id에 쓰지 않도록 --로 바꾼다)
 export const issueAnchor = (repo: string, id: number) => `issue-${repo.replace('/', '--')}-${id}`;
 export const repoAnchor = (repo: string) => `repo-${repo.replace('/', '--')}`;
-export const QA_ANCHOR = 'qa-panel';
+export const KICKOFF_ANCHOR = 'kickoff-panel';
 
 // 서버·GitHub 시각(UTC)을 한국 시간 "YYYY-MM-DD HH:mm"로 바꾼다 (브라우저 시간대와 상관없이 KST로 고정)
 const KST_PARTS = new Intl.DateTimeFormat('en-CA', {
@@ -27,5 +27,16 @@ export const summaryLine = (text: string) => {
   return first.replace(/^#+\s*/, '').replace(/\*\*/g, '').trim();
 };
 
-// 보드 칸(대기·개발·배포·QA·종료)의 앵커 id. 현황판 칸을 누르면 여기로 이동한다
+// 보드 칸(대기·착수·개발·QA·종료)의 앵커 id. 현황판 칸을 누르면 여기로 이동한다
 export const stageAnchor = (stage: string) => `stage-${stage}`;
+
+// 걸린 시간(초)을 "1시간 5분", "12분 30초", "40초"처럼 적는다 (서버의 종료 코멘트와 같은 형식)
+export const formatDuration = (seconds: number) => {
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) return `${hours}시간 ${minutes}분`;
+  if (minutes > 0) return secs > 0 ? `${minutes}분 ${secs}초` : `${minutes}분`;
+  return `${secs}초`;
+};

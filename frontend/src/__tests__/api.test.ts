@@ -39,9 +39,13 @@ describe('api 응답 검증', () => {
     await expect(api.updatePriority('o/r', 1, '높음')).rejects.toThrow('유효하지 않은 우선순위입니다');
   });
 
-  it('승인 대기 목록의 repo는 비어 있어도 된다', async () => {
-    mockFetch({ approvals: [{ issue_number: 1, stage: 'deploy', requested_at: 'x', repo: null }] });
-    const list = await api.getApprovals();
-    expect(list[0].issue_number).toBe(1);
+  it('착수 질문은 보기가 2개 이상인 객관식만 받는다', async () => {
+    const question = { question: '어떻게 나눌까요?', options: ['페이지 번호', '더 보기'], recommended: 1 };
+    mockFetch({ questions: [{ repo: 'o/r', issue_number: 1, requested_at: 'x', questions: [question] }] });
+    const list = await api.getKickoffQuestions();
+    expect(list[0].questions[0].options).toEqual(['페이지 번호', '더 보기']);
+
+    mockFetch({ questions: [{ repo: 'o/r', issue_number: 1, questions: [{ ...question, options: ['하나뿐'] }] }] });
+    await expect(api.getKickoffQuestions()).rejects.toThrow();
   });
 });

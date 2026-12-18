@@ -37,7 +37,7 @@ export function applyWsMessage(issues: ApiIssue[], raw: unknown): ApiIssue[] {
 }
 
 // GitHub 목록을 다시 읽어야 하는 알림: 이슈가 생기거나 단계 라벨이 바뀌었을 수 있는 경우만
-// (배포 진행·에이전트 시작·중요도 변경 등은 목록을 바꾸지 않거나 위에서 바로 적용되므로 다시 읽지 않는다)
+// (QA 진행·에이전트 시작·중요도 변경 등은 목록을 바꾸지 않거나 위에서 바로 적용되므로 다시 읽지 않는다)
 const RELOAD_TYPES = new Set(['issue_created', 'issue_updated', 'stage_changed', 'agent_finished']);
 
 /** 이 알림 뒤에 이슈 목록 전체를 다시 읽어야 하는지 */

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useModalFocus } from '../hooks/useModalFocus';
 import { api, PRIORITIES, type ApiIssue, type IssueActivity, type IssuePriority } from '../services/api';
-import { displayRepo, formatKst, issueRef, stripMarkers, summaryLine } from '../services/format';
+import { displayRepo, formatDuration, formatKst, issueRef, stripMarkers, summaryLine } from '../services/format';
 
 // PR 상태 표기
 const PR_STATE: Record<string, string> = { open: '진행 중', closed: '닫힘', merged: '병합됨' };
+// 소요 시간에 보여 줄 구간 이름 (보여 주는 순서대로). 답 대기는 기획자의 질문에 대표가 답할 때까지 기다린 시간이다
+const DURATION_LABELS: Array<[string, string]> = [['pending', '대기'], ['kickoff', '착수'], ['waiting', '답 대기'], ['development', '개발'], ['qa', 'QA']];
 
 interface IssueDetailModalProps {
   issue: ApiIssue | null;
@@ -43,6 +45,11 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
   // 서버가 넣은 숨은 표식은 빼고 사람이 읽을 내용만 보인다
   const body = stripMarkers(issue.body ?? '');
   const current = issue.priority ?? '보통';
+  const stopped = issue.stopped && issue.stage !== 'closed';
+  // 멈춘 사유: 서버가 남긴 가장 최근 경고 코멘트의 첫 줄
+  const stopReason = stopped ? activity?.comments.map(c => summaryLine(c.body)).reverse().find(line => line.startsWith('⚠️')) : undefined;
+  const timeline = activity?.timeline;
+  const spent = timeline ? DURATION_LABELS.filter(([name]) => (timeline.stages[name] ?? 0) > 0) : [];
 
   return (
     <div
@@ -88,8 +95,39 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
 
           <div>
             <span className="block text-sm text-crt-dim mb-1">단계</span>
-            <p className="text-crt-fg">{stageName}</p>
+            <p className="text-crt-fg">
+              {stageName}
+              {stopped && <span className="ml-2 text-xs px-2 py-1 border border-red-400 text-red-400">멈춤</span>}
+            </p>
+            {stopped && (
+              <p className="mt-1 text-sm text-crt-fg">
+                {stopReason ?? '서버가 스스로 다음으로 넘기지 못했습니다.'} 아래 진행 기록을 확인한 뒤 카드를 옮기면 다시 진행합니다.
+              </p>
+            )}
           </div>
+
+          {/* 소요 시간: 종료한 이슈는 종료까지 걸린 시간, 진행 중이면 지금까지의 경과 (단계별로 나눠 보인다) */}
+          {timeline && timeline.total_seconds > 0 && (
+            <div>
+              <span id="issue-detail-duration" className="block text-sm text-crt-dim mb-1">소요 시간</span>
+              <div role="group" aria-labelledby="issue-detail-duration" className="text-sm text-crt-fg">
+                <p>
+                  {timeline.closed ? '종료까지 ' : '지금까지 '}
+                  <strong>{formatDuration(timeline.total_seconds)}</strong>
+                </p>
+                {spent.length > 0 && (
+                  <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-crt-dim">
+                    {spent.map(([name, label]) => (
+                      <div key={name} className="contents">
+                        <dt>{label}</dt>
+                        <dd className="text-crt-fg">{formatDuration(timeline.stages[name])}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* 상세 내용: 외부 입력이므로 글자 그대로(줄바꿈만 유지) 보여 주고, 길면 안에서 스크롤 */}
           <div>

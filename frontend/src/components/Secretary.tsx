@@ -27,6 +27,8 @@ export function Secretary({ issues, wsDown, onNavigate }: SecretaryProps) {
   const [status, setStatus] = useState<ServerStatus | null>(null);
   // 저장소 점검 결과 (서버가 5분 동안 함께 쓰므로 30초마다 읽어도 GitHub 호출은 늘지 않는다)
   const [health, setHealth] = useState<RepoHealth | null>(null);
+  // 기획자의 착수 질문에 답을 기다리는 이슈 (긴급 알림으로 보인다)
+  const [waiting, setWaiting] = useState<Array<{ repo: string; id: number }>>([]);
   const [statusFailed, setStatusFailed] = useState(false);
   const [open, setOpen] = useState(false);
   // 알림 목록도 팝업이라 뒤로가기(모바일 뒤로가기 버튼 포함)로 닫는다
@@ -56,6 +58,12 @@ export function Secretary({ issues, wsDown, onNavigate }: SecretaryProps) {
         if (!cancelled) setHealth(h);
       } catch {
         // 점검 결과 없이 나머지 알림만 보인다
+      }
+      try {
+        const questions = await api.getKickoffQuestions();
+        if (!cancelled) setWaiting(questions.map(q => ({ repo: q.repo, id: q.issue_number })));
+      } catch {
+        // 질문 목록 없이 나머지 알림만 보인다
       }
     };
     void load();
@@ -91,7 +99,7 @@ export function Secretary({ issues, wsDown, onNavigate }: SecretaryProps) {
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [open]);
 
-  const alerts = secretaryAlerts({ issues, status, statusFailed, wsDown, now, health });
+  const alerts = secretaryAlerts({ issues, status, statusFailed, wsDown, now, health, waiting });
 
   // 알림을 누르면 패널을 닫고 해당 위치로 이동한다
   const go = (target: AlertTarget) => {

@@ -7,6 +7,7 @@ import { secretaryAlerts } from '../services/secretary';
 vi.mock('../services/api', () => ({
   api: {
     getStatus: vi.fn().mockResolvedValue({ llm: 'unhealthy', current: null, queued: [], deliveries: [] }),
+    getKickoffQuestions: vi.fn().mockResolvedValue([]),
     getRepoHealth: vi.fn().mockResolvedValue({
       checked_at: '',
       repos: [{ repo: 'deokbae-worker/movie', url: '', version: null, release: null, open_pull_count: 0, latest_pull: null, ci: 'failure', level: '심각', findings: [{ level: '심각', text: 'main 브랜치 CI 실패' }] }]
@@ -52,7 +53,7 @@ describe('secretaryAlerts', () => {
     expect(alerts[1].text).toContain('CineHouse#1의 PR 감시');
   });
 
-  it('알림마다 이동할 곳을 담는다: QA는 QA 패널, 이슈는 그 카드, 점검 심각·경고는 점검 탭의 저장소', () => {
+  it('알림마다 이동할 곳을 담는다: 답을 기다리는 질문은 착수 질문 패널, 이슈는 그 카드, 점검 심각·경고는 점검 탭의 저장소', () => {
     const health = {
       checked_at: '',
       repos: (['심각', '주의'] as const).map((level, i) => ({
@@ -60,9 +61,10 @@ describe('secretaryAlerts', () => {
         findings: [{ level, text: `항목${i}` }]
       }))
     };
-    const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'qa'), issue(1, 'development')], status: idle, health });
+    const waiting = [{ repo: 'deokbae-worker/CineHouse', id: 3 }];
+    const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'kickoff'), issue(1, 'development')], status: idle, health, waiting });
     expect(alerts.map(a => [a.kind, a.target])).toEqual([
-      ['긴급', { tab: 'status', anchor: 'qa-panel' }],
+      ['긴급', { tab: 'status', anchor: 'kickoff-panel' }],
       ['병목', { tab: 'status', anchor: 'issue-deokbae-worker--CineHouse-1' }],
       ['점검', { tab: 'inspect', anchor: 'repo-deokbae-worker--r0' }]
     ]);
@@ -94,9 +96,18 @@ describe('secretaryAlerts', () => {
     expect(none.filter(a => a.kind === '점검')).toEqual([]);
   });
 
-  it('이상을 긴급보다 먼저 알린다 (LLM 꺼짐, QA 대기, 중요도 높음)', () => {
-    const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'qa'), issue(4, 'pending', '높음')], status: { ...idle, llm: 'unhealthy' } });
+  it('이상을 긴급보다 먼저 알린다 (LLM 꺼짐, 답 대기, 중요도 높음)', () => {
+    const waiting = [{ repo: 'deokbae-worker/CineHouse', id: 3 }];
+    const alerts = secretaryAlerts({ ...base, issues: [issue(3, 'kickoff'), issue(4, 'pending', '높음')], status: { ...idle, llm: 'unhealthy' }, waiting });
     expect(alerts.map(a => a.kind)).toEqual(['이상', '긴급', '긴급']);
+    expect(alerts[1].text).toBe('기획자가 답을 기다리는 이슈 1건: CineHouse#3');
+  });
+
+  it('멈춘 이슈는 긴급으로 한 번만 알린다 (곧 자동으로 다시 시작한다는 병목 알림은 내지 않는다)', () => {
+    const stopped = { ...issue(5, 'qa'), stopped: true };
+    const alerts = secretaryAlerts({ ...base, issues: [stopped], status: idle });
+    expect(alerts.map(a => [a.kind, a.target?.anchor])).toEqual([['긴급', 'issue-deokbae-worker--CineHouse-5']]);
+    expect(alerts[0].text).toContain('멈춘 이슈 1건: CineHouse#5');
   });
 });
 

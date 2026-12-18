@@ -39,13 +39,13 @@ function Harness({ initial }: { initial: ApiIssue[] }) {
 describe('StageBoard', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('5개의 단계별 컬럼이 표시된다 (대기·개발·배포·QA·종료)', () => {
+  it('5개의 단계별 컬럼이 표시된다 (대기·착수·개발·QA·종료)', () => {
     render(<Harness initial={[]} />);
-    for (const name of ['대기', '개발', '배포', 'QA', '종료']) {
+    for (const name of ['대기', '착수', '개발', 'QA', '종료']) {
       expect(screen.getByText(name, { exact: true })).toBeInTheDocument();
     }
-    // 옛 단계 이름(10단계, 기획 및 디자인, 개발 및 배포)은 더 이상 없다
-    for (const name of ['착수', '재고', '확인', '기획 및 디자인', '개발 및 배포']) {
+    // 옛 단계 이름(10단계, 기획 및 디자인, 개발 및 배포, 배포)은 더 이상 없다
+    for (const name of ['재고', '확인', '기획 및 디자인', '개발 및 배포', '배포']) {
       expect(screen.queryByText(name)).not.toBeInTheDocument();
     }
   });
@@ -177,5 +177,22 @@ describe('StageBoard', () => {
     expect(await within(region).findByRole('link', { name: 'PR #9' })).toHaveAttribute('href', 'https://github.com/o/r/pull/9');
     expect(within(region).getByText(/병합됨/)).toBeInTheDocument();
     expect(within(region).getByText(/PR #9을 올렸습니다/)).toBeInTheDocument();
+  });
+
+  it('대기 칸은 등록순이고 중요도 높음만 맨 위다 (보통과 낮음은 구분하지 않는다)', () => {
+    const waiting: ApiIssue[] = [
+      { id: 3, title: '셋째로 등록한 보통', stage: 'pending', repo: 'o/r', priority: '보통', labels: [], created_at: '2026-12-18T03:00:00Z' },
+      { id: 1, title: '첫째로 등록한 낮음', stage: 'pending', repo: 'o/r', priority: '낮음', labels: [], created_at: '2026-12-18T01:00:00Z' },
+      { id: 4, title: '넷째로 등록한 높음', stage: 'pending', repo: 'o/r', priority: '높음', labels: [], created_at: '2026-12-18T04:00:00Z' },
+      { id: 2, title: '둘째로 등록한 보통', stage: 'pending', repo: 'o/r', priority: '보통', labels: [], created_at: '2026-12-18T02:00:00Z' }
+    ];
+    render(<Harness initial={waiting} />);
+    const titles = screen.getAllByRole('heading', { level: 4 }).map(h => h.textContent);
+    expect(titles).toEqual(['넷째로 등록한 높음', '첫째로 등록한 낮음', '둘째로 등록한 보통', '셋째로 등록한 보통']);
+  });
+
+  it('서버가 넘기지 못해 멈춘 이슈는 카드에 멈춤으로 표시한다', () => {
+    render(<Harness initial={[{ id: 5, title: '리뷰 대기', stage: 'qa', repo: 'o/r', priority: '보통', labels: [], stopped: true }, baseIssues[0]]} />);
+    expect(screen.getAllByText('멈춤')).toHaveLength(1);
   });
 });
