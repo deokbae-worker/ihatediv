@@ -600,8 +600,9 @@ class GitHubClient:
             raise
 
     def review_arrived(self, repo: str, pr_number: int, since: str, reviewer: str = "coderabbitai") -> bool:
-        """since(ISO 시각) 뒤에 이 리뷰어가 리뷰를 냈는지: 리뷰 제출, 또는 요약 코멘트를 새로 쓰거나 고쳤는지로 본다.
-        요청을 받았다는 답("Review triggered")과 한도 초과 안내는 리뷰가 아니다"""
+        """since(ISO 시각) 뒤에 이 리뷰어가 리뷰를 마쳤는지: 리뷰를 제출했거나, PR 머리 커밋의 리뷰어 검사 실행이 성공으로 끝났는지로 본다.
+        코멘트는 보지 않는다: 건너뜀 안내와 진행 중 표시도 같은 코멘트를 고쳐 쓰는 것이라 리뷰 없이 병합했다 (test-3 PR #20·#22).
+        검사 실행은 건너뛰면 skipped, 진행 중이면 미완료, 중단되면 cancelled이고 리뷰를 마쳤을 때만 success다"""
         try:
             self._check_rate_limit()
             from datetime import datetime, timezone
@@ -609,27 +610,21 @@ class GitHubClient:
             if started.tzinfo is None:
                 started = started.replace(tzinfo=timezone.utc)
 
-            def after(moment) -> bool:
-                if not moment:
-                    return False
-                if moment.tzinfo is None:
-                    moment = moment.replace(tzinfo=timezone.utc)
-                return moment >= started
-
             repo_obj = self.client.get_repo(repo)
             pr = repo_obj.get_pull(pr_number)
             for review in pr.get_reviews():
                 login = (review.user.login if review.user else "") or ""
-                if login.lower().startswith(reviewer) and after(review.submitted_at):
+                moment = review.submitted_at
+                if not login.lower().startswith(reviewer) or not moment:
+                    continue
+                if moment.tzinfo is None:
+                    moment = moment.replace(tzinfo=timezone.utc)
+                if moment >= started:
                     return True
-            for c in repo_obj.get_issue(pr_number).get_comments():
-                login = (c.user.login if c.user else "") or ""
-                body = (c.body or "").lower()
-                if not login.lower().startswith(reviewer) or not after(c.updated_at or c.created_at):
-                    continue
-                if "review triggered" in body or "rate limit" in body:
-                    continue
-                return True
+            # 검사 실행 이름은 "CodeRabbit"이다 (get_ci_status와 같은 기준)
+            for run in repo_obj.get_commit(pr.head.sha).get_check_runs():
+                if "coderabbit" in (run.name or "").lower() and run.status == "completed" and run.conclusion == "success":
+                    return True
             return False
         except GithubException as e:
             self._handle_github_error(e, "리뷰 도착 확인")

@@ -29,6 +29,8 @@ BREAKING CHANGE: 단계 이름과 API가 바뀌었다. `stage/deploy`는 `stage/
 - watchdog과 `start-servers.sh`가 LM Studio 서버가 꺼져 있어도 켜진 것으로 잘못 판단하던 문제("The server is not running."의 "running"에 걸림): "running on port"로 확인한다
 - 지워진 저장소가 기억 목록과 작업 폴더에 남아 복구 순찰이 계속 오류를 내던 문제: 저장소가 없으면 기록과 작업 폴더를 정리한다
 - `.env.example`에 빠져 있던 설정과 코드와 달랐던 기본값을 맞췄다
+- 끊긴 작업이 서버 작업 폴더에 남긴 커밋 전 변경 때문에 다음 이슈의 개발이 `git pull`에서 막히던 문제: 최신화 전에 남은 변경을 버린다(test-3 #19)
+- CodeRabbit의 "자동 리뷰 건너뜀" 안내와 리뷰 진행 중 표시를 리뷰 도착으로 봐서 리뷰 없이 병합하던 문제: 코멘트가 아니라 제출된 리뷰나 PR 머리 커밋의 `CodeRabbit` 검사 실행이 성공으로 끝났는지로 판단한다(test-3 PR #20·#22)
 
 ## 2.3.0 - 2026-12-17
 

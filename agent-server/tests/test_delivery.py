@@ -558,3 +558,47 @@ async def test_ci_failure_is_fixed_even_when_review_did_not_arrive(monkeypatch):
 
     result = await pipeline(gh, fixer).run("o/r", 1, 7, "b")
     assert result.merged and len(fixed) == 1 and gh.add_comment.call_count == 2
+
+
+def _review_client(conclusion=None, status="completed", reviews=(), comment=""):
+    """PR 머리 커밋의 CodeRabbit 검사 실행과 PR 리뷰·코멘트를 흉내 낸다 (모두 커밋 뒤의 것)"""
+    from datetime import datetime, timezone
+    when = datetime(2026, 12, 18, 4, 0, tzinfo=timezone.utc)
+    runs = [] if conclusion is None and status == "completed" else [_run("CodeRabbit", status=status, conclusion=conclusion)]
+    gh = _client_with(runs=runs)
+    gh._check_rate_limit = Mock()
+    repo = gh.client.get_repo.return_value
+    pr = repo.get_pull.return_value
+    pr.head.sha = "abc"
+    pr.get_reviews.return_value = [Mock(user=Mock(login="coderabbitai[bot]"), submitted_at=when) for _ in reviews]
+    repo.get_issue.return_value.get_comments.return_value = (
+        [Mock(user=Mock(login="coderabbitai[bot]"), body=comment, created_at=when, updated_at=when)] if comment else [])
+    return gh
+
+
+SINCE = "2026-12-18T03:56:19+00:00"
+
+
+def test_건너뜀_안내는_리뷰_도착으로_보지_않는다():
+    """별 10개 미만 저장소의 '자동 리뷰 건너뜀' 안내를 리뷰로 봐서 요청 없이 병합했다 (test-3 PR #20)"""
+    gh = _review_client(conclusion="skipped", comment="<!-- skip review by coderabbit.ai -->\nfewer than 10 stars")
+    assert gh.review_arrived("o/r", 20, SINCE) is False
+
+
+def test_리뷰가_진행_중이면_도착으로_보지_않는다():
+    """요청 뒤 CodeRabbit이 진행 상황으로 코멘트를 고쳐 쓴 것을 리뷰로 봐서 37초 만에 병합했다 (test-3 PR #22)"""
+    gh = _review_client(status="in_progress", comment="<!-- summarize by coderabbit.ai -->\n리뷰 진행 중")
+    assert gh.review_arrived("o/r", 22, SINCE) is False
+
+
+def test_코멘트만_있고_검사_결과가_없으면_도착으로_보지_않는다():
+    gh = _review_client(comment="<!-- summarize by coderabbit.ai -->\n## Walkthrough")
+    assert gh.review_arrived("o/r", 22, SINCE) is False
+
+
+def test_CodeRabbit_검사가_성공으로_끝나면_리뷰_도착이다():
+    assert _review_client(conclusion="success").review_arrived("o/r", 22, SINCE) is True
+
+
+def test_제출된_리뷰가_있으면_리뷰_도착이다():
+    assert _review_client(conclusion="skipped", reviews=(1,)).review_arrived("o/r", 22, SINCE) is True

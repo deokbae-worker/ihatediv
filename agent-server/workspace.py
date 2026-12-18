@@ -98,6 +98,9 @@ class WorkspaceManager:
             # 충돌 해결이 도중에 실패해 병합 중으로 남았으면 먼저 취소한다 (그대로 두면 checkout이 실패한다)
             if (path / ".git" / "MERGE_HEAD").exists():
                 self.abort_merge(path)
+            # 끊긴 작업이 남긴 커밋 전 변경을 버린다 (서버 전용 사본이고, 그대로 두면 pull이 막힌다. 무시 파일(node_modules 등)은 남긴다)
+            _run(["git", "reset", "--hard"], path)
+            _run(["git", "clean", "-fd"], path)
             _run(["git", "fetch", "origin"], path)
             base = self.default_branch(path)
             _run(["git", "checkout", base], path)
