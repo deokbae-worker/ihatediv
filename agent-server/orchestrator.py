@@ -106,6 +106,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         self._deliveries: Dict[str, asyncio.Task] = {}
         # PR 감시를 시작한 시각 (비서가 오래 걸리는 감시를 알린다)
         self._delivery_since: Dict[str, float] = {}
+        # 새 프로젝트 준비(뼈대·문서·디자인 기준·ROADMAP)를 진행 중인 계획 이슈 (현황에서 PR 감시와 구분해 보여 준다)
+        self._preparing: set = set()
 
         # 연쇄 실행 횟수 (저장소#이슈:단계 → 횟수). 사용자가 직접 단계를 옮기면 그 이슈의 횟수를 지운다
         self._chain_counts: Dict[str, int] = {}
@@ -134,6 +136,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             # 지금 모델이 PR을 고치는 중인 이슈 (서버 재시작 보호가 이것도 작업 중으로 본다)
             "fixing": sorted(self._fixing),
             "verifying": sorted(self._verifying),
+            "preparing": sorted(self._preparing),
             "delivery_since": dict(self._delivery_since),
             "github_remaining": self.github.remaining_requests(),
         }
@@ -280,7 +283,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             return
 
         # ROADMAP 작업은 앞 차례가 끝나야 시작한다 (복구 순찰·재시작 등 어느 경로로 와도 코드는 한 번에 하나씩)
-        if task.stage in (Stage.KICKOFF, Stage.DEVELOPMENT) and not await self._plan_item_turn_now(repo, task.issue_number):
+        if task.stage in (Stage.KICKOFF, Stage.DEVELOPMENT) and not await self._plan_item_turn_now(
+                repo, task.issue_number, kickoff=task.stage == Stage.KICKOFF):
             logger.info(f"이슈 #{task.issue_number}: 앞 작업이 끝나지 않아 미룹니다")
             return
 
@@ -360,6 +364,11 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             await asyncio.to_thread(self.github.replace_label_group, repo, task.issue_number, "stage/", "stage/qa")
             await self._broadcast_stage(task.issue_number, repo, "qa")
             self._start_delivery(task, repo, data)
+            # 리뷰를 기다리는 동안 다음 ROADMAP 작업의 착수를 미리 한다 (실패해도 QA는 그대로 진행)
+            try:
+                await self.kickoff_next_plan_item(repo, task.issue_number)
+            except Exception as e:
+                logger.warning(f"다음 작업 착수를 미리 시작하지 못했습니다 (앞 작업이 끝나면 시작): {e}")
             return
 
         await self._advance(task, repo, result)
@@ -385,7 +394,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         try:
             await asyncio.to_thread(
                 self.github.add_comment, repo, task.issue_number,
-                f"## ⚠️ {_STAGE_NAMES.get(task.stage.value, task.stage.value)} 단계를 실행하지 못했어요\n\n{message[:800]}\n\n원인을 해결한 뒤 카드를 다시 옮기면 다시 시도해요."
+                f"## ⚠️ {_STAGE_NAMES.get(task.stage.value, task.stage.value)} 단계를 실행하지 못했어요\n\n{message[:800]}\n\n원인을 해결한 뒤 상세보기의 **다시 진행** 버튼을 누르면 다시 시도해요."
             )
         except Exception as e:
             logger.warning(f"실패 안내 코멘트 실패 (무시): {e}")
@@ -484,7 +493,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             try:
                 await asyncio.to_thread(
                     self.github.add_comment, repo, issue_number,
-                    f"## ⚠️ QA를 멈췄어요\n\n{result.message}\n\nPR을 직접 확인한 뒤, 다시 진행하려면 카드를 QA(PR을 이어서 감시) 또는 착수(처음부터 다시)로 옮겨 주세요."
+                    f"## ⚠️ QA를 멈췄어요\n\n{result.message}\n\nPR을 직접 확인한 뒤 상세보기의 **다시 진행** 버튼을 누르면 PR 감시를 이어 가요. 처음부터 다시 하려면 카드를 착수로 옮겨 주세요."
                 )
             except Exception as e:
                 logger.warning(f"QA 중단 코멘트 실패 (무시): {e}")
@@ -617,11 +626,11 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             "new_stage": new_stage
         })
 
-    async def _plan_item_turn_now(self, repo: str, issue_number: int) -> bool:
-        """작업 이슈가 지금 차례인지 (작업 이슈가 아니거나 읽지 못하면 막지 않는다)"""
+    async def _plan_item_turn_now(self, repo: str, issue_number: int, kickoff: bool = False) -> bool:
+        """작업 이슈가 지금 차례인지 (작업 이슈가 아니거나 읽지 못하면 막지 않는다). 착수는 앞 차례가 QA이면 미리 할 수 있다"""
         try:
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
-            return await self.is_plan_item_turn(repo, issue.get("body"))
+            return await self.is_plan_item_turn(repo, issue.get("body"), kickoff=kickoff)
         except Exception as e:
             logger.warning(f"작업 차례 확인 실패 (막지 않고 진행): {e}")
             return True

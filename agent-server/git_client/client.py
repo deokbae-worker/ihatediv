@@ -630,6 +630,34 @@ class GitHubClient:
             self._handle_github_error(e, "리뷰 도착 확인")
             raise
 
+    def review_limit_minutes(self, repo: str, pr_number: int, since: str, reviewer: str = "coderabbitai") -> Optional[int]:
+        """since 뒤에 리뷰어가 "리뷰 한도에 걸렸다"고 안내했으면 다음 리뷰까지 남은 분을 돌려준다 (없으면 None).
+        CodeRabbit 무료 요금제는 시간당 리뷰 수가 정해져 있어, 다 쓰면 "Next included review available in 27 minutes"라고 알린다"""
+        import re
+        from datetime import datetime, timezone
+        try:
+            self._check_rate_limit()
+            started = datetime.fromisoformat(since)
+            if started.tzinfo is None:
+                started = started.replace(tzinfo=timezone.utc)
+            for c in self.client.get_repo(repo).get_issue(pr_number).get_comments():
+                login = (c.user.login if c.user else "") or ""
+                moment = c.updated_at or c.created_at
+                if moment and moment.tzinfo is None:
+                    moment = moment.replace(tzinfo=timezone.utc)
+                body = c.body or ""
+                if not login.lower().startswith(reviewer) or not moment or moment < started or "review limit reached" not in body.lower():
+                    continue
+                hours = re.search(r"available in (\d+)\s*hours?", body, re.I)
+                minutes = re.search(r"available in (?:\d+\s*hours?\s*(?:and\s*)?)?(\d+)\s*minutes?", body, re.I)
+                total = (int(hours.group(1)) * 60 if hours else 0) + (int(minutes.group(1)) if minutes else 0)
+                # 남은 시간을 읽지 못하면 한도가 보통 한 시간 단위로 풀리므로 30분으로 본다
+                return total or 30
+            return None
+        except GithubException as e:
+            self._handle_github_error(e, "리뷰 한도 확인")
+            raise
+
     def squash_merge_pr(self, repo: str, pr_number: int, title: Optional[str] = None) -> Dict[str, Any]:
         """PR을 squash로 병합하고 브랜치를 지운다. 충돌 등으로 병합할 수 없으면 사유를 돌려준다"""
         try:

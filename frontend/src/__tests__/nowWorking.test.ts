@@ -30,4 +30,10 @@ describe('describeWork', () => {
   it('아무 일도 없으면 쉬고 있다고 하고 이동할 이슈가 없다', () => {
     expect(describeWork(base)).toEqual({ text: '지금은 쉬고 있습니다.', target: null });
   });
+
+  it('새 프로젝트를 준비하는 동안은 PR 대기가 아니라 기획자의 준비로 말한다 (test-4: 디자인 기준 작성 중 PR 감시로 보였다)', () => {
+    const status = { ...base, deliveries: ['deokbae-worker/test-4#1'], preparing: ['deokbae-worker/test-4#1'] };
+    expect(describeWork(status).text).toBe('지금은 기획자가 새 프로젝트 test-4를 준비하는 중입니다.');
+    expect(describeWork(status).target).toEqual({ repo: 'deokbae-worker/test-4', id: 1 });
+  });
 });

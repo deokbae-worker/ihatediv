@@ -13,10 +13,12 @@ interface IssueDetailModalProps {
   stageName: string;
   onClose: () => void;
   onPriorityChange: (issue: ApiIssue, priority: IssuePriority) => void;
+  /** 멈춘 이슈를 그 칸에서 다시 진행한다 (같은 칸에는 끌어 놓을 수 없어서 버튼으로 한다) */
+  onResume?: (issue: ApiIssue) => void;
 }
 
 /** 이슈 상세 창: 이슈 등록 창과 같은 디자인. 내용을 확인하고 중요도를 바꾼다 (단계는 카드를 끌어서 옮긴다) */
-export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }: IssueDetailModalProps) {
+export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, onResume }: IssueDetailModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(issue !== null, dialogRef, onClose);
   // 진행 기록: 창을 열 때 읽어 이슈 키와 함께 둔다 (다른 이슈 기록이 잠깐 보이지 않도록 키가 같을 때만 쓴다)
@@ -100,9 +102,20 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange }
               {stopped && <span className="ml-2 text-xs px-2 py-1 border border-red-400 text-red-400">멈춤</span>}
             </p>
             {stopped && (
-              <p className="mt-1 text-sm text-crt-fg">
-                {stopReason ?? '서버가 스스로 다음으로 넘기지 못했습니다.'} 아래 진행 기록을 확인한 뒤 카드를 옮기면 다시 진행합니다.
-              </p>
+              <>
+                <p className="mt-1 text-sm text-crt-fg">
+                  {stopReason ?? '서버가 스스로 다음으로 넘기지 못했습니다.'} 아래 진행 기록을 확인한 뒤 다시 진행을 누르면 이 단계부터 이어 갑니다.
+                </p>
+                {onResume && (
+                  <button
+                    type="button"
+                    onClick={() => onResume(issue)}
+                    className="mt-2 min-h-[44px] border-2 border-crt-line bg-crt-fg/20 px-4 py-1 hover:bg-crt-fg/30"
+                  >
+                    다시 진행
+                  </button>
+                )}
+              </>
             )}
           </div>
 

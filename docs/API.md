@@ -296,7 +296,7 @@ GitHub API 연결 상태 및 rate limit 정보 확인
 ```json
 {"llm": "healthy", "current": {"repo": "owner/repo", "issue": 1, "stage": "development", "started_at": 1797203558.0, "step": null}, "queued": ["owner/repo#1"], "deliveries": ["owner/repo#3"], "fixing": ["owner/repo#3"]}
 ```
-`current.step`은 v2.0.0부터 항상 `null`이다(옛 기획·디자인 단계의 문서 구분), `current.stage`는 `kickoff`(기획자) 또는 `development`(개발자)이고, `fixing`은 모델이 PR을 고치는 중인 이슈, `verifying`은 병합 뒤 자동 QA(기본 브랜치 CI 확인) 중인 이슈다.
+`current.step`은 v2.0.0부터 항상 `null`이다(옛 기획·디자인 단계의 문서 구분), `current.stage`는 `kickoff`(기획자) 또는 `development`(개발자)이고, `fixing`은 모델이 PR을 고치는 중인 이슈, `verifying`은 병합 뒤 자동 QA(기본 브랜치 CI 확인) 중인 이슈, `preparing`은 새 프로젝트 준비(뼈대·디자인 기준·ROADMAP)를 진행 중인 계획 이슈다(v3.2.0, `deliveries`에도 들어 있다). 같은 단계로 `POST /api/update-stage`를 보내면 멈춘 이슈를 그 단계부터 다시 진행한다(상세 창의 다시 진행 버튼).
 - `llm`: LM Studio 상태(`healthy`가 아니면 비서가 이상으로 알림)
 - `current`: 지금 실행 중인 작업(없으면 `null`), `started_at`은 유닉스 초
 - `queued`: 줄 서 있는 이슈, `deliveries`: PR 감시(CI·리뷰 반영·병합) 중인 이슈. 둘 다 `owner/repo#번호`

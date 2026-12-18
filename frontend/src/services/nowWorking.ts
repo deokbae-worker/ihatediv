@@ -1,5 +1,5 @@
 import type { ServerStatus } from './api';
-import { issueRef } from './format';
+import { displayRepo, issueRef } from './format';
 
 /** 현황판 아래 "지금 하는 일" 한 줄과, 누르면 이동할 이슈 */
 export interface WorkLine {
@@ -32,8 +32,13 @@ export function describeWork(status: ServerStatus): WorkLine {
   if (fixing) return line('개발자', fixing, '작업');
   const verifying = (status.verifying ?? []).map(parseKey).find(Boolean);
   if (verifying) return { text: `지금은 ${issueRef(verifying.repo, verifying.id)}의 병합 결과를 확인하는 중입니다.`, target: verifying };
-  const verifyingKeys = new Set(status.verifying ?? []);
-  const watching = status.deliveries.filter(k => !verifyingKeys.has(k)).map(parseKey).find(Boolean);
+  // 새 프로젝트 준비(디자인 기준·ROADMAP 작성 등)는 기획자 모델이 하는 일이라 PR 대기와 구분해 말한다
+  const preparing = (status.preparing ?? []).map(parseKey).find(Boolean);
+  if (preparing) {
+    return { text: `지금은 기획자가 새 프로젝트 ${displayRepo(preparing.repo)}를 준비하는 중입니다.`, target: preparing };
+  }
+  const skipKeys = new Set([...(status.verifying ?? []), ...(status.preparing ?? [])]);
+  const watching = status.deliveries.filter(k => !skipKeys.has(k)).map(parseKey).find(Boolean);
   if (watching) {
     return { text: `지금은 개발자가 ${issueRef(watching.repo, watching.id)}의 CI와 리뷰 결과를 기다리는 중입니다.`, target: watching };
   }

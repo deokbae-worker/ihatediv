@@ -49,6 +49,8 @@ NO_CI_REQUEST = (
 
 # 리뷰 요청 코멘트: 별 10개 미만 공개 저장소는 CodeRabbit이 자동으로 리뷰하지 않아 커밋마다 직접 부른다
 REVIEW_REQUEST = "@coderabbitai review"
+# 리뷰 한도로 기다렸다 다시 요청하는 최대 횟수 (커밋 하나에, 그 뒤에도 없으면 제한 시간 뒤 멈춘다)
+MAX_REVIEW_LIMIT_WAITS = 3
 
 
 # CodeRabbit 인라인 지적의 심각도 (아이콘 뒤 첫 단어: Critical·Major·Minor·Trivial 등)
@@ -108,6 +110,9 @@ class DeliveryPipeline:
         self.use_review = use_review
         # 리뷰를 요청한 커밋 → (요청 시각 monotonic, 요청 시각 ISO). 커밋마다 한 번만 요청한다
         self._review_requested: Dict[str, tuple] = {}
+        # 리뷰 한도로 다시 요청할 시각(monotonic)과 한도로 기다린 횟수 (커밋별)
+        self._review_retry: Dict[str, float] = {}
+        self._review_limit_waits: Dict[str, int] = {}
         self.fixer = fixer
         self._progress = progress
         self._is_active = is_active
@@ -192,7 +197,7 @@ class DeliveryPipeline:
                 return DeliveryResult(
                     False,
                     f"CodeRabbit 리뷰를 요청했지만 {minutes}분 안에 오지 않아 병합하지 않았어요. "
-                    "CodeRabbit 한도(시간당 리뷰 횟수)나 설치 상태를 확인한 뒤 카드를 QA로 다시 옮겨 주세요",
+                    "CodeRabbit 설치 상태를 확인한 뒤 상세보기의 **다시 진행** 버튼을 눌러 주세요",
                     round_no,
                 )
 
@@ -248,13 +253,41 @@ class DeliveryPipeline:
                     self._review_requested[sha] = (time.monotonic(), since)
                 requested_at, since = self._review_requested[sha]
                 review_done = bool(await asyncio.to_thread(self.github.review_arrived, repo, pr_number, since))
-                if not review_done and time.monotonic() - requested_at >= cfg["review_timeout"]:
-                    review_done = review_missing = True
+                if not review_done:
+                    review_done, review_missing = await self._wait_out_review_limit(repo, pr_number, sha, cfg)
             if ci_done and review_done:
                 return {**status, "timed_out": False, "review_missing": review_missing}
-            if elapsed >= cfg["ci_timeout"]:
+            # CI 제한 시간은 CI가 끝나지 않을 때만 본다 (CI가 끝나고 리뷰 한도가 풀리기를 기다리는 동안은 넘어가지 않게)
+            if not ci_done and elapsed >= cfg["ci_timeout"]:
                 return {**status, "timed_out": True}
             await self._sleep(cfg["poll"])
+
+    async def _wait_out_review_limit(self, repo: str, pr_number: int, sha: str, cfg: Dict[str, Any]) -> tuple:
+        """리뷰가 아직 없을 때: CodeRabbit 한도 안내가 있으면 안내된 시각이 지난 뒤 다시 요청하고 기다린다 (test-4 #10).
+        한도 안내 없이 제한 시간이 지나면 (끝남, 리뷰 없음)을 돌려준다. 그 밖에는 (안 끝남, False)"""
+        from datetime import datetime, timezone
+        requested_at, since = self._review_requested[sha]
+        retry_at = self._review_retry.get(sha)
+        if retry_at is None:
+            minutes = await asyncio.to_thread(self.github.review_limit_minutes, repo, pr_number, since)
+            if minutes is not None and self._review_limit_waits.get(sha, 0) < MAX_REVIEW_LIMIT_WAITS:
+                # 안내된 시각에 1분 여유를 두고 다시 요청한다
+                self._review_retry[sha] = time.monotonic() + (minutes + 1) * 60
+                self._review_limit_waits[sha] = self._review_limit_waits.get(sha, 0) + 1
+                logger.info(f"PR #{pr_number}: CodeRabbit 리뷰 한도, {minutes}분 뒤 다시 요청")
+                await self._say(f"CodeRabbit 리뷰 한도에 걸려 {minutes}분 뒤에 다시 요청할게요(멈추지 않고 기다려요).")
+                return False, False
+        elif time.monotonic() >= retry_at:
+            # 한도가 풀렸다: 다시 요청하고, 제한 시간은 이 요청부터 다시 센다
+            await asyncio.to_thread(self.github.add_comment, repo, pr_number, REVIEW_REQUEST)
+            self._review_retry.pop(sha, None)
+            self._review_requested[sha] = (time.monotonic(), datetime.now(timezone.utc).isoformat())
+            return False, False
+        else:
+            return False, False
+        if time.monotonic() - requested_at >= cfg["review_timeout"]:
+            return True, True
+        return False, False
 
     async def _merge(self, repo: str, pr_number: int, round_no: int) -> DeliveryResult:
         """병합한다 (GitHub가 병합 가능 여부를 계산하는 중이면 잠깐 기다린다)"""

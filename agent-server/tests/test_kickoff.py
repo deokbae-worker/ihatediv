@@ -17,7 +17,7 @@ def test_model_questions_are_limited_and_cleaned():
     got = kickoff.parse_model_questions(raw)
     assert [q["question"] for q in got] == ["A?", "B?", "C?"]
     assert got[0]["options"] == ["1", "2", "3", "4"] and got[0]["recommended"] == 0
-    assert got[1]["options"] == ["x", "y"] and got[1]["recommended"] == 1
+    assert got[1]["options"] == ["y", "x"] and got[1]["recommended"] == 0  # 추천 보기를 맨 앞으로
 
 
 def test_no_questions_when_model_says_none_or_breaks_format():
@@ -60,3 +60,22 @@ def test_answer_comment_pairs_question_with_answer():
     body = kickoff.render_answer_comment(Q, [" 직접 적은 답 "])
     assert body.startswith(ANSWER_HEADER) and "1. 목록을 어떻게 나눌까요?" in body and "- 답: 직접 적은 답" in body
     assert "목록을 어떻게 나눌까요?" in kickoff.answers_text([{"body": body}])
+
+
+def test_대표_답변을_AGENTS_md에_한_번만_쌓는다(tmp_path):
+    """답한 결정을 저장소 규칙에 남겨 다음 이슈에서 같은 종류를 다시 묻지 않게 한다 (test-4: 질문 5개가 모두 프로젝트 전체 결정이었다)"""
+    (tmp_path / "AGENTS.md").write_text("# 규칙\n")
+    answers = "1. 다크 모드?\n   - 답: 라이트만"
+    assert kickoff.record_decisions(tmp_path, 10, "디자인 시스템", answers) == ["AGENTS.md"]
+    assert kickoff.record_decisions(tmp_path, 10, "디자인 시스템", answers) == []
+    kickoff.record_decisions(tmp_path, 11, "데이터 계층", "1. 도메인?\n   - 답: 상품")
+    text = (tmp_path / "AGENTS.md").read_text()
+    assert text.count(kickoff.DECISIONS_HEADER) == 1
+    assert "### #10 디자인 시스템" in text and "답: 라이트만" in text and "### #11 데이터 계층" in text
+    assert kickoff.record_decisions(tmp_path, 12, "x", "") == []
+
+
+def test_추천_보기는_맨_앞으로_옮긴다():
+    """대표가 추천을 가장 먼저 보게 한다 (2026-12-18 대표 요청)"""
+    q = kickoff.parse_model_questions('[{"question": "범위?", "options": ["A", "B", "C"], "recommended": 2}]')
+    assert q == [{"question": "범위?", "options": ["C", "A", "B"], "recommended": 0}]

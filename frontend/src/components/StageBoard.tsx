@@ -217,6 +217,22 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
     }
   };
 
+  // 멈춘 이슈를 그 칸에서 다시 진행: 같은 단계로 다시 요청하면 서버가 멈춤 표시를 지우고 그 단계를 실행한다 (QA면 PR 감시를 이어 감)
+  const resumeIssue = async (issue: Issue) => {
+    setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, stopped: false } : i)));
+    markSaving(issueKey(issue), true);
+    try {
+      await api.updateStage(issue.repo, issue.id, issue.stage);
+      setFeedback({ type: 'success', message: `${issueRef(issue.repo, issue.id)}을(를) 다시 진행합니다.` });
+    } catch (error) {
+      setIssues(prev => prev.map(i => (issueKey(i) === issueKey(issue) ? { ...i, stopped: true } : i)));
+      setFeedback({ type: 'error', message: '다시 진행하지 못했습니다. 다시 시도해주세요.' });
+      console.error('다시 진행 실패:', error);
+    } finally {
+      markSaving(issueKey(issue), false);
+    }
+  };
+
   // 중요도 변경
   const changePriority = async (issue: Issue, priority: IssuePriority) => {
     const oldPriority = issue.priority;
@@ -296,6 +312,7 @@ export function StageBoard({ issues, setIssues, onIssueClick }: StageBoardProps)
               stageName={STAGE_NAMES[openIssue?.stage ?? ''] ?? ''}
               onClose={() => setOpenKey(null)}
               onPriorityChange={(issue, priority) => void changePriority(issue, priority)}
+              onResume={issue => void resumeIssue(issue)}
             />
 
             {/* 피드백 토스트 (3초 후 자동 사라짐): 이슈 등록 버튼과 같은 높이·테두리·배경으로 맞춘다 */}

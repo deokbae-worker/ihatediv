@@ -33,6 +33,8 @@ def make_github(ci_states, feedback_rounds=None, merge=None, review=(False, True
     arrived = list(review)
     gh.review_arrived = Mock(side_effect=lambda *a, **k: arrived.pop(0) if len(arrived) > 1 else arrived[0])
     gh.commit_time = Mock(return_value="2026-12-18T00:00:00+00:00")
+    # 기본은 CodeRabbit 한도 안내가 없음
+    gh.review_limit_minutes = Mock(return_value=None)
     return gh
 
 
@@ -602,3 +604,44 @@ def test_CodeRabbit_검사가_성공으로_끝나면_리뷰_도착이다():
 
 def test_제출된_리뷰가_있으면_리뷰_도착이다():
     assert _review_client(conclusion="skipped", reviews=(1,)).review_arrived("o/r", 22, SINCE) is True
+
+
+@pytest.mark.asyncio
+async def test_리뷰_한도에_걸리면_안내된_시각까지_기다렸다가_다시_요청한다(monkeypatch):
+    """CodeRabbit이 "N분 뒤 다음 리뷰 가능"이라고 하면 멈추지 않고 그때 다시 요청한다 (test-4 #10: 한도로 멈춰 대표가 손으로 재개했다)"""
+    import delivery
+    monkeypatch.setenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "900")
+    clock = [0.0]
+    monkeypatch.setattr(delivery.time, "monotonic", lambda: clock[0])
+
+    async def tick(_seconds):
+        clock[0] += 60  # 감시 한 바퀴에 1분이 지난 것으로 본다
+
+    gh = make_github([OK], review=(False,))
+    limit = [27]
+    gh.review_limit_minutes = Mock(side_effect=lambda *a, **k: limit[0])
+
+    def arrived(*a, **k):
+        # 다시 요청한 뒤(두 번째 요청 코멘트)부터 리뷰가 온다
+        return gh.add_comment.call_count >= 2
+    gh.review_arrived = Mock(side_effect=arrived)
+    original = gh.add_comment
+
+    def comment(*a, **k):
+        if gh.add_comment.call_count >= 2:
+            limit[0] = None  # 다시 요청하면 한도 안내는 옛것이 된다
+        return original(*a, **k)
+    gh.add_comment = Mock(side_effect=comment)
+
+    result = await DeliveryPipeline(gh, AsyncMock(return_value=True), sleep=tick).run("o/r", 1, 7, "b")
+    assert result.merged
+    assert gh.add_comment.call_count == 2  # 처음 요청 + 한도가 풀린 뒤 다시 요청
+    assert clock[0] >= 27 * 60  # 안내된 시각이 지나기 전에는 다시 요청하지 않았다
+
+
+def test_한도_안내에서_남은_분을_읽는다():
+    gh = _review_client(comment="> [!WARNING]\n> ## Review limit reached\n> **Next included review available in 27 minutes.**")
+    assert gh.review_limit_minutes("o/r", 16, SINCE) == 27
+    assert _review_client(comment="<!-- summarize by coderabbit.ai -->").review_limit_minutes("o/r", 16, SINCE) is None
+    hours = _review_client(comment="## Review limit reached\nNext included review available in 1 hour and 5 minutes.")
+    assert hours.review_limit_minutes("o/r", 16, SINCE) == 65

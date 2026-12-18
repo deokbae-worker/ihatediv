@@ -23,6 +23,7 @@ import local_check
 import agent_runner
 import designer
 import project_flow
+import kickoff
 from task_types import PLAN_HEADER, has_header
 import mac_notify
 from logger import get_logger
@@ -194,6 +195,8 @@ class DevelopmentAgent(BaseAgent):
                 allow_workflows=self._is_ci_task(issue["title"]),
                 # 프로젝트 설정 문서 이슈(문답·ROADMAP·기본 문서)는 문서만 바꾼다
                 docs_only=step != 0,
+                # 착수에서 받은 대표 답변 (이슈 번호, 제목, 답변)
+                decisions=(issue_number, issue["title"], kickoff.answers_text(comments)) if step == 0 and kickoff.answers_text(comments) else (),
             )
         except Exception as e:
             return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
@@ -240,7 +243,7 @@ class DevelopmentAgent(BaseAgent):
     async def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str,
                        existing: bool, system: str = "", agent_task: str = "", roadmap_title: str = "",
                        role: str = "developer", merge_default: bool = False,
-                       allow_workflows: bool = False, docs_only: bool = False) -> List[str]:
+                       allow_workflows: bool = False, docs_only: bool = False, decisions: tuple = ()) -> List[str]:
         """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
         agent_task가 있으면 변경을 받아 적는 대신 OpenCode 에이전트가 작업 폴더 사본에서 직접 작업한다(docs/REDESIGN.md)"""
         # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
@@ -271,6 +274,9 @@ class DevelopmentAgent(BaseAgent):
             # CI와 상관없는 작업이 워크플로를 고치면 되돌린다: 모델이 CI 설정을 깨뜨리면 수정 3번을 헛돌고 멈춘다 (test-web #5)
             changed = await asyncio.to_thread(self._revert_paths, repo_path, changed,
                                               lambda p: p.startswith(".github/workflows/"), "CI와 상관없는 작업이 워크플로를 바꿔")
+        if decisions:
+            # 대표 답변을 AGENTS.md에 쌓아 같은 PR로 올린다 (다음 이슈부터 같은 종류를 다시 묻지 않게, 리뷰도 한 번에)
+            changed = sorted(set(changed) | set(await asyncio.to_thread(kickoff.record_decisions, repo_path, *decisions)))
         await asyncio.to_thread(self.workspace.commit_changes, repo_path, message)
         await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
         return changed

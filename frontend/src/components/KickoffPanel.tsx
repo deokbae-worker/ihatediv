@@ -99,7 +99,8 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
 
   return (
     <section id={KICKOFF_ANCHOR} tabIndex={-1} className="px-4 sm:px-6 lg:px-8" aria-label="착수 질문">
-      <div className="border-2 border-crt-line p-4">
+      {/* 모바일은 테두리 안 여백을 줄인다: 테두리가 세 겹 겹쳐 보기 칸이 좁아졌다 (test-4) */}
+      <div className="border-2 border-crt-line p-3 sm:p-4">
         <h2 className="text-base font-semibold">착수 질문 ({pending.length})</h2>
         {pending.length > 0 && (
           <p className="mt-1 mb-4 text-sm text-crt-dim">기획자가 개발 전에 확인할 것을 물었습니다. 보기를 고르면 그대로 기획서에 반영됩니다.</p>
@@ -108,7 +109,8 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
           {pending.map(item => {
             const key = keyOf(item);
             return (
-              <li key={key} className="border border-crt-line p-4">
+              // 모바일은 이슈 묶음 테두리 대신 위쪽 선으로만 나눈다 (겹 테두리를 줄여 글이 들어갈 폭을 늘림)
+              <li key={key} className="border-t border-crt-line pt-4 sm:border sm:p-4">
                 <form
                   onSubmit={e => {
                     e.preventDefault();
@@ -132,7 +134,8 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
                         <legend className="mb-2 text-sm leading-relaxed">
                           {i + 1}. {q.question}
                         </legend>
-                        {q.options.map((option, n) => (
+                        {/* 추천 보기를 맨 앞에 보인다 (고른 값은 원래 보기 번호 그대로) */}
+                        {q.options.map((option, n) => ({ option, n })).sort((a, b) => Number(b.n === q.recommended) - Number(a.n === q.recommended)).map(({ option, n }) => (
                           <label key={option} className="flex min-h-[44px] cursor-pointer items-center gap-3 border border-crt-line px-3 py-2 text-sm has-[:checked]:border-crt-fg has-[:checked]:bg-crt-fg/20">
                             <input
                               type="radio"
@@ -141,11 +144,12 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
                               onChange={() => choose(item, i, n)}
                               className="accent-current"
                             />
-                            <span className="flex-1">{option}</span>
+                            <span className="min-w-0 flex-1 break-words">{option}</span>
                             {n === q.recommended && <span className="shrink-0 border border-crt-line px-1 text-xs text-crt-dim">추천</span>}
                           </label>
                         ))}
-                        <label className="flex min-h-[44px] cursor-pointer items-center gap-3 border border-crt-line px-3 py-2 text-sm has-[:checked]:border-crt-fg has-[:checked]:bg-crt-fg/20">
+                        {/* 좁은 화면에서는 입력 칸을 다음 줄 전체 폭으로 내린다 (한 줄에 두면 칸이 너무 좁아졌다) */}
+                        <label className="flex min-h-[44px] cursor-pointer flex-wrap items-center gap-x-3 gap-y-2 border border-crt-line px-3 py-2 text-sm has-[:checked]:border-crt-fg has-[:checked]:bg-crt-fg/20">
                           <input
                             type="radio"
                             name={group}
@@ -175,7 +179,7 @@ export function KickoffPanel({ onOpenIssue }: KickoffPanelProps) {
                               });
                               setInvalid(null);
                             }}
-                            className="min-w-0 flex-1 border-b-2 border-crt-line bg-transparent px-1 py-1"
+                            className="min-w-0 basis-full border-b-2 border-crt-line bg-transparent px-1 py-1 sm:basis-auto sm:flex-1"
                           />
                         </label>
                         {bad && (

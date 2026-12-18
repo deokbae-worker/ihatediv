@@ -518,3 +518,45 @@ def test_plan_items_take_only_mvp_phases():
     titles = [t for t, _ in pf.plan_items(md)]
     assert any("메인 화면" in t for t in titles)
     assert not any("성능" in t for t in titles)
+
+
+@pytest.mark.asyncio
+async def test_앞_작업이_QA에_들어가면_다음_작업의_착수를_미리_시작한다():
+    """리뷰를 기다리는 동안 모델이 놀지 않게 다음 작업의 질문·기획서를 미리 한다 (test-4: QA 동안 착수가 멈춰 있었다).
+    개발은 지금처럼 앞 작업이 끝난 뒤 시작한다"""
+    orch = Orchestrator()
+    gh = Mock(
+        get_issue=Mock(return_value=_item(10, 1, "qa")),
+        get_issues=Mock(return_value=[_item(10, 1, "qa"), _item(11, 2), _item(12, 3)]),
+    )
+    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch.kickoff_next_plan_item("o/r", 10)
+    process.assert_awaited_once_with("kickoff", 11, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_다음_작업이_이미_착수를_지났으면_미리_시작하지_않는다():
+    orch = Orchestrator()
+    gh = Mock(
+        get_issue=Mock(return_value=_item(10, 1, "qa")),
+        get_issues=Mock(return_value=[_item(10, 1, "qa"), _item(11, 2, "development")]),
+    )
+    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch.kickoff_next_plan_item("o/r", 10)
+        # 계획 작업이 아닌 이슈는 아무것도 하지 않는다
+        gh.get_issue.return_value = {"number": 3, "body": "일반 이슈", "labels": ["stage/qa"]}
+        await orch.kickoff_next_plan_item("o/r", 3)
+    process.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_착수는_앞_차례가_QA이면_차례로_보지만_개발은_아니다():
+    orch = Orchestrator()
+    earlier = {"number": 10, "state": "open", "body": "<!-- plan-item: parent=5 order=1 -->", "labels": ["stage/qa"]}
+    gh = Mock(get_issues=Mock(return_value=[earlier]), get_issue=Mock(return_value=earlier))
+    body = "<!-- plan-item: parent=5 order=2 -->"
+    with patch.object(orch, "github", gh):
+        assert await orch.is_plan_item_turn("o/r", body, kickoff=True) is True
+        assert await orch.is_plan_item_turn("o/r", body) is False
+        earlier["labels"] = ["stage/development"]
+        assert await orch.is_plan_item_turn("o/r", body, kickoff=True) is False

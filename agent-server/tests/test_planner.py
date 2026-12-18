@@ -139,3 +139,23 @@ def test_planner_model_falls_back_to_developer_model(monkeypatch):
     assert PlannerAgent(Mock(), Mock()).model == "qwen-dev"
     monkeypatch.setenv("PLANNER_MODEL", "planner-x")
     assert PlannerAgent(Mock(), Mock()).model == "planner-x"
+
+
+@pytest.mark.asyncio
+async def test_기획자는_같은_계획의_앞선_결정을_규칙과_함께_본다():
+    """앞 작업에서 대표가 정한 것은 아직 병합 전이어도 다시 묻지 않게 함께 보여 준다 (test-4)"""
+    from agents.planner import PlannerAgent
+    agent = PlannerAgent.__new__(PlannerAgent)
+    issues = [
+        {"number": 9, "title": "기반 설정", "body": "<!-- plan-item: parent=1 order=1 -->"},
+        {"number": 10, "title": "디자인 시스템", "body": "<!-- plan-item: parent=1 order=2 -->"},
+        {"number": 3, "title": "다른 이슈", "body": ""},
+    ]
+    comments = {9: [{"body": "## 💬 대표 답변\n\n1. CI 범위?\n   - 답: 전부"}], 10: []}
+
+    async def gh(method, *a):
+        return issues if method == "get_issues" else comments.get(a[1], [])
+    agent.gh = gh
+    text = await agent._earlier_decisions("o/r", issues[1])
+    assert "#9 기반 설정" in text and "답: 전부" in text
+    assert await agent._earlier_decisions("o/r", issues[2]) == ""
