@@ -91,7 +91,7 @@ def check_script(repo_path: Path) -> str:
     """컨테이너 안에서 돌릴 셸 명령. 단계마다 머리말을 찍고, 실패하면 거기서 멈춘다 (package.json이 깨졌으면 ValueError)"""
     pm = package_manager(repo_path)
     scripts = _scripts(repo_path)
-    steps = [f"echo '### 의존성 설치'", INSTALL[pm]]
+    steps = ["echo '### 의존성 설치'", INSTALL[pm]]
     for name in ci_scripts(repo_path, scripts):
         steps += [f"echo '### {name}'", f"{RUN[pm]} {name}"]
     # node_modules 없이 복사해 맥의 작업 폴더와 섞이지 않게 한다

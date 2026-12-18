@@ -1,6 +1,6 @@
 ---
 name: development
-description: 개발. 이슈와 대표의 요청으로 코드를 만들어 브랜치에 푸시하고 PR을 올린다(그 뒤 배포 단계에서 CI 실패·CodeRabbit 지적을 고쳐 다시 푸시한다).
+description: 개발. 이슈와 대표의 요청으로 코드를 만들어 브랜치에 푸시하고 PR을 올린다(그 뒤 QA 단계에서 CI 실패·CodeRabbit 지적을 고쳐 다시 푸시한다).
 ---
 
 # 개발 (Development Agent, `agents/development.py`)

@@ -27,7 +27,7 @@ GET /
 {
   "status": "ok",
   "service": "ihatediv Agent Server",
-  "version": "1.0.0"
+  "version": "3.3.0"
 }
 ```
 
