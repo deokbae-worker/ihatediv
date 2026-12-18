@@ -5,6 +5,9 @@
 
 ## 3.1.1 - 2026-12-18
 
+### 추가
+- 실행 앱 `ihatediv on.app`의 아이콘을 프로젝트 로고로 넣었다(`scripts/install-launcher.sh`가 `frontend/public`의 로고로 아이콘을 만들어 넣고 다시 서명한다)
+
 ### 변경
 - CodeRabbit 리뷰를 기다리는 최대 시간을 10분에서 15분으로 늘렸다(`DELIVERY_REVIEW_TIMEOUT_SECONDS` 기본 600 → 900). test-3 #23에서 리뷰가 9분 47초 걸려 정상 리뷰도 멈춤이 될 뻔했다(대표 결정)
 
