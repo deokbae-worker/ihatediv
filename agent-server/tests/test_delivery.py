@@ -35,6 +35,8 @@ def make_github(ci_states, feedback_rounds=None, merge=None, review=(False, True
     gh.commit_time = Mock(return_value="2026-12-18T00:00:00+00:00")
     # 기본은 CodeRabbit 한도 안내가 없음
     gh.review_limit_minutes = Mock(return_value=None)
+    # 기본은 아직 리뷰를 받은 적 없는 PR
+    gh.pr_reviewed = Mock(return_value=False)
     return gh
 
 
@@ -645,3 +647,28 @@ def test_한도_안내에서_남은_분을_읽는다():
     assert _review_client(comment="<!-- summarize by coderabbit.ai -->").review_limit_minutes("o/r", 16, SINCE) is None
     hours = _review_client(comment="## Review limit reached\nNext included review available in 1 hour and 5 minutes.")
     assert hours.review_limit_minutes("o/r", 16, SINCE) == 65
+
+
+@pytest.mark.asyncio
+async def test_리뷰는_PR당_첫_커밋만_받고_수정_커밋은_CI만_본다(monkeypatch):
+    """리뷰 한도를 아끼려고 PR에 리뷰가 한 번 왔으면 수정 커밋에는 다시 요청하지 않는다 (2026-12-18 대표 결정)"""
+    monkeypatch.setenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "0")
+    gh = make_github([FAIL, OK], review=(False, True))
+    fixed = []
+    gh.get_pr_info = Mock(side_effect=lambda *a: {"head_sha": "b2" if fixed else "a1", "branch": "b", "state": "open", "merged": False, "mergeable": True})
+    gh.pr_reviewed = Mock(side_effect=lambda *a, **k: bool(fixed))  # 첫 커밋에서 리뷰를 받았다
+    # 수정 커밋(b2)에는 리뷰가 오지 않는다: 다시 요청하면 제한 시간 0이라 멈춘다
+    gh.review_arrived = Mock(side_effect=lambda *a, **k: not fixed and gh.add_comment.call_count >= 1)
+
+    async def fixer(*a):
+        fixed.append(1)
+        return True
+
+    result = await pipeline(gh, fixer).run("o/r", 1, 7, "b")
+    assert result.merged and len(fixed) == 1
+    assert gh.add_comment.call_count == 1  # 첫 커밋에만 리뷰 요청
+
+
+def test_PR에_리뷰가_한_번이라도_있었는지_본다():
+    assert _review_client(conclusion="skipped", reviews=(1,)).pr_reviewed("o/r", 22) is True
+    assert _review_client(conclusion="skipped").pr_reviewed("o/r", 22) is False

@@ -200,3 +200,11 @@ def test_problems_reports_docker_down_and_missing_images(monkeypatch):
         assert agent_runner.problems() == [f"실행 이미지 `{agent_runner.DESIGNER_IMAGE}`가 없어요"]
     monkeypatch.setenv("AGENT_RUNNER", "0")
     assert agent_runner.problems() == []
+
+
+def test_디자인_기준_작성은_의존성을_설치하지_않는다():
+    """디자인 기준은 코드를 고치지 않아 설치가 필요 없다 (test-4: 설치에 패키지 344개를 받으며 시간을 썼다)"""
+    import local_check
+    assert local_check.INSTALL["pnpm"] not in agent_runner.run_script("pnpm", "designer")
+    assert local_check.INSTALL["pnpm"] in agent_runner.run_script("pnpm", "developer")
+    assert local_check.INSTALL["pnpm"] in agent_runner.run_script("pnpm", "screen")

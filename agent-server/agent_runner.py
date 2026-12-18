@@ -146,7 +146,8 @@ def run_script(pm: str, role: str = "developer") -> str:
         # 모델이 /task를 상대 경로(task/shots, task/result.md)로 쓰는 일이 잦아 /app/task를 /task로 잇는다. git에서 빼 저장소로 가져오지 않는다
         "ln -sfn /task /app/task && echo task >> .git/info/exclude",
         "corepack enable >/dev/null 2>&1 || true",
-        f"{local_check.INSTALL[pm]} >/task/install.log 2>&1 || echo '의존성 설치 실패(에이전트가 직접 고친다)' >>/task/out.log",
+        # 디자인 기준 작성은 코드를 고치지 않아 설치하지 않는다 (test-4: 패키지 344개를 받느라 시간을 썼다)
+        *([] if role == "designer" else [f"{local_check.INSTALL[pm]} >/task/install.log 2>&1 || echo '의존성 설치 실패(에이전트가 직접 고친다)' >>/task/out.log"]),
         # OpenCode를 띄워 두고, 서버가 /task/steer에 바로잡는 지시를 남기면 지금 실행을 멈추고 같은 대화를 그 지시로 이어 간다
         # (사람이 OpenCode를 보다가 헤매면 끊고 방향을 잡아 주는 것과 같다)
         'opencode run "$(cat /task/task.txt)" >>/task/out.log 2>&1 &',

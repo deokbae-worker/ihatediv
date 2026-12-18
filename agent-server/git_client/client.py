@@ -630,6 +630,16 @@ class GitHubClient:
             self._handle_github_error(e, "리뷰 도착 확인")
             raise
 
+    def pr_reviewed(self, repo: str, pr_number: int, reviewer: str = "coderabbitai") -> bool:
+        """이 PR에 리뷰어가 리뷰를 한 번이라도 제출했는지 (커밋과 상관없이)"""
+        try:
+            self._check_rate_limit()
+            pr = self.client.get_repo(repo).get_pull(pr_number)
+            return any(((r.user.login if r.user else "") or "").lower().startswith(reviewer) for r in pr.get_reviews())
+        except GithubException as e:
+            self._handle_github_error(e, "리뷰 이력 확인")
+            raise
+
     def review_limit_minutes(self, repo: str, pr_number: int, since: str, reviewer: str = "coderabbitai") -> Optional[int]:
         """since 뒤에 리뷰어가 "리뷰 한도에 걸렸다"고 안내했으면 다음 리뷰까지 남은 분을 돌려준다 (없으면 None).
         CodeRabbit 무료 요금제는 시간당 리뷰 수가 정해져 있어, 다 쓰면 "Next included review available in 27 minutes"라고 알린다"""
