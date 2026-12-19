@@ -41,7 +41,7 @@ agent-server/
 ├── task_types.py        # Stage·Task·작업 큐(높음만 맨 앞, 나머지 등록순)와 코멘트 머리말 상수
 ├── kickoff.py           # 착수: 객관식 질문 읽기·쓰기, 답변, 기획서 찾기 (순수 함수)
 ├── durations.py         # 소요 시간: 이슈 코멘트의 단계 표시로 전체·단계별 시간 계산
-├── project_flow.py      # 새 프로젝트 자동 진행 (Orchestrator가 물려받음)
+├── project_flow.py      # 새 프로젝트 자동 진행과 단계 이어 가기 (Orchestrator가 물려받음)
 ├── scaffold.py          # 개발 뼈대: 공식 생성 도구 + 잠금 파일 + CI + dependabot.yml + .coderabbit.yaml
 ├── project_docs.py      # 새 프로젝트 기본 문서 5종 (양식·package.json으로, 모델 없음)
 ├── delivery.py          # QA: PR의 CI 감시, CodeRabbit 리뷰 요청·반영, 수정 요청, 병합·릴리스 (CI가 없으면 병합 대신 CI 추가 요청)

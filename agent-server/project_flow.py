@@ -42,15 +42,18 @@ DESIGN_DOC_DONE = "## 🎨 디자인 기준을 정했어요"
 DOCS_STARTED = "## 🏗️ 프로젝트 문서를 작성하고 있어요"
 PLAN_DONE = "## 🗺️ 로드맵 작업을 등록했어요"
 # 1단계(프로토타입)가 끝났다는 알림. 옛 이름(MVP)으로 남긴 알림도 알아본다
-PROTOTYPE_DONE = "## 🎉 프로토타입 작업을 모두 마쳤어요"
-MVP_DONE = "## 🎉 MVP 작업을 모두 마쳤어요"
+ALL_DONE = "## 🎉 고도화까지 모든 단계를 마쳤어요"
+# 대표가 대시보드에서 다음 단계(2단계 MVP·3단계 고도화)를 시작하면 계획 이슈에 남기는 표식
+_STAGE_STARTED = re.compile(r"^## 🚀 (\d)단계 작업을 등록했어요")
+# 한 단계에서 만드는 작업 이슈 최대 수 (1단계와 같은 기준)
+MAX_STAGE_ITEMS = 12
 SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
 
 # 한 번에 만드는 작업 이슈 최대 수 (너무 큰 ROADMAP은 앞부분부터)
 MAX_PLAN_ITEMS = int(os.getenv("MAX_PLAN_ITEMS", "30"))
 # 이 말이 들어간 절은 이번 범위가 아니다 (백로그·미정)
 _SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 요약|변경 이력|history|changelog", re.I)
-# 1단계(프로토타입) 뒤 단계(2단계 MVP·3단계 고도화, 옛 Phase 2 이후): 작업 이슈로 만들지 않는다. 프로토타입을 화면으로 확인하고 방향을 정한 뒤 시작한다 (2026-12-17·12-19 대표 결정)
+# 1단계(프로토타입) 뒤 단계(2단계 MVP·3단계 고도화, 옛 Phase 2 이후): 처음에는 작업 이슈로 만들지 않고, 앞 단계가 끝나면 _finish_stage가 이어서 만든다 (2026-12-19 대표 결정)
 # "운영"·"출시" 같은 흔한 낱말은 보지 않는다: "운영자 화면"처럼 MVP 절 제목에도 나올 수 있다
 # 2026-12-19부터 단계 이름은 1단계 프로토타입 / 2단계 MVP / 3단계 고도화다 (옛 Phase 표기도 알아본다)
 _ADVANCED_SECTION = re.compile(r"고도화|베타|정식 출시|phase\s*[2-9]|[2-9]\s*단계", re.I)
@@ -243,6 +246,54 @@ def plan_items(md: str) -> List[Tuple[str, str]]:
     if not any(_DESIGN_TASK.search(t) for _, t in tasks):
         items.insert(0, DESIGN_ITEM)
     return items
+
+
+def stage_started(n: int) -> str:
+    return f"## 🚀 {n}단계 작업을 등록했어요"
+
+
+def _stage_bounds(md: str, n: int) -> Optional[Tuple[int, int]]:
+    """ROADMAP에서 n단계 작업 절(제목 줄부터 다음 같은·높은 제목이나 `---` 전까지)의 줄 범위"""
+    lines = md.splitlines()
+    pattern = re.compile(rf"^(#{{2,4}})\s+.*?(?:{n}\s*단계|phase\s*{n}\b)", re.I)
+    for i, line in enumerate(lines):
+        m = pattern.match(line.strip())
+        if not m:
+            continue
+        level = len(m.group(1))
+        end = len(lines)
+        for j in range(i + 1, len(lines)):
+            head = re.match(r"^(#{1,6})\s", lines[j].strip())
+            if (head and len(head.group(1)) <= level) or lines[j].strip() == "---":
+                end = j
+                break
+        return i, end
+    return None
+
+
+def stage_section(md: str, n: int) -> str:
+    """n단계 작업 절 글 (없으면 빈 문자열)"""
+    bounds = _stage_bounds(md, n)
+    if not bounds:
+        return ""
+    return "\n".join(md.splitlines()[bounds[0]:bounds[1]]).strip() + "\n"
+
+
+def stage_items(md: str, n: int) -> List[Tuple[str, str]]:
+    """n단계 절에서 아직 안 한 작업 이슈 (제목, 설명). 1단계와 달리 단계 이름으로 거르지 않는다"""
+    tasks = [(_clean_text(s), _clean_text(t)) for s, t in parse_roadmap(stage_section(md, n))]
+    tasks = [(s, t) for s, t in tasks if t and not _DEPLOY_TASK.search(t)][:MAX_STAGE_ITEMS]
+    return [(t[:120], f"<!-- roadmap-section: {s} -->\n{t}") for s, t in tasks]
+
+
+def next_stage(comment_heads: List[str], open_items: int, md: str) -> Optional[int]:
+    """계획 이슈에서 지금 시작할 수 있는 다음 단계 번호 (없으면 None).
+    작업을 등록한 계획 이슈이고, 열린 작업이 없고, ROADMAP에 그 단계 절이 있어야 한다"""
+    if open_items or not any(h.startswith(PLAN_DONE) for h in comment_heads):
+        return None
+    started = [int(m.group(1)) for h in comment_heads if (m := _STAGE_STARTED.match(h))]
+    n = max(started, default=1) + 1
+    return n if stage_section(md, n) else None
 
 
 class ProjectMixin:
@@ -452,7 +503,7 @@ class ProjectMixin:
         await self._close_without_qa(
             repo, issue_number, PLAN_DONE,
             f"`docs/ROADMAP.md`에서 프로토타입 작업 {len(created)}개를 이슈로 만들었어요. 한 번에 하나씩 차례로 진행하고 있어요.\n\n{listing}\n\n"
-            "MVP(Phase 2: 백엔드)와 고도화는 프로토타입 화면을 확인하고 방향을 정한 뒤 시작해요.",
+            "1단계가 끝나면 2단계 MVP(백엔드), 그다음 3단계 고도화 작업을 자동으로 이어서 만들어요.",
         )
         if created:
             await self.process_stage("pending", created[0], repo)
@@ -498,23 +549,58 @@ class ProjectMixin:
         # 같은 계획의 열린 작업이 더 없으면 MVP가 끝난 것이다: 조용히 멈추지 않고 대표에게 알린다
         remaining = [i for i in opened if (it := item_of(i.get("body"))) and it[0] == item[0] and it[1] != item[1]]
         if not remaining:
-            await self._announce_mvp_done(repo, item[0])
+            await self._finish_stage(repo, item[0])
 
-    async def _announce_mvp_done(self, repo: str, plan_number: int):
-        """MVP 작업이 모두 끝났다고 계획 이슈와 맥 알림으로 알린다 (고도화는 대표가 화면을 보고 방향을 정한 뒤 시작한다)"""
-        import mac_notify
+    async def _finish_stage(self, repo: str, plan_number: int):
+        """한 단계의 작업이 모두 끝났다: ROADMAP에 다음 단계가 있으면 바로 시작하고, 없으면 완성을 알린다 (대표 확인 없이, 2026-12-19 대표 결정)"""
         try:
             comments = await asyncio.to_thread(self.github.get_comments, repo, plan_number)
-            if any((c.get("body") or "").startswith((PROTOTYPE_DONE, MVP_DONE)) for c in comments):
+            heads = [c.get("body") or "" for c in comments]
+            if any(h.startswith(ALL_DONE) for h in heads):
+                return
+            roadmap = await asyncio.to_thread(self.github.read_file, repo, "docs/ROADMAP.md")
+            n = next_stage(heads, 0, roadmap)
+            if n:
+                await self.start_stage(repo, plan_number, n, roadmap)
                 return
             await asyncio.to_thread(
                 self.github.add_comment, repo, plan_number,
-                f"{PROTOTYPE_DONE}\n\n`docs/ROADMAP.md`의 프로토타입(Phase 0·1) 작업이 모두 끝났어요. 화면을 확인하고 방향을 정한 뒤, "
-                "MVP(Phase 2: 화면 수정과 백엔드)에서 할 일을 이슈로 등록해 주세요.",
+                f"{ALL_DONE}\n\n`docs/ROADMAP.md`의 모든 단계 작업이 끝났어요. 더 할 일은 이슈로 등록해 주세요.",
             )
+            mac_notify.notify(f"완성: {repo.split('/')[-1]}", "고도화까지 모든 단계가 끝났어요.", key=f"done:{repo}")
         except Exception as e:
-            logger.warning(f"프로토타입 완료 코멘트 실패 (무시): {e}")
-        mac_notify.notify(f"프로토타입 완료: {repo.split('/')[-1]}", "프로토타입 작업이 모두 끝났어요. 화면을 확인하고 MVP 방향을 정해 주세요.", key=f"mvp:{repo}")
+            logger.warning(f"다음 단계 시작 실패 ({repo}#{plan_number}): {e}")
+            await asyncio.to_thread(
+                self.github.add_comment, repo, plan_number,
+                f"## ⚠️ 다음 단계를 시작하지 못했어요\n\n{e}\n\n원인을 해결한 뒤 다음 단계 작업을 이슈로 등록해 주세요.",
+            )
+            mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]} 다음 단계", str(e), key=f"stage:{repo}")
+
+    async def start_stage(self, repo: str, plan_number: int, n: int, roadmap: str):
+        """ROADMAP의 n단계 작업을 같은 계획의 다음 차례로 이슈로 만들고 첫 작업을 시작한다"""
+        # 같은 계획의 작업 차례를 이어 붙인다 (차례 실행·미리 착수가 같은 계획 안의 순서로 돈다)
+        everything = await asyncio.to_thread(self.github.get_issues, repo, "all")
+        last = max((it[1] for i in everything if (it := item_of(i.get("body"))) and it[0] == plan_number), default=0)
+        created = []
+        for order, (title, desc) in enumerate(stage_items(roadmap, n), last + 1):
+            body = (
+                f"<!-- plan-item: parent={plan_number} order={order} -->\n"
+                "<!-- 끝나면 docs/ROADMAP.md에서 이 작업의 상태를 완료로 바꾼다 -->\n"
+                f"{desc}\n\n#{plan_number} 계획 {n}단계의 {order - last}번째 작업"
+            )
+            issue = await asyncio.to_thread(self.github.create_issue, repo, title, body, ["priority/보통", "stage/pending"])
+            created.append(issue["number"])
+        listing = "\n".join(f"{k}. #{num}" for k, num in enumerate(created, 1)) or "(ROADMAP에서 남은 작업을 찾지 못했어요)"
+        await asyncio.to_thread(
+            self.github.add_comment, repo, plan_number,
+            f"{stage_started(n)}\n\n{n - 1}단계 작업을 모두 마쳐 {n}단계 작업 {len(created)}개를 이슈로 만들었어요. 한 번에 하나씩 차례로 진행해요.\n\n{listing}",
+        )
+        mac_notify.notify(f"{n}단계 시작: {repo.split('/')[-1]}", f"{n - 1}단계가 끝나 {n}단계 작업 {len(created)}개를 시작해요.", key=f"stage{n}:{repo}")
+        if created:
+            await self.process_stage("pending", created[0], repo)
+        else:
+            # 그 단계 절에 남은 작업이 없으면 다음 단계(또는 완성)로 바로 넘어간다
+            await self._finish_stage(repo, plan_number)
 
     async def is_plan_item_turn(self, repo: str, body: Optional[str], kickoff: bool = False) -> bool:
         """작업 이슈가 지금 차례인지 (같은 계획에서 앞 차례가 열려 있지 않음). 작업 이슈가 아니면 항상 True.
