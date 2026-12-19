@@ -3,6 +3,22 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 3.3.5 - 2026-12-19
+
+### 변경
+- 문서 통합(10개 → 6개 + README): 같은 내용을 한 문서에만 두고 나머지는 링크한다
+  - `docs/GUIDE.md`를 나눠 넣고 지웠다: 화면 판정 기준(점검 등급·비서 알림)은 USER-GUIDE, 단계·새 프로젝트는 WORKFLOW, 아키텍처는 ARCHITECTURE, 기여·라이선스는 README로
+  - `docs/AGENTS.md`(에이전트 구조)를 WORKFLOW **담당자**·**개발 자세히**와 ARCHITECTURE로 합쳤다
+  - `docs/DEPLOYMENT.md`를 DEVELOPMENT로 합쳐 **개발·운영 가이드**로 만들었다(처음 설정·서버 실행·노출·로그·자동 시작·롤백)
+  - 환경 변수 설명(5곳)을 SETUP **9. 설정 값 모음** 한 곳으로 모았다(기본값은 코드와 대조)
+  - API.md를 엔드포인트마다 한 번씩 나오게 다시 정리했다(옛 본문과 "추가된 엔드포인트" 절 통합, 한눈에 보기 표 추가)
+  - WORKFLOW의 날짜 붙은 절(새 프로젝트·자동 점검·복구 순찰)을 흐름 순서로 옮기고 목차를 달았다
+  - README 관련 문서를 읽는 순서(설치 → 사용 → 흐름 → 구조 → API → 개발·운영 → 변경 기록)로 번호를 붙여 정렬했다
+- 기록 문서 `docs/WBS.md`·`docs/REDESIGN.md`·`docs/CINEHOUSE-RUN-REPORT.md`(+ 그림)를 Obsidian 볼트 `ihatediv 기록/`으로 옮겼다(대표 결정). 이후 작업 기록은 `CHANGELOG.md`에 남긴다
+
+### 수정
+- 문서의 틀린 값: 리뷰 대기 `DELIVERY_REVIEW_TIMEOUT_SECONDS` 600 → 900(15분), 맥 알림 중복 간격 15분 → 10분, preset은 `LLM_REQUIRED_PRESET`을 적었을 때만 확인, 자동 시작을 쓰지 않는다던 옛 DEPLOYMENT 설명, 멈춘 QA 재개를 "카드를 QA로 다시 옮기면" → **다시 진행** 버튼, ARCHITECTURE의 개인 기기 이름
+
 ## 3.3.4 - 2026-12-19
 
 ### 추가

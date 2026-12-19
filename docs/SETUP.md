@@ -177,7 +177,76 @@ ihatediv status   # "✅ 모델 ○○: LM Studio에 있음" 이 보이면 성�
 - **맥을 켜면 자동으로 시작하기**: `./scripts/install-autostart.sh`를 한 번 실행해요. 서버나 LM Studio가 꺼지면 2분 안에 다시 켜 줘요. 자세한 내용은 [DEVELOPMENT.md](DEVELOPMENT.md)에 있어요.
 - **모델을 미리 올려 두기**: `.env`에 `KEEP_MODELS_LOADED=1`을 적으면 첫 작업의 모델 준비 시간(30초~1분)이 없어져요. 대신 메모리를 계속 써요.
 - **추론 preset 고정하기**: LM Studio에서 만든 preset을 꼭 쓰게 하려면 `.env`에 `LLM_REQUIRED_PRESET=preset 이름`을 적어요. 그 preset이 모델의 기본 preset이 아니면 작업을 멈추고 알려 줘요.
-- **그 밖의 설정**: `agent-server/.env.example`에 모든 설정과 기본값이 설명과 함께 있어요.
+- **그 밖의 설정**: 아래 9단계에 자주 쓰는 설정을 모아 두었어요. 모든 설정과 기본값은 `agent-server/.env.example`에 설명과 함께 있어요.
+
+---
+
+## 9. 설정 값 모음
+
+`agent-server/.env`에 적는 값이에요. **꼭 적을 것은 맨 위 세 줄**뿐이고, 나머지는 필요할 때만 적으면 돼요. 이 표에 없는 값(`AUTO_QA_*`, `LLM_TRACE_DIR`, `LOG_MAX_BYTES` 등)은 `agent-server/.env.example`을 보세요. 바꾼 뒤에는 `ihatediv restart`.
+
+**꼭 적을 것**
+
+| 이름 | 뜻 | 기본값 |
+|---|---|---|
+| `GITHUB_TOKEN` | GitHub 토큰(범위 `repo`, `workflow`) | 없음(필수) |
+| `IHATEDIV_API_KEY` | `/api/*` 인증 키. Caddy가 붙여 줘요 | `setup.sh`가 만들어 넣음(없으면 모든 API가 503) |
+| `DEVELOPMENT_MODEL` | 개발자 모델 이름. 이 한 줄만 바꾸면 기획자도 같은 모델을 써요 | `AGENT_MODEL` → `DEFAULT_MODEL` → `qwen2.5-coder-32b` |
+
+**모델(LM Studio)**
+
+| 이름 | 뜻 | 기본값 |
+|---|---|---|
+| `PLANNER_MODEL` | 기획자만 다른 모델을 쓸 때 | 개발자와 같은 모델 |
+| `LLM_BASE_URL`, `LLM_API_KEY` | LLM 서버 주소와 키(로컬이라 아무 값) | `http://localhost:1234/v1`, `lm-studio` |
+| `LLM_REQUIRED_PRESET` | 적으면 그 모델의 기본 preset이 이 이름인지 확인하고 모든 요청에 실어 보내요(아니면 멈추고 알림) | 빈 값(확인 안 함) |
+| `KEEP_MODELS_LOADED`, `MODEL_CONTEXT_LENGTH` | 모델을 미리 올려 두기와 그때의 문맥 길이 | `0`, `131072` |
+| `LLM_MAX_TOKENS`, `LLM_TEMPERATURE` | 한 번 답의 최대 토큰(생각 포함)과 온도(preset을 쓰면 온도는 보내지 않음) | `32768`, `0.7` |
+| `LLM_TIMEOUT_SECONDS` | LLM 호출 한 번의 제한 시간 | `1200` |
+| `LLM_THINK_LIMIT_SECONDS` | 본문 없이 생각만 이 시간을 넘기면 끊고 한 번 다시 물어요(0이면 끔) | `150` |
+
+**개발 실행기(Docker 안의 OpenCode)**
+
+| 이름 | 뜻 | 기본값 |
+|---|---|---|
+| `AGENT_RUNNER` | `0`이면 실행기를 끄고 옛 방식(파일 전체를 한 번에 씀) | `1` |
+| `AGENT_IMAGE`, `DESIGNER_IMAGE` | 개발용·화면 작업용 이미지 | `ihatediv-agent:2.5.1`, `ihatediv-designer:2.5.1` |
+| `AGENT_LLM_URL` | 컨테이너에서 LM Studio로 닿는 주소 | `http://host.docker.internal:1234/v1` |
+| `AGENT_TIMEOUT_SECONDS` | 실행기 한 번의 제한 시간 | `2400` |
+| `AGENT_CONTEXT_TOKENS`, `AGENT_OUTPUT_TOKENS` | OpenCode에 알려 줄 문맥 한도(모델 문맥 길이보다 작게)와 한 번 답의 출력 한도 | `100000`, `8192` |
+| `AGENT_LOAD_RETRY_SECONDS` | 모델 적재 실패 뒤 다시 하기 전 대기 | `30` |
+| `AGENT_WORKSPACE_ROOT`, `DESIGNER_WORKSPACE_ROOT` | 작업 폴더와 디자인 기준 작성용 전용 클론(홈 아래에 둬야 colima가 연결) | `workspaces/`, `workspaces-designer/` |
+| `AGENT_RUN_LOGS` | 실행 기록 | `agent-server/logs/agent-runs/` |
+| `LOCAL_CHECK`, `LOCAL_FIX_ROUNDS` | 푸시 전 검사(Docker 안에서 CI와 같은 스크립트, e2e 제외)와 실패 시 모델 수정 횟수 | `1`, `2` |
+| `LOCAL_CHECK_IMAGE`, `LOCAL_CHECK_TIMEOUT_SECONDS` | 푸시 전 검사 이미지와 제한 시간 | `node:22-bookworm`, `1200` |
+
+**저장소와 흐름**
+
+| 이름 | 뜻 | 기본값 |
+|---|---|---|
+| `GITHUB_REPOS` | 항상 보일 저장소(쉼표 구분, `owner/repo`). 이슈·프로젝트를 등록한 저장소는 자동으로 기억돼요 | 빈 값(`GITHUB_REPO` 하나도 읽음) |
+| `KNOWN_REPOS_FILE` | 자동으로 기억한 저장소 목록 | `agent-server/known_repos.json` |
+| `AGENT_GIT_NAME`, `AGENT_GIT_EMAIL` | 에이전트 커밋 작성자 | 토큰 계정 이름과 그 계정의 GitHub noreply 주소 |
+| `AGENTS_MD_MAX_CHARS` | 대상 저장소 `AGENTS.md`를 프롬프트에 넣을 최대 글자 수 | `12000` |
+| `ONBOARDING_AUTO` | 처음 보는 저장소의 첫 이슈 때 프로젝트 문서 작성부터(0이면 바로 시작) | `1` |
+| `TEMPLATES_DIR` | 틀 문서(AGENTS.md·ROADMAP·기본 문서) 위치 | 저장소의 `templates/` |
+| `MAX_PLAN_ITEMS` | ROADMAP에서 만들 작업 이슈 최대 개수 | `30` |
+| `DELIVERY_POLL_SECONDS`, `DELIVERY_CI_TIMEOUT_SECONDS`, `DELIVERY_CI_GRACE_SECONDS` | PR 감시 간격, CI 대기 한도, 검사가 나타나길 기다리는 시간 | `20`, `1200`, `90` |
+| `DELIVERY_REVIEW_TIMEOUT_SECONDS` | CodeRabbit 리뷰를 기다리는 최대 시간(넘으면 멈춤) | `900` |
+| `DELIVERY_MAX_FIX_ROUNDS` | QA에서 개발자가 고치는 최대 횟수 | `3` |
+| `RECOVERY_INTERVAL_SECONDS`, `RECOVERY_START_DELAY_SECONDS` | 복구 순찰 간격과 켜진 뒤 첫 순찰 | `600`, `20` |
+| `INSPECTION_AUTO_SECONDS`, `INSPECTION_AUTO_START_SECONDS` | 자동 점검 간격(0이면 끔)과 켜진 뒤 첫 점검 | `1800`, `60` |
+| `INSPECTION_EXCLUDE` | 점검에서 뺄 저장소 이름(쉼표 구분, 프로필 저장소는 항상 뺌) | `ihatediv` |
+| `REPO_HEALTH_CACHE_SECONDS`, `ISSUES_CACHE_SECONDS` | 점검 결과·이슈 목록 캐시 | `300`, `5` |
+| `MAC_NOTIFY` | 맥 알림 센터 알림(점검 심각 새 등록, 작업 멈춤, 착수 질문, MVP 완료). 같은 알림은 10분에 한 번. 0이면 끔 | `1` |
+
+**파일 위치**
+
+| 이름 | 뜻 | 기본값 |
+|---|---|---|
+| `AGENT_RESULTS_DB`, `APPROVAL_DB_PATH` | 에이전트 결과 DB, 착수 질문 대기열 DB | `agent-server/` 안 |
+| `SECURITY_ENABLED_FILE` | 서버가 Dependabot 보안 업데이트를 켠 시각 기록 | `agent-server/security_updates_enabled.json` |
+| `LOG_FILE` | 구조화 로그(JSON 줄). 화면 출력은 `logs/backend.log` | `agent-server/logs/agent_server.log` |
 
 ---
 
