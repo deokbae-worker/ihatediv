@@ -16,7 +16,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 import local_check
 import policy
@@ -61,6 +61,8 @@ class RunResult:
     changed: List[str] = field(default_factory=list)
     # 에이전트가 /task/result.md에 남긴 글 (디자인 기준처럼 파일이 아닌 결과)
     result: str = ""
+    # 제한 시간이 다 돼 끊었는지 (그때까지 바꾼 파일은 changed에 있다)
+    timed_out: bool = False
 
 
 # 컨테이너가 끝났는지 확인하는 간격(초). 헤맴 확인(STEER_POLL_SECONDS)보다 짧게 둬 끝나면 바로 넘어간다
@@ -231,20 +233,21 @@ def apply_back(staged: Path, repo_path: Path) -> List[str]:
     return sorted(set(changed))
 
 
-def run(repo_path: Path, task: str, model: str, role: str = "developer") -> RunResult:
+def run(repo_path: Path, task: str, model: str, role: str = "developer", time_limit: Optional[int] = None) -> RunResult:
     """작업 하나를 OpenCode로 돌리고 변경을 작업 폴더에 반영한다
     (role: developer=구현, screen=레퍼런스를 보며 하는 화면 구현, designer=디자인 기준 작성. 모델은 모두 qwen).
-    모델을 쓰는 다른 일과 겹치지 않게 MODEL_LOCK을 잡고, 모델 적재가 실패하면 한 번 다시 한다"""
+    모델을 쓰는 다른 일과 겹치지 않게 MODEL_LOCK을 잡고, 모델 적재가 실패하면 한 번 다시 한다.
+    time_limit: 이 실행의 제한 시간(초). 없으면 AGENT_TIMEOUT_SECONDS (QA 수정은 짧게 준다)"""
     # 정해진 preset이 아니면 시작하지 않는다 (예외: 호출한 단계가 사유를 이슈에 남긴다)
     ensure_preset(model)
     with MODEL_LOCK:
         free_other_models(model)
-        result = _run_once(repo_path, task, model, role)
+        result = _run_once(repo_path, task, model, role, time_limit=time_limit)
         if not result.ok and _LOAD_FAILED in result.summary:
             logger.warning(f"모델 적재 실패로 다시 실행합니다({role})")
             time.sleep(LOAD_RETRY_SECONDS)
             free_other_models(model)
-            result = _run_once(repo_path, task, model, role)
+            result = _run_once(repo_path, task, model, role, time_limit=time_limit)
     return result
 
 
@@ -263,11 +266,12 @@ STEER = {
 }
 
 
-def detect_stray(lines: List[str], idle_seconds: float, elapsed: float, used: set) -> str:
-    """실행 기록의 도구 줄로 헤매는지 판단한다. 바로잡을 이유(STEER의 키) 또는 빈 문자열. 같은 이유는 한 번만"""
+def detect_stray(lines: List[str], idle_seconds: float, elapsed: float, used: set, wrap_up: float = WRAP_UP_SECONDS) -> str:
+    """실행 기록의 도구 줄로 헤매는지 판단한다. 바로잡을 이유(STEER의 키) 또는 빈 문자열. 같은 이유는 한 번만.
+    wrap_up: 마무리 지시를 보낼 경과 시간 (제한 시간이 짧은 실행은 더 일찍)"""
     recent = lines[-15:]
     checks = [
-        ("time", elapsed >= WRAP_UP_SECONDS),
+        ("time", elapsed >= wrap_up),
         ("dig", sum("node_modules" in l for l in recent) >= 3),
         ("format", sum("prettier" in l for l in recent) >= 4),
         ("repeat", any(recent.count(l) >= 3 for l in recent if l.startswith("✗"))),
@@ -276,9 +280,12 @@ def detect_stray(lines: List[str], idle_seconds: float, elapsed: float, used: se
     return next((key for key, hit in checks if hit and key not in used), "")
 
 
-def _watch(cmd: List[str], cfg: Path, role: str) -> str:
+def _watch(cmd: List[str], cfg: Path, role: str, time_limit: Optional[int] = None) -> str:
     """컨테이너를 돌리며 실행 기록을 읽어 헤매면 바로잡는 지시를 남긴다(개발자만, 최대 2번).
     결과: "done"(끝남), "timeout"(시간 초과)"""
+    limit = time_limit or TIMEOUT_SECONDS
+    # 마무리 지시는 제한 시간의 4분의 3에서 보낸다 (기본 40분이면 30분, QA 수정 20분이면 15분)
+    wrap_up = min(WRAP_UP_SECONDS, limit * 0.75)
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     start = last_write = last_steer = time.time()
     writes, used = 0, set()
@@ -289,7 +296,7 @@ def _watch(cmd: List[str], cfg: Path, role: str) -> str:
         except subprocess.TimeoutExpired:
             pass
         now = time.time()
-        if now - start > TIMEOUT_SECONDS:
+        if now - start > limit:
             proc.kill()
             return "timeout"
         # 헤맴 확인은 실행 기록을 읽으므로 종료 확인보다 드물게 한다
@@ -303,7 +310,7 @@ def _watch(cmd: List[str], cfg: Path, role: str) -> str:
         count = sum(l.startswith("←") for l in lines)
         if count > writes:
             writes, last_write = count, now
-        reason = detect_stray(lines, now - last_write, now - start, used)
+        reason = detect_stray(lines, now - last_write, now - start, used, wrap_up)
         if reason:
             used.add(reason)
             # 지시 뒤에는 고친 것이 없어도 시계를 다시 잰다 (같은 이유로 곧바로 다시 끊지 않게)
@@ -323,7 +330,7 @@ def _cleanup_stale(folder: Path) -> None:
             pass
 
 
-def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
+def _run_once(repo_path: Path, task: str, model: str, role: str, time_limit: Optional[int] = None) -> RunResult:
     _cleanup_stale(repo_path.parent)
     staged = local_check.stage_source(repo_path)
     cfg = repo_path.parent / f".agent-cfg-{uuid.uuid4().hex[:8]}"
@@ -341,7 +348,7 @@ def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
         for volume in local_check.CACHE_VOLUMES:
             cmd += ["-v", volume]
         cmd += [DESIGNER_IMAGE if role in BROWSER_ROLES else IMAGE, "sh", "/task/run.sh"]
-        timed_out = _watch(cmd, cfg, role) == "timeout"
+        timed_out = _watch(cmd, cfg, role, time_limit) == "timeout"
         if timed_out:
             # 시간이 다 돼도 그때까지 한 작업은 버리지 않는다 (CineHouse #9: 40분 작업을 통째로 버림). 푸시 전 검사가 이 변경을 이어받는다
             subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=60)
@@ -360,8 +367,8 @@ def _run_once(repo_path: Path, task: str, model: str, role: str) -> RunResult:
             logger.warning(f"에이전트 실행 결과({role}): 종료 코드 {exit_code}, 바뀐 파일 {len(changed)}개")
         summary = log[-LOG_TAIL_CHARS:]
         if timed_out:
-            summary = f"에이전트가 {TIMEOUT_SECONDS // 60}분 안에 끝내지 못했습니다(그때까지 바꾼 파일 {len(changed)}개는 가져옴).\n{summary}"
-        return RunResult(ok, summary, changed, result)
+            summary = f"에이전트가 {(time_limit or TIMEOUT_SECONDS) // 60}분 안에 끝내지 못했습니다(그때까지 바꾼 파일 {len(changed)}개는 가져옴).\n{summary}"
+        return RunResult(ok, summary, changed, result, timed_out)
     finally:
         shutil.rmtree(staged, ignore_errors=True)
         shutil.rmtree(cfg, ignore_errors=True)

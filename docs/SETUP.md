@@ -161,7 +161,7 @@ ihatediv status   # "✅ 모델 ○○: LM Studio에 있음" 이 보이면 성�
 | `⚠️ 모델 …: LM Studio 서버가 꺼져 있어…` | LM Studio 서버가 꺼져 있어요 | `ihatediv on` (자동으로 켜요). 안 되면 LM Studio 앱을 한 번 실행 |
 | 화면이 안 열려요 | 서버가 꺼져 있어요 | `ihatediv on` 후 `ihatediv status` |
 | 카드에 빨간 **멈춤** 배지 | 서버가 스스로 넘기지 못했어요 | 상세보기에서 사유를 읽고, 해결한 뒤 **다시 진행** 버튼을 누르면 그 단계부터 이어 가요 |
-| "CodeRabbit 리뷰를 요청했지만…"으로 멈춤 | CodeRabbit 앱이 없거나 리뷰가 15분 안에 안 왔어요(무료 한도는 서버가 알아서 기다려요) | 계정에 CodeRabbit 앱 설치 확인 후 상세보기의 **다시 진행** |
+| "CodeRabbit 리뷰를 요청했지만…"으로 멈춤 | CodeRabbit 앱이 없거나 리뷰가 15분 안에 안 왔어요(무료 한도와 리뷰 진행 중은 서버가 알아서 기다려요) | 계정에 CodeRabbit 앱 설치 확인 후 상세보기의 **다시 진행** |
 | 이슈에 "실행하지 못했어요" 코멘트 | 권한이나 연결 문제예요 | 코멘트에 적힌 사유 확인. 토큰 범위(`repo`, `workflow`)를 다시 봐 주세요 |
 | 맥 알림이 안 떠요 | 알림 권한이 없어요 | 시스템 설정 → 알림 → "스크립트 편집기" 허용 |
 
@@ -213,6 +213,7 @@ ihatediv status   # "✅ 모델 ○○: LM Studio에 있음" 이 보이면 성�
 | `AGENT_IMAGE`, `DESIGNER_IMAGE` | 개발용·화면 작업용 이미지 | `ihatediv-agent:2.5.1`, `ihatediv-designer:2.5.1` |
 | `AGENT_LLM_URL` | 컨테이너에서 LM Studio로 닿는 주소 | `http://host.docker.internal:1234/v1` |
 | `AGENT_TIMEOUT_SECONDS` | 실행기 한 번의 제한 시간 | `2400` |
+| `AGENT_FIX_TIMEOUT_SECONDS` | QA 단계 PR 수정 한 번의 제한 시간(넘으면 검사를 통과한 것만 푸시) | `1200` |
 | `AGENT_CONTEXT_TOKENS`, `AGENT_OUTPUT_TOKENS` | OpenCode에 알려 줄 문맥 한도(모델 문맥 길이보다 작게)와 한 번 답의 출력 한도 | `100000`, `8192` |
 | `AGENT_LOAD_RETRY_SECONDS` | 모델 적재 실패 뒤 다시 하기 전 대기 | `30` |
 | `AGENT_WORKSPACE_ROOT`, `DESIGNER_WORKSPACE_ROOT` | 작업 폴더와 디자인 기준 작성용 전용 클론(홈 아래에 둬야 colima가 연결) | `workspaces/`, `workspaces-designer/` |
@@ -233,6 +234,7 @@ ihatediv status   # "✅ 모델 ○○: LM Studio에 있음" 이 보이면 성�
 | `MAX_PLAN_ITEMS` | ROADMAP에서 만들 작업 이슈 최대 개수 | `30` |
 | `DELIVERY_POLL_SECONDS`, `DELIVERY_CI_TIMEOUT_SECONDS`, `DELIVERY_CI_GRACE_SECONDS` | PR 감시 간격, CI 대기 한도, 검사가 나타나길 기다리는 시간 | `20`, `1200`, `90` |
 | `DELIVERY_REVIEW_TIMEOUT_SECONDS` | CodeRabbit 리뷰를 기다리는 최대 시간(넘으면 멈춤) | `900` |
+| `DELIVERY_REVIEW_PROGRESS_TIMEOUT_SECONDS` | 리뷰가 아직 진행 중일 때 기다리는 상한 | `3600` |
 | `DELIVERY_MAX_FIX_ROUNDS` | QA에서 개발자가 고치는 최대 횟수 | `3` |
 | `RECOVERY_INTERVAL_SECONDS`, `RECOVERY_START_DELAY_SECONDS` | 복구 순찰 간격과 켜진 뒤 첫 순찰 | `600`, `20` |
 | `INSPECTION_AUTO_SECONDS`, `INSPECTION_AUTO_START_SECONDS` | 자동 점검 간격(0이면 끔)과 켜진 뒤 첫 점검 | `1800`, `60` |

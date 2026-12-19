@@ -12,7 +12,7 @@ import asyncio
 import time
 from datetime import date
 from .base import BaseAgent, load_skill
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import policy
 import onboarding
 import subprocess
@@ -24,7 +24,7 @@ import agent_runner
 import designer
 import project_flow
 import kickoff
-from task_types import PLAN_HEADER, has_header
+from task_types import DEV_STARTED, PLAN_HEADER, has_header
 import mac_notify
 from logger import get_logger
 
@@ -34,6 +34,8 @@ logger = get_logger("development")
 
 # 푸시 전 검사가 실패했을 때 모델에게 고치게 하는 최대 횟수 (그 뒤에는 그대로 푸시하고 CI·PR 감시가 이어받는다)
 LOCAL_FIX_ROUNDS = int(os.getenv("LOCAL_FIX_ROUNDS", "2"))
+# QA 수정(CI 실패·리뷰 지적) 한 번의 제한 시간. 40분을 다 쓰고 바뀐 파일 0개로 회차를 잃어 멈췄다 (wavve-copy #15, 2026-12-19 대표 결정)
+FIX_TIME_LIMIT = int(os.getenv("AGENT_FIX_TIMEOUT_SECONDS", "1200"))
 
 # 빈 응답 뒤 다시 물을 때 붙이는 지시 (생각을 끝없이 이어 가다 한도에 걸린 경우)
 BRIEF_RETRY = (
@@ -101,6 +103,10 @@ class DevelopmentAgent(BaseAgent):
                 "message": f"열린 PR #{open_pr['number']}을 이어서 진행합니다",
                 "data": {"branch": open_pr["branch"], "pr_url": open_pr["url"], "pr_number": open_pr["number"], "resumed": True},
             }
+
+        # 개발을 실제로 시작한 시각을 남긴다: 기획서 뒤 앞 작업을 기다린 시간과 개발 시간을 나눠 센다 (wavve-copy #11, 문서 이슈는 빼고)
+        if step == 0:
+            await self.gh("add_comment", repo, issue_number, f"{DEV_STARTED}: 개발자가 구현을 시작했어요.")
 
         # LLM에게 코드 변경안 생성 요청 (이전 단계 결과가 있으면 컨텍스트로 전달)
         rules = await self.project_rules(repo)
@@ -243,7 +249,8 @@ class DevelopmentAgent(BaseAgent):
     async def _publish(self, owner: str, name: str, token: str, branch: str, changes: List[Dict[str, Any]], message: str,
                        existing: bool, system: str = "", agent_task: str = "", roadmap_title: str = "",
                        role: str = "developer", merge_default: bool = False,
-                       allow_workflows: bool = False, docs_only: bool = False, decisions: tuple = ()) -> List[str]:
+                       allow_workflows: bool = False, docs_only: bool = False, decisions: tuple = (),
+                       time_limit: Optional[int] = None) -> List[str]:
         """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
         agent_task가 있으면 변경을 받아 적는 대신 OpenCode 에이전트가 작업 폴더 사본에서 직접 작업한다(docs/WORKFLOW.md "개발 자세히")"""
         # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
@@ -260,12 +267,12 @@ class DevelopmentAgent(BaseAgent):
                 # 옛 방식(에이전트 없음)은 충돌을 풀 주체가 없어 합치기를 취소한다 (충돌 표시가 커밋되지 않게)
                 await asyncio.to_thread(self.workspace.abort_merge, repo_path)
         if agent_task:
-            changed = await self._run_agent(repo_path, agent_task, role)
+            changed = await self._run_agent(repo_path, agent_task, role, time_limit=time_limit)
             if roadmap_title:
                 changed = sorted(set(changed) | set(self._mark_roadmap(repo_path, roadmap_title)))
         else:
             changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
-        changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt, agent_task)
+        changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt, agent_task, time_limit)
         if docs_only:
             # 문서 작업은 .md만 바꾼다: 설정 파일을 건드려 CI를 깨뜨리지 않게 (test-web #5: ROADMAP 작업이 package.json·.node-version까지 바꿨다)
             changed = await asyncio.to_thread(self._revert_paths, repo_path, changed,
@@ -362,8 +369,9 @@ class DevelopmentAgent(BaseAgent):
                          "CI 설정 자체가 원인이면 고치지 말고 요약에 그렇게 적으세요.")
         return "\n".join(lines)
 
-    async def _run_agent(self, repo_path, task: str, role: str = "developer") -> List[str]:
-        """OpenCode 에이전트로 작업하고 바뀐 파일 목록을 돌려준다 (아무것도 바꾸지 못하면 예외: 실패 코멘트로 남는다)"""
+    async def _run_agent(self, repo_path, task: str, role: str = "developer", time_limit: Optional[int] = None) -> List[str]:
+        """OpenCode 에이전트로 작업하고 바뀐 파일 목록을 돌려준다 (아무것도 바꾸지 못하면 예외: 실패 코멘트로 남는다).
+        time_limit을 준 실행(QA 수정)이 시간 초과로 끝나면, 그때까지 고친 것이 푸시 전 검사를 통과할 때만 남기고 아니면 버린다"""
         try:
             checks = local_check.ci_scripts(repo_path, local_check._scripts(repo_path)) if (repo_path / "package.json").exists() else []
         except ValueError:
@@ -371,10 +379,23 @@ class DevelopmentAgent(BaseAgent):
             checks = []
         pm = local_check.package_manager(repo_path)
         full = task.replace("{checks}", ", ".join(f"{local_check.RUN[pm]} {c}" for c in checks) or "저장소의 검사 스크립트")
-        result = await asyncio.to_thread(agent_runner.run, repo_path, full, self.model, role)
+        result = await asyncio.to_thread(agent_runner.run, repo_path, full, self.model, role, time_limit=time_limit)
         if not result.changed:
             raise RuntimeError(f"에이전트가 파일을 바꾸지 못했습니다. 실행 기록 끝부분:\n{result.summary[-1500:]}")
+        # 시간 초과로 끊긴 수정은 덜 고친 상태일 수 있다: 검사(lint·타입·테스트·빌드)를 통과해야 푸시한다 (E2E는 CI가 본다)
+        if time_limit and result.timed_out is True and local_check.enabled():
+            ok, _report = await asyncio.to_thread(local_check.run, repo_path)
+            if not ok:
+                await asyncio.to_thread(self._discard_changes, repo_path)
+                raise RuntimeError(f"에이전트가 {time_limit // 60}분 제한 시간 안에 끝내지 못했고, 그때까지 고친 것이 "
+                                   "푸시 전 검사를 통과하지 못해 버렸습니다")
+            logger.info(f"시간 초과로 끊겼지만 그때까지 고친 파일 {len(result.changed)}개가 검사를 통과해 푸시합니다")
         return result.changed
+
+    @classmethod
+    def _discard_changes(cls, repo_path) -> None:
+        """작업 폴더의 변경을 모두 되돌린다 (검사를 통과하지 못한 덜 고친 수정을 푸시하지 않게)"""
+        cls._revert_paths(repo_path, [], lambda _p: True, "검사를 통과하지 못한 시간 초과 수정을")
 
     @staticmethod
     def _is_ci_task(title: str, failures: List[str] = ()) -> bool:
@@ -409,7 +430,8 @@ class DevelopmentAgent(BaseAgent):
             self.workspace.create_branch(repo_path, branch)
         return repo_path
 
-    async def _check_and_fix(self, repo_path, changed: List[str], system: str, agent_task: str = "") -> List[str]:
+    async def _check_and_fix(self, repo_path, changed: List[str], system: str, agent_task: str = "",
+                             time_limit: Optional[int] = None) -> List[str]:
         """푸시 전 검사(Docker 안에서 설치·lint·typecheck·test·build): 실패하면 출력을 모델에게 보여 주고 고치게 한 뒤
         다시 검사한다(최대 LOCAL_FIX_ROUNDS번). 끝내 실패해도 푸시는 한다: CI와 PR 감시가 이어받는다"""
         if not local_check.enabled():
@@ -440,7 +462,7 @@ class DevelopmentAgent(BaseAgent):
                 retry = (f"{agent_task}\n\n## 서버의 최종 검사가 실패했습니다. 아래 출력의 문제를 고치고 검사를 다시 통과시키세요\n"
                          f"```\n{report[-3000:]}\n```")
                 try:
-                    changed = sorted(set(changed) | set(await self._run_agent(repo_path, retry)))
+                    changed = sorted(set(changed) | set(await self._run_agent(repo_path, retry, time_limit=time_limit)))
                 except RuntimeError as e:
                     logger.warning(f"최종 검사 실패를 에이전트가 고치지 못해 그대로 푸시합니다: {e}")
                     return changed
@@ -500,7 +522,7 @@ class DevelopmentAgent(BaseAgent):
             try:
                 await self._publish(owner, name, token, branch, [], "fix: CI 실패·코드 리뷰 지적 반영", True, system, task,
                                     merge_default=conflict, allow_workflows=self._is_ci_task(issue["title"], failures),
-                                    docs_only=onboarding.step_of(issue.get("body")) != 0)
+                                    docs_only=onboarding.step_of(issue.get("body")) != 0, time_limit=FIX_TIME_LIMIT)
             except Exception as e:
                 logger.warning(f"PR 수정(에이전트) 실패: {e}")
                 return False

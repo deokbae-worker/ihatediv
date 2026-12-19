@@ -25,6 +25,8 @@ HIGH_PRIORITY = "높음"
 STOPPED_LABEL = "status/stopped"
 # 착수 단계 코멘트: 시작 표시(소요 시간 계산의 기준), 기획자의 객관식 질문, 대표 답변, 기획서
 KICKOFF_STARTED = "▶️ **착수**"
+# 개발자가 실제로 구현을 시작할 때 남기는 표식: 기획서 뒤 앞 작업을 기다린 시간을 개발과 나눠 센다 (wavve-copy #11)
+DEV_STARTED = "🛠️ **개발**"
 QUESTION_HEADER = "## ❓ 착수 질문"
 ANSWER_HEADER = "## 💬 대표 답변"
 PLAN_HEADER = "## 📋 기획서"

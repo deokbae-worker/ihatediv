@@ -14,7 +14,7 @@ import mac_notify
 from logger import get_logger
 from task_types import (
     has_header,
-    AUTO_CLOSED_HEADER, AUTO_QA_STARTED, BOT_FIX_PREFIX, BOT_FIX_STOPPED_HEADER, QA_PRIORITY_LABEL, Stage, Task,
+    AUTO_QA_STARTED, BOT_FIX_PREFIX, BOT_FIX_STOPPED_HEADER, Stage, Task,
 )
 
 logger = get_logger("orchestrator")
@@ -98,14 +98,9 @@ class AfterMergeMixin:
             # 고쳤는데도 항목이 남았으면 중요도와 관계없이 대표가 본다
             await self._stop_for_boss(repo, issue_number, "PR을 병합했지만 다시 점검해 보니 이 점검 항목이 아직 남아 있어요.")
             return
-        # 보통·낮음은 CI 통과·병합으로 끝낸다. 높음은 자동 QA(병합 뒤 기본 브랜치 CI)로 확인한다 (2026-12-15 대표 결정)
-        issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
-        if QA_PRIORITY_LABEL not in issue.get("labels", []):
-            await self._close_without_qa(
-                repo, issue_number, AUTO_CLOSED_HEADER,
-                "CI와 리뷰를 통과해 병합했어요. 문제가 있으면 카드를 착수로 옮겨 주세요.",
-            )
-            return
+        # 중요도와 관계없이 자동 QA(병합 뒤 기본 브랜치 CI)로 확인한다. 보통 이슈를 병합으로 바로 끝내 main CI 실패를 놓치고
+        # 다음 PR이 그 실패를 떠안았다 (wavve-copy #14 → #15, 2026-12-19 대표 결정. 그 전에는 높음만 확인).
+        # 실패해 대기로 돌아간 이슈는 먼저 등록돼 있어 다음 작업보다 앞에 선다
         await self._run_auto_qa(repo, issue_number)
 
     async def _run_auto_qa(self, repo: str, issue_number: int):

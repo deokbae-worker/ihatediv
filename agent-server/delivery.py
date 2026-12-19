@@ -31,6 +31,8 @@ def _cfg() -> Dict[str, float]:
         # 리뷰를 요청한 뒤 기다리는 최대 시간. 지나도 리뷰가 없으면 병합하지 않고 멈춘다
         # (리뷰는 반드시 받는다. 2026-12-18 대표 결정. 그 전에는 3분만 기다리고 병합했다)
         "review_timeout": float(os.getenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "900")),
+        # CodeRabbit 검사가 아직 도는 중이면 위 제한을 넘겨도 이때까지는 기다린다 (wavve-copy #9·#13: 리뷰 중에 멈췄다)
+        "review_progress_timeout": float(os.getenv("DELIVERY_REVIEW_PROGRESS_TIMEOUT_SECONDS", "3600")),
         "max_fix_rounds": int(os.getenv("DELIVERY_MAX_FIX_ROUNDS", "3")),
     }
 
@@ -115,6 +117,8 @@ class DeliveryPipeline:
         # 리뷰 한도로 다시 요청할 시각(monotonic)과 한도로 기다린 횟수 (커밋별)
         self._review_retry: Dict[str, float] = {}
         self._review_limit_waits: Dict[str, int] = {}
+        # 실패한 CI를 한 번 다시 돌린 커밋 (불안정한 테스트를 수정 횟수로 세기 전에 거른다, 커밋마다 한 번)
+        self._ci_rerun: Set[str] = set()
         self.fixer = fixer
         self._progress = progress
         self._is_active = is_active
@@ -136,7 +140,9 @@ class DeliveryPipeline:
         branch_updates = 0      # 충돌 때문에 기본 브랜치를 합쳐 넣은 횟수
         conflict_fixed = False  # 개발자에게 충돌 해결을 한 번 맡겼는지
 
-        for round_no in range(min(start_round, cfg["max_fix_rounds"]), cfg["max_fix_rounds"] + 1):
+        # 수정 횟수는 직접 센다: CI를 다시 돌려 보는 것은 수정이 아니라 횟수에 넣지 않는다
+        round_no = min(start_round, cfg["max_fix_rounds"])
+        while round_no <= cfg["max_fix_rounds"]:
             # 사용자가 카드를 다른 단계로 옮겼다면 더 진행하지 않는다
             if self._is_active and not await self._is_active():
                 return DeliveryResult(False, "이슈가 QA 단계를 벗어나 감시를 멈췄어요", round_no, aborted=True)
@@ -155,6 +161,7 @@ class DeliveryPipeline:
                     await self._say("기본 브랜치와 같은 곳을 고쳐 자동으로 합칠 수 없어, 개발자가 기본 브랜치를 합쳐 충돌을 해결하고 있어요.")
                     if not await self.fixer(repo, branch, issue_number, [CONFLICT_REQUEST], []):
                         return DeliveryResult(False, "기본 브랜치와의 충돌을 해결하거나 푸시하지 못했어요", round_no)
+                    round_no += 1
                     continue
 
             checks = await self._wait_for_checks(repo, pr_number)
@@ -180,6 +187,7 @@ class DeliveryPipeline:
                 await self._say("이 저장소에는 CI(자동 검사)가 없어 병합하지 않고, 먼저 CI 워크플로를 추가하고 있어요.")
                 if not await self.fixer(repo, branch, issue_number, [NO_CI_REQUEST], []):
                     return DeliveryResult(False, "CI 워크플로를 만들거나 푸시하지 못했어요", round_no + 1)
+                round_no += 1
                 continue
 
             if self.use_review:
@@ -192,6 +200,16 @@ class DeliveryPipeline:
             else:
                 feedback = []
             failures = checks["failures"] if checks["ci"] == "failure" else []
+
+            # CI 실패는 고치기 전에 한 번 다시 돌려 본다: 불안정한 테스트면 코드를 고치지 않고 통과한다 (수정 횟수에 넣지 않음)
+            sha = info.get("head_sha", "")
+            if failures and sha and sha not in self._ci_rerun:
+                self._ci_rerun.add(sha)
+                if await asyncio.to_thread(self.github.rerun_failed_ci, repo, sha):
+                    await self._say(f"CI 실패 {len(failures)}건: 불안정한 테스트일 수 있어 실패한 검사를 한 번 다시 돌리고 있어요.")
+                    # 다시 돌린 검사가 등록되기 전에 옛 실패를 다시 읽지 않게 잠깐 기다린다
+                    await self._sleep(cfg["ci_grace"])
+                    continue
 
             # 리뷰는 반드시 받는다: 고칠 것이 없는데 리뷰가 끝내 오지 않았으면 병합하지 않고 멈춘다 (CI 실패가 있으면 그것부터 고친다)
             if checks.get("review_missing") and not failures and not feedback:
@@ -221,6 +239,7 @@ class DeliveryPipeline:
             ok = await self.fixer(repo, branch, issue_number, failures, feedback)
             if not ok:
                 return DeliveryResult(False, "수정본을 만들거나 푸시하지 못했어요", round_no + 1)
+            round_no += 1
 
         return DeliveryResult(False, "알 수 없는 이유로 멈췄어요", cfg["max_fix_rounds"])
 
@@ -293,7 +312,11 @@ class DeliveryPipeline:
             return False, False
         else:
             return False, False
-        if time.monotonic() - requested_at >= cfg["review_timeout"]:
+        waited = time.monotonic() - requested_at
+        if waited >= cfg["review_timeout"]:
+            # 제한 시간이 지나도 CodeRabbit이 아직 리뷰하는 중이면 더 기다린다 (상한까지)
+            if waited < cfg["review_progress_timeout"] and await asyncio.to_thread(self.github.review_in_progress, repo, pr_number):
+                return False, False
             return True, True
         return False, False
 

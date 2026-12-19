@@ -46,3 +46,25 @@ def test_open_issue_counts_up_to_now_and_bad_times_do_not_break():
     assert durations.timeline(None, None, [])["total_seconds"] == 0
     assert durations.summary({"total_seconds": 0, "stages": {}}) == ""
     assert durations.human(45) == "45초" and durations.human(125) == "2분 5초" and durations.human(600) == "10분"
+
+
+def test_기획서_뒤_개발_시작_전까지는_앞_작업을_기다린_대기로_센다():
+    """wavve-copy #11: 기획서 뒤 앞 작업(#10)이 끝나길 기다린 시간이 개발 47분에 섞여 실제 개발(14분)보다 크게 보였다"""
+    from task_types import DEV_STARTED, PLAN_HEADER
+    line = durations.timeline("2026-12-18T00:00:00+00:00", "2026-12-18T01:00:00+00:00", [
+        _c("00:00:10", "▶️ **착수**: 기획자가 이슈를 확인하고 있어요."),
+        _c("00:02:00", f"{PLAN_HEADER}\n\n목표"),
+        _c("00:30:00", f"{DEV_STARTED}: 개발자가 구현을 시작했어요."),
+        _c("00:45:00", "🔎 **QA**: PR #3을 올렸어요."),
+    ])
+    assert line["stages"]["development"] == 15 * 60
+    assert line["stages"]["pending"] == 10 + 28 * 60
+
+
+def test_개발_시작_표식이_없는_옛_이슈는_기획서부터_개발로_센다():
+    from task_types import PLAN_HEADER
+    line = durations.timeline("2026-12-18T00:00:00+00:00", "2026-12-18T01:00:00+00:00", [
+        _c("00:02:00", f"{PLAN_HEADER}\n\n목표"),
+        _c("00:45:00", "🔎 **QA**: PR #3을 올렸어요."),
+    ])
+    assert line["stages"]["development"] == 43 * 60

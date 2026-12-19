@@ -37,6 +37,9 @@ def make_github(ci_states, feedback_rounds=None, merge=None, review=(False, True
     gh.review_limit_minutes = Mock(return_value=None)
     # 기본은 아직 리뷰를 받은 적 없는 PR
     gh.pr_reviewed = Mock(return_value=False)
+    # 기본은 리뷰가 진행 중이 아니고, 다시 돌릴 실패한 CI 실행도 없음
+    gh.review_in_progress = Mock(return_value=False)
+    gh.rerun_failed_ci = Mock(return_value=False)
     return gh
 
 
@@ -312,21 +315,16 @@ async def test_no_ci_stops_when_workflow_could_not_be_pushed():
 
 
 @pytest.mark.asyncio
-async def test_merged_normal_priority_issue_closes_without_qa():
-    """대표 확인은 중요도 높음만: 보통·낮음은 병합(CI 통과)으로 끝낸다"""
+async def test_보통_중요도도_병합_뒤_기본_브랜치_CI를_확인한다():
+    """wavve-copy #14: 보통 이슈를 병합으로 바로 끝내 main CI 실패를 놓쳤고, 다음 PR(#15)이 그 실패까지 떠안았다 (2026-12-19 대표 결정: 모든 작업 확인)"""
     orch = Orchestrator()
     with patch.object(orch.github, "get_issue", return_value={"labels": ["stage/development", "priority/보통"]}), \
-         patch.object(orch.github, "add_comment") as comment, \
-         patch.object(orch.github, "replace_label_group") as replace, \
-         patch.object(orch.github, "set_issue_state") as set_state, \
-         patch.object(orch, "process_stage", new=AsyncMock()) as process, \
-         patch("websocket.manager.broadcast", new=AsyncMock()):
+         patch.object(orch, "_run_auto_qa", new=AsyncMock()) as auto_qa, \
+         patch.object(orch, "_close_without_qa", new=AsyncMock()) as close:
         await orch._finish_after_merge("o/r", 3, "일반 이슈")
 
-    replace.assert_called_once_with("o/r", 3, "stage/", "stage/closed")
-    set_state.assert_called_once_with("o/r", 3, "closed")
-    process.assert_not_awaited()
-    assert "자동으로 종료했어요" in comment.call_args.args[2]
+    auto_qa.assert_awaited_once_with("o/r", 3)
+    close.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -672,3 +670,85 @@ async def test_리뷰는_PR당_첫_커밋만_받고_수정_커밋은_CI만_본�
 def test_PR에_리뷰가_한_번이라도_있었는지_본다():
     assert _review_client(conclusion="skipped", reviews=(1,)).pr_reviewed("o/r", 22) is True
     assert _review_client(conclusion="skipped").pr_reviewed("o/r", 22) is False
+
+
+@pytest.mark.asyncio
+async def test_리뷰가_진행_중이면_제한_시간이_지나도_기다린다(monkeypatch):
+    """wavve-copy #9·#13: CodeRabbit이 리뷰하는 중인데 15분 제한으로 멈췄고, 리뷰는 곧 도착했다 (#13은 44초 뒤)"""
+    import delivery
+    monkeypatch.setenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "900")
+    clock = [0.0]
+    monkeypatch.setattr(delivery.time, "monotonic", lambda: clock[0])
+
+    async def tick(_seconds):
+        clock[0] += 60
+
+    gh = make_github([OK], review=(False,))
+    gh.review_in_progress = Mock(return_value=True)
+    # 요청하고 20분 뒤에 리뷰가 끝난다
+    gh.review_arrived = Mock(side_effect=lambda *a, **k: clock[0] >= 20 * 60)
+    result = await DeliveryPipeline(gh, AsyncMock(return_value=True), sleep=tick).run("o/r", 1, 7, "b")
+    assert result.merged
+    gh.add_comment.assert_called_once_with("o/r", 7, "@coderabbitai review")
+
+
+@pytest.mark.asyncio
+async def test_리뷰가_60분_넘게_진행_중이면_멈춘다(monkeypatch):
+    import delivery
+    monkeypatch.setenv("DELIVERY_REVIEW_TIMEOUT_SECONDS", "900")
+    clock = [0.0]
+    monkeypatch.setattr(delivery.time, "monotonic", lambda: clock[0])
+
+    async def tick(_seconds):
+        clock[0] += 60
+
+    gh = make_github([OK], review=(False,))
+    gh.review_in_progress = Mock(return_value=True)
+    result = await DeliveryPipeline(gh, AsyncMock(return_value=True), sleep=tick).run("o/r", 1, 7, "b")
+    assert not result.merged and "CodeRabbit 리뷰" in result.message
+    assert 60 * 60 <= clock[0] < 70 * 60
+
+
+@pytest.mark.asyncio
+async def test_CI_실패는_한_번_다시_돌려_보고_통과하면_고치지_않는다():
+    """#14는 PR에서 통과한 E2E가 main에서 실패했다: 불안정한 테스트는 수정 횟수로 세기 전에 한 번 다시 돌린다"""
+    gh = make_github([FAIL, OK])
+    gh.rerun_failed_ci = Mock(return_value=True)
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert result.merged and result.fix_rounds == 0
+    fixer.assert_not_called()
+    gh.rerun_failed_ci.assert_called_once_with("o/r", "abc")
+
+
+@pytest.mark.asyncio
+async def test_다시_돌려도_실패하면_그때_고친다():
+    gh = make_github([FAIL, FAIL, OK])
+    gh.rerun_failed_ci = Mock(return_value=True)
+    fixer = AsyncMock(return_value=True)
+    result = await pipeline(gh, fixer).run("o/r", 1, 10, "b")
+    assert result.merged and result.fix_rounds == 1
+    fixer.assert_awaited_once()
+    # 같은 커밋은 한 번만 다시 돌린다
+    gh.rerun_failed_ci.assert_called_once()
+
+
+def test_CodeRabbit_검사가_진행_중인지_본다():
+    assert _review_client(status="in_progress").review_in_progress("o/r", 22) is True
+    assert _review_client(status="queued").review_in_progress("o/r", 22) is True
+    assert _review_client(conclusion="success").review_in_progress("o/r", 22) is False
+    assert _review_client().review_in_progress("o/r", 22) is False
+
+
+def test_실패한_CI_실행의_실패한_잡만_다시_돌린다():
+    gh = _review_client()
+    repo = gh.client.get_repo.return_value
+    failed = Mock(conclusion="failure")
+    passed = Mock(conclusion="success")
+    repo.get_workflow_runs.return_value = [failed, passed]
+    assert gh.rerun_failed_ci("o/r", "abc") is True
+    repo.get_workflow_runs.assert_called_once_with(head_sha="abc")
+    failed.rerun_failed_jobs.assert_called_once()
+    passed.rerun_failed_jobs.assert_not_called()
+    repo.get_workflow_runs.return_value = [passed]
+    assert gh.rerun_failed_ci("o/r", "abc") is False

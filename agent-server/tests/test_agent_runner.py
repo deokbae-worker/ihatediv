@@ -152,7 +152,7 @@ def test_timeout_keeps_changes_made_so_far(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_runner, "RUN_LOGS", tmp_path / "logs")
     monkeypatch.setattr(agent_runner, "apply_back", lambda staged, repo_path: ["src/a.ts"])
 
-    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role: "timeout")
+    monkeypatch.setattr(agent_runner, "_watch", lambda cmd, cfg, role, time_limit=None: "timeout")
     monkeypatch.setattr(agent_runner.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))
     result = agent_runner._run_once(repo, "작업", "m", "developer")
     assert result.changed == ["src/a.ts"] and not result.ok and "끝내지 못했습니다" in result.summary
@@ -208,3 +208,16 @@ def test_디자인_기준_작성은_의존성을_설치하지_않는다():
     assert local_check.INSTALL["pnpm"] not in agent_runner.run_script("pnpm", "designer")
     assert local_check.INSTALL["pnpm"] in agent_runner.run_script("pnpm", "developer")
     assert local_check.INSTALL["pnpm"] in agent_runner.run_script("pnpm", "screen")
+
+
+def test_마무리_지시는_정해진_제한_시간의_4분의_3에서_보낸다():
+    """QA 수정은 20분 제한이라 30분 기준 마무리 지시가 오기 전에 끝나 버린다 (wavve-copy #15: 40분 다 쓰고 바뀐 파일 0개)"""
+    assert agent_runner.detect_stray(["← Write a.ts"], 0, 950, set(), wrap_up=900) == "time"
+    assert agent_runner.detect_stray(["← Write a.ts"], 0, 850, set(), wrap_up=900) == ""
+
+
+def test_실행에_제한_시간을_따로_줄_수_있다():
+    done = agent_runner.RunResult(True, "끝", ["a.ts"])
+    with patch.object(agent_runner, "_run_once", return_value=done) as once:
+        agent_runner.run(Path("."), "작업", "m", time_limit=1200)
+    assert once.call_args.kwargs.get("time_limit") == 1200

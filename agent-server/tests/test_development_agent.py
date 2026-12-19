@@ -489,3 +489,52 @@ async def test_pr_fix_of_project_docs_issue_keeps_only_markdown(development_agen
          patch.object(development_agent, "_publish", AsyncMock(return_value=["docs/ROADMAP.md"])) as publish:
         assert await development_agent.fix_pull_request("o/r", "b", 5, ["lint 실패"], []) is True
     assert publish.await_args.kwargs["docs_only"] is True
+
+
+@pytest.mark.asyncio
+async def test_시간_초과로_끝난_수정은_검사를_통과할_때만_남긴다(development_agent, tmp_path):
+    """시간 초과로 끝나도 고친 것이 푸시 전 검사를 통과하면 살리고, 통과하지 못하면 버린다 (2026-12-19 대표 결정)"""
+    timed_out = Mock(ok=False, changed=["a.ts"], timed_out=True, summary="시간 초과")
+    with patch("agent_runner.run", Mock(return_value=timed_out)), \
+         patch("local_check.enabled", return_value=True), \
+         patch("local_check.run", return_value=(True, "")):
+        assert await development_agent._run_agent(tmp_path, "고쳐", time_limit=1200) == ["a.ts"]
+    with patch("agent_runner.run", Mock(return_value=timed_out)), \
+         patch("local_check.enabled", return_value=True), \
+         patch("local_check.run", return_value=(False, "lint 실패")), \
+         patch.object(development_agent, "_discard_changes") as discard:
+        with pytest.raises(RuntimeError, match="시간"):
+            await development_agent._run_agent(tmp_path, "고쳐", time_limit=1200)
+    discard.assert_called_once_with(tmp_path)
+
+
+@pytest.mark.asyncio
+async def test_제한_시간을_실행기에_넘긴다(development_agent, tmp_path):
+    run = Mock(return_value=Mock(ok=True, changed=["a.ts"], timed_out=False))
+    with patch("agent_runner.run", run):
+        await development_agent._run_agent(tmp_path, "고쳐", time_limit=1200)
+    assert run.call_args.kwargs.get("time_limit") == 1200
+
+
+@pytest.mark.asyncio
+async def test_PR_수정은_20분_제한으로_돌린다(development_agent, tmp_path):
+    from agents.development import FIX_TIME_LIMIT
+    assert FIX_TIME_LIMIT == 1200
+    with patch.object(development_agent, "_checkout_for_fix", return_value=tmp_path), \
+         patch("agent_runner.enabled", return_value=True), \
+         patch.object(development_agent, "project_rules", AsyncMock(return_value="")), \
+         patch.object(development_agent, "_publish", AsyncMock()) as publish:
+        assert await development_agent.fix_pull_request("test/repo", "b", 1, ["test: 1 failed"], []) is True
+    assert publish.await_args.kwargs.get("time_limit") == FIX_TIME_LIMIT
+
+
+@pytest.mark.asyncio
+async def test_개발을_시작하면_개발_시작_표식을_남긴다(development_agent, mock_github_client):
+    """기획서 뒤 앞 작업을 기다린 시간과 실제 개발 시간을 나눠 세려고 남긴다 (wavve-copy #11)"""
+    from task_types import DEV_STARTED
+    mock_github_client.get_issue = Mock(return_value={"title": "목록 화면", "body": "내용", "labels": []})
+    with patch("agent_runner.enabled", return_value=False), patch("agent_runner.problems", return_value=["Docker 꺼짐"]), \
+         patch.object(development_agent, "project_rules", AsyncMock(return_value="")):
+        await development_agent.execute({"issue_number": 5, "repo": "o/r"})
+    bodies = [c.args[2] for c in mock_github_client.add_comment.call_args_list]
+    assert any(b.startswith(DEV_STARTED) for b in bodies)

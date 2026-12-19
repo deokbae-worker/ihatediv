@@ -436,6 +436,9 @@ class ProjectMixin:
         nxt = later[0][1]
         # 아직 대기에 있는 다음 차례만 미리 착수한다 (이미 착수·개발로 옮겨졌거나 진행 중이면 그대로 둔다)
         if (_stage_label(nxt) or "pending") == "pending" and not self._is_active(repo, nxt["number"]):
+            # 라벨도 착수로 옮긴다: 그대로 두면 착수 질문을 하는 중에도 화면 대기 칸에 보였다 (wavve-copy #10)
+            await asyncio.to_thread(self.github.replace_label_group, repo, nxt["number"], "stage/", "stage/kickoff")
+            await self._broadcast_stage(nxt["number"], repo, "kickoff")
             await self.process_stage("kickoff", nxt["number"], repo)
 
     async def start_next_plan_item(self, repo: str, closed_body: Optional[str]):
