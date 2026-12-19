@@ -838,6 +838,22 @@ async def test_디자인_QA는_점수와_레퍼런스_캡처를_상세_창용으
 
 
 @pytest.mark.asyncio
+async def test_사전_비교를_통과한_커밋이면_디자인_QA가_다시_찍지_않는다(monkeypatch, tmp_path):
+    """최소 기준은 개발자가 맞춰 온다: 같은 커밋을 QA에서 다시 찍지 않는다 (2026-12-19 대표 지시)"""
+    import json
+    import design_ref
+    monkeypatch.setenv("DESIGN_QA_DIR", str(tmp_path / "qa"))
+    design_ref.save_result("o/r", 4, tmp_path, 90, [], sha="abc")
+    orch = Orchestrator()
+    with patch.object(orch.github, "read_file", return_value=json.dumps({"desktop": {"background": "rgb(0, 0, 0)"}})), \
+         patch.object(orch.github, "branch_head_sha", return_value="abc"), \
+         patch("design_ref.capture_app") as capture:
+        verdict = await orch._design_checker("o/r", 4, "메인", "agent/x", AsyncMock())()
+    assert verdict == (90, [])
+    capture.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_이슈가_닫혔으면_PR_감시가_끝나도_멈춤_표시를_하지_않는다():
     """wavve-copy-2 #11: 건너뛰려고 닫은 이슈에 PR이 닫혔다며 멈춤 라벨이 붙었다"""
     orch = Orchestrator()

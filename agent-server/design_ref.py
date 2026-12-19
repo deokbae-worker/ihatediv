@@ -28,7 +28,7 @@ DESIGN_DOC = "docs/DESIGN.md"
 DESIGN_DIR = "docs/design/"
 REFERENCE_JSON = "docs/design/reference.json"
 # 이 점수(100점 만점) 미만이면 차이 목록을 주고 고치게 한다
-PASS_SCORE = int(os.getenv("DESIGN_QA_PASS_SCORE", "70"))
+PASS_SCORE = int(os.getenv("DESIGN_QA_PASS_SCORE", "80"))
 # 디자인 QA로 고치는 최대 횟수 (그래도 미달이면 멈춘다)
 MAX_DESIGN_FIXES = int(os.getenv("DESIGN_QA_MAX_FIXES", "2"))
 TIMEOUT_SECONDS = int(os.getenv("DESIGN_QA_TIMEOUT_SECONDS", "900"))
@@ -51,15 +51,26 @@ def qa_dir(repo: str, issue_number: int) -> Path:
     return root / repo.replace("/", "__") / str(issue_number)
 
 
-def save_result(repo: str, issue_number: int, repo_path: Path, score: int, diffs: List[str]) -> None:
-    """디자인 QA 결과(점수·차이)와 비교한 레퍼런스 캡처를 앱 캡처 옆에 남긴다"""
+def save_result(repo: str, issue_number: int, repo_path: Path, score: int, diffs: List[str], sha: str = "") -> None:
+    """디자인 QA 결과(점수·차이, 비교한 커밋)와 비교한 레퍼런스 캡처를 앱 캡처 옆에 남긴다"""
     keep = qa_dir(repo, issue_number)
     keep.mkdir(parents=True, exist_ok=True)
-    (keep / "result.json").write_text(json.dumps({"score": score, "diffs": diffs}, ensure_ascii=False), encoding="utf-8")
+    (keep / "result.json").write_text(json.dumps({"score": score, "diffs": diffs, "sha": sha}, ensure_ascii=False), encoding="utf-8")
     for name in ("reference-desktop.png", "reference-mobile.png"):
         source = repo_path / DESIGN_DIR / name
         if source.is_file():
             shutil.copy2(source, keep / name)
+
+
+def passed_before(repo: str, issue_number: int, sha: str) -> Optional[Tuple[int, List[str]]]:
+    """같은 커밋이 PR 전 사전 비교를 통과했으면 그 (점수, 차이). 아니면 None (QA가 다시 찍는다)"""
+    try:
+        data = json.loads((qa_dir(repo, issue_number) / "result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if sha and data.get("sha") == sha and int(data.get("score") or 0) >= PASS_SCORE:
+        return int(data["score"]), data.get("diffs") or []
+    return None
 
 
 def locked(path: str) -> bool:

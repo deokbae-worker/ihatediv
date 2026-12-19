@@ -22,6 +22,8 @@ from delivery import CONFLICT_MARKER, NO_CI_MARKER
 from workspace import WorkspaceManager, refresh_lockfile
 import design_ref
 import local_check
+import tempfile
+import shutil
 import agent_runner
 import designer
 import project_flow
@@ -49,6 +51,10 @@ BRIEF_RETRY = (
 # 작업 사이 인수인계 문서와 절 이름 (다음 작업이 소스를 처음부터 다시 뒤지지 않게 하는 핵심)
 HANDOFF_FILE = "DEVELOPMENT.md"
 HANDOFF_HEADER = "## 인수인계"
+
+
+# 화면 작업 PR 전 사전 비교에서 미달일 때 그 자리에서 고치는 최대 횟수 (0이면 사전 비교 안 함)
+DESIGN_SELF_ROUNDS = int(os.getenv("DESIGN_SELF_CHECK_ROUNDS", "2"))
 
 
 class DevelopmentAgent(BaseAgent):
@@ -206,6 +212,7 @@ class DevelopmentAgent(BaseAgent):
                 docs_only=step != 0,
                 # 착수에서 받은 대표 답변 (이슈 번호, 제목, 답변)
                 decisions=(issue_number, issue["title"], kickoff.answers_text(comments)) if step == 0 and kickoff.answers_text(comments) else (),
+                design=(repo, issue_number, issue["title"]) if screen else (),
             )
         except Exception as e:
             return {"status": "error", "message": f"워크스페이스 작업 실패: {str(e)}", "data": None}
@@ -253,8 +260,9 @@ class DevelopmentAgent(BaseAgent):
                        existing: bool, system: str = "", agent_task: str = "", roadmap_title: str = "",
                        role: str = "developer", merge_default: bool = False,
                        allow_workflows: bool = False, docs_only: bool = False, decisions: tuple = (),
-                       time_limit: Optional[int] = None) -> List[str]:
-        """변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
+                       time_limit: Optional[int] = None, design: tuple = ()) -> List[str]:
+        """design=(저장소, 이슈 번호, 제목)이면 화면 작업이라 PR 전에 레퍼런스와 비교한다.
+        변경을 작업공간에 적용하고, 푸시 전 검사를 거쳐 커밋·푸시한다 (existing=True면 이미 원격에 있는 PR 브랜치를 이어서 고친다).
         agent_task가 있으면 변경을 받아 적는 대신 OpenCode 에이전트가 작업 폴더 사본에서 직접 작업한다(docs/WORKFLOW.md "개발 자세히")"""
         # git 작업은 동기 서브프로세스라 스레드로 실행한다 (이벤트 루프를 막지 않도록)
         repo_path = await asyncio.to_thread(self._prepare_branch, owner, name, token, branch, existing)
@@ -276,6 +284,10 @@ class DevelopmentAgent(BaseAgent):
         else:
             changed = await asyncio.to_thread(self._apply_changes, repo_path, changes)
         changed = await self._check_and_fix(repo_path, changed, system or self.system_prompt, agent_task, time_limit)
+        verdict = None
+        if design and agent_task:
+            # 화면 작업: PR 전에 레퍼런스와 비교해 최소 기준을 맞춰 온다 (디자인 QA는 같은 커밋을 다시 찍지 않는다)
+            changed, verdict = await self._design_self_check(repo_path, changed, design[2], agent_task, system or self.system_prompt, time_limit)
         if docs_only:
             # 문서 작업은 .md만 바꾼다: 설정 파일을 건드려 CI를 깨뜨리지 않게 (test-web #5: ROADMAP 작업이 package.json·.node-version까지 바꿨다)
             changed = await asyncio.to_thread(self._revert_paths, repo_path, changed,
@@ -292,6 +304,10 @@ class DevelopmentAgent(BaseAgent):
             changed = sorted(set(changed) | set(await asyncio.to_thread(kickoff.record_decisions, repo_path, *decisions)))
         await asyncio.to_thread(self.workspace.commit_changes, repo_path, message)
         await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)
+        if verdict:
+            # 비교한 커밋과 함께 남긴다: 이 커밋이 그대로 PR 머리면 디자인 QA가 결과를 그대로 쓴다
+            sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_path, capture_output=True, text=True).stdout.strip()
+            await asyncio.to_thread(design_ref.save_result, design[0], design[1], repo_path, verdict[0], verdict[1], sha)
         return changed
 
     @staticmethod
@@ -496,6 +512,43 @@ class DevelopmentAgent(BaseAgent):
             changed = sorted(set(changed) | set(await asyncio.to_thread(self._apply_changes, repo_path, fixes)))
             await asyncio.to_thread(refresh_lockfile, repo_path)
             round_no += 1
+
+    async def _design_self_check(self, repo_path, changed: List[str], title: str, agent_task: str, system: str,
+                                 time_limit: Optional[int]) -> tuple:
+        """PR 전 사전 비교: 작업 폴더의 앱을 디자인 QA와 똑같이 찍어 비교하고, 미달이면 차이를 보여 주고 고치게 한다.
+        (바뀐 파일, (점수, 차이) 또는 비교하지 못했으면 None)"""
+        try:
+            raw = (Path(repo_path) / design_ref.REFERENCE_JSON).read_text(encoding="utf-8")
+            ref = json.loads(raw).get("desktop")
+        except (OSError, ValueError):
+            ref = None
+        if not ref or DESIGN_SELF_ROUNDS <= 0:
+            return changed, None
+        verdict = None
+        for round_no in range(DESIGN_SELF_ROUNDS + 1):
+            keep = Path(tempfile.mkdtemp(prefix="design-self-"))
+            try:
+                app = await asyncio.to_thread(design_ref.capture_app, Path(repo_path), keep)
+            finally:
+                shutil.rmtree(keep, ignore_errors=True)
+            if not app:
+                logger.warning("사전 비교: 앱 화면을 찍지 못해 건너뜁니다 (디자인 QA가 이어받음)")
+                return changed, verdict
+            verdict = design_ref.compare(ref, app, home=design_ref.is_home_task(title))
+            score, diffs = verdict
+            logger.info(f"사전 비교 {score}점 (기준 {design_ref.PASS_SCORE}점, {round_no}번 고친 뒤)")
+            if score >= design_ref.PASS_SCORE or round_no == DESIGN_SELF_ROUNDS:
+                return changed, verdict
+            retry = (f"{agent_task}\n\n## 레퍼런스와 비교했더니 {score}점입니다(최소 {design_ref.PASS_SCORE}점). 아래 차이를 레퍼런스 값대로 고치세요\n"
+                     + "\n".join(f"- {d}" for d in diffs))
+            try:
+                changed = sorted(set(changed) | set(await self._run_agent(repo_path, retry, "screen", time_limit=time_limit)))
+            except RuntimeError as e:
+                logger.warning(f"사전 비교 차이를 고치지 못했습니다 (디자인 QA가 이어받음): {e}")
+                return changed, verdict
+            # 고친 뒤에도 검사(lint·타입·테스트·빌드)를 통과하게 한다
+            changed = await self._check_and_fix(repo_path, changed, system, agent_task, time_limit)
+        return changed, verdict
 
     async def _reference_values(self, repo: str) -> str:
         """저장소에 고정된 레퍼런스 값(docs/design/reference.json)의 요약. 없거나 읽지 못하면 빈 문자열"""

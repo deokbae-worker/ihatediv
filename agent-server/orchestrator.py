@@ -543,6 +543,15 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
                 ref = None
             if not ref:
                 return None
+            # PR 전 사전 비교를 통과한 커밋 그대로면 다시 찍지 않는다 (최소 기준은 개발자가 맞춰 온다, 2026-12-19 대표 지시)
+            try:
+                sha = await asyncio.to_thread(self.github.branch_head_sha, repo, branch)
+            except Exception:
+                sha = ""
+            prior = design_ref.passed_before(repo, issue_number, sha)
+            if prior:
+                await progress(f"디자인 QA {prior[0]}점(기준 {design_ref.PASS_SCORE}점): PR 전 사전 비교를 통과한 커밋 그대로라 다시 찍지 않았어요.")
+                return prior
             owner, name = repo.split("/", 1)
             try:
                 agent = self.get_agent(Stage.DEVELOPMENT)
@@ -556,7 +565,7 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
                 return None
             score, diffs = design_ref.compare(ref, app, home=design_ref.is_home_task(title))
             # 상세 창에서 레퍼런스|완성을 나란히 보고 점수·차이를 읽게 남긴다
-            await asyncio.to_thread(design_ref.save_result, repo, issue_number, repo_path, score, diffs)
+            await asyncio.to_thread(design_ref.save_result, repo, issue_number, repo_path, score, diffs, sha)
             lines = "\n".join(f"- {d}" for d in diffs) or "- 레퍼런스와 큰 차이가 없어요"
             await progress(f"디자인 QA {score}점(기준 {design_ref.PASS_SCORE}점, 레퍼런스 첫 화면과 같은 크기로 찍어 비교)\n{lines}")
             return score, diffs

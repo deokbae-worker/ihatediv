@@ -240,7 +240,8 @@ ihatediv status   # "✅ 모델 ○○: LM Studio에 있음" 이 보이면 성�
 | `INSPECTION_AUTO_SECONDS`, `INSPECTION_AUTO_START_SECONDS` | 자동 점검 간격(0이면 끔)과 켜진 뒤 첫 점검 | `1800`, `60` |
 | `INSPECTION_EXCLUDE` | 점검에서 뺄 저장소 이름(쉼표 구분, 프로필 저장소는 항상 뺌) | `ihatediv` |
 | `REPO_HEALTH_CACHE_SECONDS`, `ISSUES_CACHE_SECONDS` | 점검 결과·이슈 목록 캐시 | `300`, `5` |
-| `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES` | 디자인 QA 통과 점수(100점 만점)와 미달일 때 고치는 최대 횟수 | `70`, `2` |
+| `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES` | 디자인 QA 통과 점수(100점 만점)와 미달일 때 고치는 최대 횟수 | `80`, `2` |
+| `DESIGN_SELF_CHECK_ROUNDS` | 화면 작업 PR 전 사전 비교에서 미달일 때 그 자리에서 고치는 최대 횟수(0이면 사전 비교 안 함) | `2` |
 | `DESIGN_QA_TIMEOUT_SECONDS`, `DESIGN_QA_DIR` | 캡처 한 번의 제한 시간과 디자인 QA 캡처를 남기는 곳 | `900`, `agent-server/logs/design-qa/` |
 | `QUESTION_NOTIFY_DELAY_SECONDS` | 착수 질문을 올린 뒤 이 시간(초)이 지나도 답을 기다릴 때만 맥 알림 | `90` |
 | `MAC_NOTIFY` | 맥 알림 센터 알림(점검 심각 새 등록, 작업 멈춤, 착수 질문, 새 프로젝트의 다음 단계 시작과 완성). 같은 알림은 10분에 한 번. 0이면 끔 | `1` |

@@ -158,3 +158,25 @@ def test_format_failure_is_fixed_by_formatter(tmp_path):
     with patch("local_check.run_format", return_value=["src/a.ts", "src/b.ts"]) as fmt:
         assert local_check.fix_known_failure(tmp_path, "### format:check\n[warn] src/a.ts") == "서식을 정리했습니다(2개 파일)"
     fmt.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_화면_작업은_PR_전에_레퍼런스와_비교해_미달이면_그_자리에서_고친다(tmp_path):
+    """디자인 QA 전에 개발자가 레퍼런스대로 만든다 (2026-12-19 대표 결정, wavve-copy-3 #12)"""
+    import json
+    import design_ref
+    from agents.development import DevelopmentAgent
+    ref = {"background": "rgb(27, 27, 27)", "font": "Pretendard", "header_height": 74, "content_left": 100,
+           "nav_count": 7, "nav_labels": ["예능"], "nav_icons": 2}
+    (tmp_path / "docs" / "design").mkdir(parents=True)
+    (tmp_path / "docs" / "design" / "reference.json").write_text(json.dumps({"desktop": ref}), encoding="utf-8")
+    bad = {**ref, "content_left": 20, "nav_count": 2, "nav_icons": 0}
+    agent = DevelopmentAgent(Mock(), Mock())
+    agent._run_agent = AsyncMock(return_value=["src/app/page.tsx"])
+    agent._check_and_fix = AsyncMock(side_effect=lambda path, changed, *a, **k: changed)
+    with patch("design_ref.capture_app", side_effect=[bad, dict(ref)]):
+        changed, verdict = await agent._design_self_check(tmp_path, ["a.tsx"], "목록 화면", "할 일", "", None)
+    assert verdict[0] >= design_ref.PASS_SCORE
+    retry = agent._run_agent.await_args.args[1]
+    assert "할 일" in retry and "본문 시작 위치" in retry
+    assert set(changed) == {"a.tsx", "src/app/page.tsx"}
