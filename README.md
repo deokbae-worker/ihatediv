@@ -12,7 +12,7 @@ GitHub 이슈 하나를 등록하면, 맥에서 도는 로컬 모델이 그 이�
 - **대표(사람)**: 이슈를 등록하고, 기획자가 묻는 객관식 질문에 보기를 골라 답해요. 서버가 스스로 넘기지 못해 멈춘 이슈만 확인하면 돼요
 - **기획자(에이전트)**: 개발 전에 이슈를 확인해 꼭 필요한 것만 묻고, 답을 반영한 기획서(목표·할 일·하지 않는 것·완료 기준)를 써요. 새 프로젝트의 디자인 기준도 써요
 - **개발자(에이전트)**: 기획서대로 코드를 쓰고, CI 실패와 리뷰 지적을 고쳐요
-- 기획자와 개발자는 지금 같은 모델(qwen4 35B A3B)을 써요. LM Studio에서 문맥 131072, preset `Qwen4 35B A3B`로 고정해 두었고, 서버는 매번 그 설정인지 확인한 뒤에 써요
+- 기획자와 개발자는 지금 같은 모델(qwen4 35B A3B)을 써요. LM Studio에서 문맥 131072, preset `Qwen4 35B A3B`로 고정해 두었어요(`.env`에 `LLM_REQUIRED_PRESET`을 적으면 서버가 그 설정인지 확인한 뒤에 써요)
 
 **이슈가 지나가는 길**
 1. **대기**: 등록하면 줄을 서요. 먼저 등록한 순서대로 처리하고, 중요도 높음만 맨 앞에 서요. 대표가 일부러 대기로 옮긴 카드는 보류돼요
@@ -63,7 +63,7 @@ frontend/                  React 대시보드
 ├─ src/services/           api(Zod 검증·목록 보관), secretary(알림 규칙), stages(단계 이름), projectForm(양식 목록), wsMessages, format
 ├─ src/__tests__/          Vitest + Testing Library (+ axe)
 ├─ e2e/                    Playwright
-└─ public/                 글꼴, 담당자 이미지, 아이콘, 매니페스트
+└─ public/                 글꼴, 아이콘, 매니페스트
 
 agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ main.py                 앱 생성·시작/종료, 라우터 연결
@@ -93,7 +93,7 @@ docs/                      설계·운영 문서
 ```
 
 ## 개발 환경 설정
-처음 설치한다면 [설치 안내(SETUP.md)](./docs/SETUP.md)를 차례로 따라 하면 돼요. 요약하면 이래요.
+화면을 어떻게 쓰는지는 [사용 가이드(USER-GUIDE.md)](./docs/USER-GUIDE.md)를 보세요. 처음 설치한다면 [설치 안내(SETUP.md)](./docs/SETUP.md)를 차례로 따라 하면 돼요. 요약하면 이래요.
 
 ```bash
 # 준비: macOS(Apple Silicon), Node.js 24 이상, Python 3.11 이상, Docker, LM Studio(모델 하나 받아 두기)
@@ -116,8 +116,9 @@ cd frontend && npm run lint && npm test -- --run && npm run build && npm run tes
 ```
 
 ## 관련 문서
+- [사용 가이드 (USER-GUIDE.md)](./docs/USER-GUIDE.md): 각 단계의 의미, 이슈 등록·착수 질문·다시 진행 등 화면 사용법
 - [설치 안내 (SETUP.md)](./docs/SETUP.md): 처음 쓰는 분을 위한 준비물, 설정, 모델 바꾸기, 문제 해결
-- [운영 안내 (GUIDE.md)](./docs/GUIDE.md): 아키텍처, 환경 변수, 단계별 워크플로우, 새 프로젝트 시작, 화면 사용법
+- [운영 안내 (GUIDE.md)](./docs/GUIDE.md): 아키텍처, 환경 변수, 단계별 워크플로우, 새 프로젝트 시작, 점검·비서 판정 기준
 - [워크플로우 (WORKFLOW.md)](./docs/WORKFLOW.md)
 - [작업 기록 (WBS.md)](./docs/WBS.md)
 - [개발 가이드 (DEVELOPMENT.md)](./docs/DEVELOPMENT.md)
