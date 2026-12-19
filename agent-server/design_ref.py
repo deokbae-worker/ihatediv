@@ -33,6 +33,8 @@ PASS_SCORE = int(os.getenv("DESIGN_QA_PASS_SCORE", "70"))
 MAX_DESIGN_FIXES = int(os.getenv("DESIGN_QA_MAX_FIXES", "2"))
 TIMEOUT_SECONDS = int(os.getenv("DESIGN_QA_TIMEOUT_SECONDS", "900"))
 VIEWPORTS = (("desktop", 1440, 900), ("mobile", 390, 844))
+# 점수는 데스크톱 값으로 매긴다 (본문 폭 계산의 기준)
+VIEW_WIDTH = 1440
 # 디자인 QA가 개발자에게 넘기는 차이 표식 (CI 실패와 구분해 "레퍼런스와 다른 점"으로 지시한다)
 DESIGN_MARKER = "[디자인 QA]"
 # 첫 화면(레퍼런스와 같은 화면)을 만드는 작업: 영역 배치까지 비교한다
@@ -116,7 +118,32 @@ def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool) -> Tuple[int, 
         else:
             close = abs(app_h - ref_h) / ref_h <= 0.25
             part(15, 15 if close else 7, f"헤더 높이: 레퍼런스 {ref_h}px, 지금 {app_h}px")
+    # 본문 왼쪽 시작 위치: 가운데 좁은 본문인지 화면 끝까지 쓰는지를 가른다 (wavve-copy-3 #12: 레퍼런스 100px, 앱 20px)
+    if ref.get("content_left") is not None:
+        ref_l, app_l = int(ref["content_left"]), app.get("content_left")
+        gap = abs(ref_l - int(app_l)) if app_l is not None else 999
+        part(20, 20 if gap <= 24 else 10 if gap <= 48 else 0,
+             f"본문 시작 위치(좌우 여백): 레퍼런스 왼쪽 {ref_l}px(본문 폭 약 {VIEW_WIDTH - 2 * ref_l}px 가운데), "
+             f"지금 {str(app_l) + 'px' if app_l is not None else '알 수 없음'}")
+    # 헤더 구성: 메뉴 수와 오른쪽 아이콘(검색·프로필 등) 수
+    if ref.get("nav_count") is not None and ref_h:
+        labels = ", ".join(ref.get("nav_labels") or [])
+        ref_n, app_n = int(ref["nav_count"]), int(app.get("nav_count") or 0)
+        part(8, 8 if abs(ref_n - app_n) <= 2 else 0,
+             f"헤더 메뉴: 레퍼런스 {ref_n}개({labels}), 지금 {app_n}개({', '.join(app.get('nav_labels') or []) or '없음'})")
+        ref_i, app_i = int(ref.get("nav_icons") or 0), int(app.get("nav_icons") or 0)
+        part(7, 7 if ref_i == app_i else 0, f"헤더 오른쪽 아이콘(검색·프로필 등): 레퍼런스 {ref_i}개, 지금 {app_i}개")
     if home:
+        ref_hero, app_hero = ref.get("hero"), app.get("hero")
+        if ref_hero:
+            earned = 0
+            if app_hero:
+                # 배너 위치·크기·모서리: 둥근 카드인지 화면을 꽉 채운 띠인지를 가른다
+                earned += 6 if abs(ref_hero["x"] - app_hero["x"]) <= 24 else 0
+                earned += 6 if abs(ref_hero["w"] - app_hero["w"]) <= ref_hero["w"] * 0.1 else 0
+                earned += 4 if abs(ref_hero["h"] - app_hero["h"]) <= ref_hero["h"] * 0.15 else 0
+                earned += 4 if (ref_hero.get("radius", 0) > 2) == (app_hero.get("radius", 0) > 2) else 0
+            part(20, earned, f"첫 화면 큰 그림(배너): 레퍼런스 {_box(ref_hero)}, 지금 {_box(app_hero) if app_hero else '없음'}")
         ref_r, app_r = ref.get("regions") or [], app.get("regions") or []
         if ref_r:
             ratio = min(len(ref_r), len(app_r)) / max(len(ref_r), len(app_r))
@@ -133,6 +160,11 @@ def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool) -> Tuple[int, 
     return score, diffs
 
 
+def _box(hero: Dict[str, Any]) -> str:
+    corner = f"둥근 모서리 {hero.get('radius')}px" if hero.get("radius", 0) > 2 else "각진 모서리"
+    return f"왼쪽 {hero.get('x')}px·폭 {hero.get('w')}px·높이 {hero.get('h')}px·{corner}"
+
+
 def summary(ref: Dict[str, Any]) -> str:
     """작업 지시에 넣는 레퍼런스 값 요약 (모델이 이미지를 못 봐도 값으로 맞추게)"""
     lines = [
@@ -141,6 +173,13 @@ def summary(ref: Dict[str, Any]) -> str:
         f"- 글꼴: {ref.get('font')}",
         f"- 헤더: {str(ref.get('header_height')) + 'px, 배경 ' + str(ref.get('header_bg')) if ref.get('header_height') else '없음'}",
     ]
+    if ref.get("content_left") is not None:
+        left = int(ref["content_left"])
+        lines.append(f"- 본문: 데스크톱 {VIEW_WIDTH}px에서 왼쪽 {left}px부터 시작(본문 폭 약 {VIEW_WIDTH - 2 * left}px, 가운데)")
+    if ref.get("nav_count") is not None and ref.get("header_height"):
+        lines.append(f"- 헤더 메뉴 {ref['nav_count']}개: {', '.join(ref.get('nav_labels') or [])} / 오른쪽 아이콘 {ref.get('nav_icons') or 0}개")
+    if ref.get("hero"):
+        lines.append(f"- 첫 화면 큰 그림(배너): {_box(ref['hero'])}")
     regions = ref.get("regions") or []
     if regions:
         lines.append("- 첫 화면 영역(위에서부터 높이·이미지 수): " + ", ".join(f"{r.get('h')}px·{r.get('imgs')}장" for r in regions[:10]))
@@ -181,7 +220,37 @@ function extract() {
     else if (depth < 6) walk(c, depth + 1); } };
   walk(document.body, 0);
   regions.sort((a, b) => a.y - b.y);
-  return { background: bgOf(main), text: getComputedStyle(main).color,
+  // 본문 시작 위치: 화면 안에 다 보이는 글자·그림·버튼의 왼쪽 끝 중 두 번 이상 나오는 가장 작은 값 (8px 단위로 묶는다)
+  const lefts = {};
+  for (const e of document.querySelectorAll("img, svg, picture, video, a, button, h1, h2, h3, h4, p, span, input, li")) {
+    if (!vis(e) || e.closest("svg") !== e && e.closest("svg")) continue; const r = e.getBoundingClientRect();
+    if (r.top < 0 || r.top > innerHeight || r.left < 1 || r.right > innerWidth - 1 || r.width < 16 || r.width > innerWidth * 0.95) continue;
+    const k = Math.round(r.left / 8) * 8; lefts[k] = (lefts[k] || 0) + 1; }
+  const repeated = Object.keys(lefts).map(Number).filter((k) => lefts[k] >= 2).sort((a, b) => a - b);
+  const content_left = repeated.length ? repeated[0] : null;
+  // 헤더 구성: 글자가 있는 메뉴(링크·버튼)와 오른쪽 절반의 글자 없는 아이콘 버튼
+  let nav_labels = [], nav_icons = 0;
+  if (header) {
+    for (const e of header.querySelectorAll("a, button")) {
+      if (!vis(e)) continue; const t = (e.innerText || "").trim(); const r = e.getBoundingClientRect();
+      // 오른쪽 절반의 그림 버튼은 아이콘 (화면에 안 보이는 접근성 글자가 있어도, wavve의 검색·프로필)
+      if (r.left > innerWidth / 2 && e.querySelector("svg, img")) nav_icons++;
+      // 왼쪽 끝 로고 자리는 메뉴가 아니다
+      else if (t && t.length <= 20 && r.left > innerWidth * 0.08 && !e.querySelector("a, button")) nav_labels.push(t); }
+  }
+  // 첫 화면 큰 그림: 헤더 아래에서 화면 안에 보이는 넓이가 가장 큰 그림(사진·영상·배경 그림)
+  const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+  let hero = null, best = innerWidth * innerHeight * 0.08;
+  for (const e of document.querySelectorAll("body *")) {
+    if (!vis(e)) continue; const s = getComputedStyle(e);
+    if (!(e.matches("img, picture, video, canvas, svg") || s.backgroundImage !== "none")) continue;
+    const r = e.getBoundingClientRect(); if (r.top < headerBottom - 4 || r.top > innerHeight) continue;
+    const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+    if (w <= 0 || h <= 0 || w * h <= best) continue;
+    // 모서리는 그림과 그것을 잘라 내는 부모 세 겹까지 중 가장 둥근 값
+    let radius = 0, p = e; for (let i = 0; i < 4 && p; i++, p = p.parentElement) radius = Math.max(radius, parseFloat(getComputedStyle(p).borderTopLeftRadius) || 0);
+    best = w * h; hero = { x: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height), radius: Math.round(radius) }; }
+  return { content_left, nav_count: nav_labels.length, nav_labels: nav_labels.slice(0, 12), nav_icons, hero, background: bgOf(main), text: getComputedStyle(main).color,
     font: getComputedStyle(document.body).fontFamily, accents: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5).map((x) => x[0]),
     header_height: header ? Math.round(header.getBoundingClientRect().height) : 0, header_bg: header ? bgOf(header) : "",
     regions: regions.slice(0, 15) };
@@ -221,13 +290,15 @@ def reference_script(url: str) -> str:
 
 
 def app_script(pm: str) -> str:
-    """앱을 컨테이너 안에서 설치·개발 서버로 띄운 뒤 첫 화면을 찍는다 (Next는 3000, Vite는 5173)"""
+    """앱을 컨테이너 안에서 설치·운영 빌드로 띄운 뒤 첫 화면을 찍는다"""
     return "; ".join([
         "set -e", "cp -a /src/. /app", "cd /app", "corepack enable >/dev/null 2>&1 || true",
         f"{local_check.INSTALL[pm]} > /out/install.log 2>&1",
-        f"(PORT=3000 {pm} run dev > /out/dev.log 2>&1 &)",
-        # 개발 서버가 첫 화면을 그릴 때까지 기다린다 (최대 3분)
-        "URL=''; for i in $(seq 1 90); do for p in 3000 5173; do "
+        # 운영 빌드로 띄운다 (개발 서버는 Next.js 개발 표시가 화면에 찍힌다, wavve-copy-3). 빌드가 안 되면 개발 서버로 찍는다
+        f"if {pm} run build > /out/build.log 2>&1; then (PORT=3000 {pm} run start > /out/serve.log 2>&1 || {pm} run preview > /out/serve.log 2>&1) & "
+        f"else (PORT=3000 {pm} run dev > /out/serve.log 2>&1 &); fi",
+        # 서버가 첫 화면을 그릴 때까지 기다린다 (최대 3분, Next 3000·Vite 개발 5173·Vite 미리보기 4173)
+        "URL=''; for i in $(seq 1 90); do for p in 3000 5173 4173; do "
         "if node -e \"fetch('http://localhost:'+$p).then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))\"; "
         "then URL=http://localhost:$p/; break 2; fi; done; sleep 2; done",
         'test -n "$URL"',

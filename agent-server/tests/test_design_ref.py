@@ -60,10 +60,55 @@ def test_레퍼런스_값을_지시에_넣을_요약으로_만든다():
     assert "rgb(27, 27, 27)" in text and "rgb(0, 80, 255)" in text and "74px" in text and "Pretendard" in text
 
 
-def test_앱_캡처_스크립트는_개발_서버를_띄워_첫_화면을_찍는다():
+def test_앱_캡처_스크립트는_운영_빌드로_띄우고_안_되면_개발_서버로_찍는다():
+    """wavve-copy-3: 개발 서버로 찍어 Next.js 개발 표시(N)가 캡처에 들어갔다"""
     script = design_ref.app_script("pnpm")
-    assert "pnpm install" in script and "run dev" in script and "capture.js" in script
-    assert "3000" in script and "5173" in script
+    assert "pnpm install" in script and "capture.js" in script
+    assert script.index("run build") < script.index("run start") < script.index("run dev")
+    assert "3000" in script and "5173" in script and "4173" in script
+
+
+# wavve.com 첫 화면의 배치 값 (가운데 1240px 본문, 메뉴 7개·아이콘 2개, 둥근 배너 카드)
+LAYOUT = {
+    "content_left": 100, "nav_count": 7, "nav_labels": ["예능", "드라마", "영화", "시사교양", "애니", "해외시리즈", "라이브"],
+    "nav_icons": 2, "hero": {"x": 100, "w": 1240, "h": 508, "radius": 8},
+}
+
+
+def test_wavve_copy_3처럼_배치가_다르면_색이_같아도_미달이고_배치_차이를_알려준다():
+    """#12: 색·글꼴·헤더 높이·영역 수는 같았지만 본문이 화면 끝까지, 메뉴 3개·아이콘 없음, 꽉 찬 띠 배너라 눈으로는 크게 달랐는데 100점이었다"""
+    ref = {**REF, **LAYOUT}
+    app = {**REF, "content_left": 20, "nav_count": 3, "nav_labels": ["홈", "영화 목록", "검색"], "nav_icons": 0,
+           "hero": {"x": 0, "w": 1440, "h": 420, "radius": 0}}
+    score, diffs = design_ref.compare(ref, app, home=True)
+    assert score < design_ref.PASS_SCORE
+    text = "\n".join(diffs)
+    assert "본문" in text and "100px" in text and "20px" in text
+    assert "메뉴" in text and "드라마" in text and "아이콘" in text
+    assert "배너" in text and "1240px" in text and "508px" in text
+
+
+def test_배치가_같으면_통과하고_첫_화면이_아니면_배너는_보지_않는다():
+    ref = {**REF, **LAYOUT}
+    assert design_ref.compare(ref, dict(ref), home=True) == (100, [])
+    # 목록 화면에는 배너가 없어도 된다 (본문 여백·헤더 구성은 모든 화면에서 본다)
+    score, diffs = design_ref.compare(ref, {**ref, "hero": None}, home=False)
+    assert score == 100 and diffs == []
+
+
+def test_배치_값이_없는_옛_레퍼런스는_배치를_비교하지_않는다():
+    app = {**REF, "content_left": 20, "nav_count": 3, "nav_icons": 0, "hero": {"x": 0, "w": 1440, "h": 420, "radius": 0}}
+    assert design_ref.compare(REF, app, home=True) == (100, [])
+
+
+def test_요약에_본문_폭과_메뉴와_배너를_넣는다():
+    text = design_ref.summary({**REF, **LAYOUT})
+    assert "100px" in text and "1240px" in text and "드라마" in text and "아이콘 2개" in text and "508px" in text
+
+
+def test_캡처_스크립트가_배치_값을_뽑는다():
+    for key in ("content_left", "nav_count", "nav_labels", "nav_icons", "hero"):
+        assert key in design_ref.CAPTURE_JS
 
 
 def test_첫_화면_작업을_알아본다():
