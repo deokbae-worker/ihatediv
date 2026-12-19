@@ -529,9 +529,25 @@ async def test_앞_작업이_QA에_들어가면_다음_작업의_착수를_미�
         get_issue=Mock(return_value=_item(10, 1, "qa")),
         get_issues=Mock(return_value=[_item(10, 1, "qa"), _item(11, 2), _item(12, 3)]),
     )
-    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process:
+    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()) as process, \
+         patch("websocket.manager.broadcast", new=AsyncMock()):
         await orch.kickoff_next_plan_item("o/r", 10)
     process.assert_awaited_once_with("kickoff", 11, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_미리_착수하면_라벨도_착수로_옮겨_화면_착수_칸에_보인다():
+    """wavve-copy #10: 미리 착수한 이슈가 stage/pending 그대로라 화면 대기 칸에 보였다"""
+    orch = Orchestrator()
+    gh = Mock(
+        get_issue=Mock(return_value=_item(10, 1, "qa")),
+        get_issues=Mock(return_value=[_item(10, 1, "qa"), _item(11, 2)]),
+    )
+    with patch.object(orch, "github", gh), patch.object(orch, "process_stage", new=AsyncMock()), \
+         patch("websocket.manager.broadcast", new=AsyncMock()) as broadcast:
+        await orch.kickoff_next_plan_item("o/r", 10)
+    gh.replace_label_group.assert_called_once_with("o/r", 11, "stage/", "stage/kickoff")
+    broadcast.assert_awaited()
 
 
 @pytest.mark.asyncio

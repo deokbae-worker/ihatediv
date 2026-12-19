@@ -9,7 +9,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from task_types import ANSWER_HEADER, KICKOFF_STARTED, PLAN_HEADER, QUESTION_HEADER, has_header
+from task_types import ANSWER_HEADER, DEV_STARTED, KICKOFF_STARTED, PLAN_HEADER, QUESTION_HEADER, has_header
 
 # 상태 이름과 화면·코멘트에 쓰는 이름 (보여 주는 순서대로)
 LABELS = {"pending": "대기", "kickoff": "착수", "waiting": "답 대기", "development": "개발", "qa": "QA"}
@@ -37,6 +37,9 @@ def _state_after(body: str) -> str:
     if body.startswith(QUESTION_HEADER):
         return "waiting"
     if body.startswith(PLAN_HEADER):
+        # 기획서 뒤에는 바로 개발하거나 앞 작업을 기다린다: 개발 시작 표식이 오면 그 사이를 대기로 센다
+        return "planned"
+    if body.startswith(DEV_STARTED):
         return "development"
     if _PR_OPENED.search(body.splitlines()[0] if body else ""):
         return "qa"
@@ -58,9 +61,11 @@ def timeline(created_at: Optional[str], closed_at: Optional[str], comments: List
         nxt = _state_after(c.get("body") or "")
         if not at or not nxt or at < since or at > end:
             continue
-        stages[state] += int((at - since).total_seconds())
+        # 기획서 뒤 구간: 개발 시작 표식이 이어지면 앞 작업을 기다린 대기, 아니면(옛 이슈) 개발로 센다
+        bucket = ("pending" if nxt == "development" else "development") if state == "planned" else state
+        stages[bucket] += int((at - since).total_seconds())
         state, since = nxt, at
-    stages[state] += int((end - since).total_seconds())
+    stages["development" if state == "planned" else state] += int((end - since).total_seconds())
     return {"total_seconds": int((end - start).total_seconds()), "stages": stages, "closed": bool(closed_at)}
 
 

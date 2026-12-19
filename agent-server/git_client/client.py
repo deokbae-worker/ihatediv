@@ -640,6 +640,34 @@ class GitHubClient:
             self._handle_github_error(e, "리뷰 이력 확인")
             raise
 
+    def review_in_progress(self, repo: str, pr_number: int) -> bool:
+        """PR 머리 커밋에서 CodeRabbit 검사가 아직 도는 중인지 (queued·in_progress).
+        리뷰하는 중에 제한 시간으로 멈추지 않으려고 본다 (wavve-copy #9·#13: 멈추고 곧 리뷰가 왔다)"""
+        try:
+            self._check_rate_limit()
+            repo_obj = self.client.get_repo(repo)
+            pr = repo_obj.get_pull(pr_number)
+            return any("coderabbit" in (run.name or "").lower() and run.status != "completed"
+                       for run in repo_obj.get_commit(pr.head.sha).get_check_runs())
+        except GithubException as e:
+            self._handle_github_error(e, "리뷰 진행 확인")
+            raise
+
+    def rerun_failed_ci(self, repo: str, sha: str) -> bool:
+        """커밋의 실패한 GitHub Actions 실행에서 실패한 잡만 다시 돌린다. 다시 돌린 실행이 있으면 True.
+        불안정한 테스트(같은 코드가 PR에서는 통과하고 main에서는 실패, wavve-copy #14)를 수정 횟수로 세기 전에 거르려고 쓴다"""
+        try:
+            self._check_rate_limit()
+            rerun = False
+            for run in self.client.get_repo(repo).get_workflow_runs(head_sha=sha):
+                if run.conclusion == "failure":
+                    run.rerun_failed_jobs()
+                    rerun = True
+            return rerun
+        except GithubException as e:
+            self._handle_github_error(e, "CI 다시 실행")
+            raise
+
     def review_limit_minutes(self, repo: str, pr_number: int, since: str, reviewer: str = "coderabbitai") -> Optional[int]:
         """since 뒤에 리뷰어가 "리뷰 한도에 걸렸다"고 안내했으면 다음 리뷰까지 남은 분을 돌려준다 (없으면 None).
         CodeRabbit 무료 요금제는 시간당 리뷰 수가 정해져 있어, 다 쓰면 "Next included review available in 27 minutes"라고 알린다"""

@@ -45,7 +45,7 @@ agent-server/
 ├── scaffold.py          # 개발 뼈대: 공식 생성 도구 + 잠금 파일 + CI + dependabot.yml + .coderabbit.yaml
 ├── project_docs.py      # 새 프로젝트 기본 문서 5종 (양식·package.json으로, 모델 없음)
 ├── delivery.py          # QA: PR의 CI 감시, CodeRabbit 리뷰 요청·반영, 수정 요청, 병합·릴리스 (CI가 없으면 병합 대신 CI 추가 요청)
-├── auto_qa.py           # 자동 QA: 중요도 높음 이슈 병합 뒤 기본 브랜치 CI 확인
+├── auto_qa.py           # 자동 QA: 병합 뒤 기본 브랜치 CI 확인 (모든 작업)
 ├── inspection_fix.py    # 점검 이슈 자동 처리: 재점검, 설정 API 조치, Dependabot 보안 업데이트, 봇 PR 정리
 ├── repos.py             # 처음 이슈를 등록한 저장소 기억 (known_repos.json)
 ├── onboarding.py        # 프로젝트 문서 작성 이슈 3단계([프로젝트 설정], 표식에 기다리는 이슈 번호 포함)
@@ -113,7 +113,7 @@ frontend/e2e/                # Playwright E2E
    ▼
 QA: 서버가 PR 감시(delivery.py): CodeRabbit 리뷰 요청 → CI·리뷰 반영(최대 3회, 단계는 QA 그대로) → CI 통과 + 리뷰 받음이면 squash 병합·릴리스
    ▼ 서버가 바뀐 단계 라벨을 읽어 이어서 실행 (같은 단계 연쇄 최대 3회)
-병합 뒤: 보통·낮음은 바로 종료, 높음은 자동 QA(기본 브랜치 CI) 통과 시 종료·실패 시 사유를 남겨 대기로(재작업, 2번까지)
+병합 뒤: 자동 QA(기본 브랜치 CI) 통과 시 종료·실패 시 사유를 남겨 대기로(재작업, 2번까지. 먼저 등록된 이슈라 다음 작업보다 앞에 선다)
    ▼
 종료: stage/closed, GitHub 이슈 닫힘, 종료 코멘트에 소요 시간(전체·단계별)
    (서버가 스스로 넘기지 못하면 그 칸에 둔 채 status/stopped 라벨·사유 코멘트·알림 → 대표가 상세 창의 다시 진행 버튼을 누르거나 카드를 옮기면 재개)
