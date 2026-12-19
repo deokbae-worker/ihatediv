@@ -619,29 +619,128 @@ def test_ROADMAP은_프로토타입_MVP_고도화_단계로_쓰고_백엔드는_
     assert "목 데이터" in body and "한 곳" in body
     assert "백엔드" in body and "2단계" in body
 
+# --- 단계 자동 이어 가기 (1단계 → 2단계 MVP → 3단계 고도화, 2026-12-19 대표 결정) ---
+STAGED_ROADMAP = """# ROADMAP
+
+### 1단계. 프로토타입
+| WBS ID | 대분류 (Epic) | 작업 항목 (Task) | 상태 |
+| :--- | :--- | :--- | :--- |
+| 1.1 | 기반 설정 | 린트와 CI | `DONE` |
+
+### 2단계. MVP (백엔드 연결)
+| WBS ID | 대분류 (Epic) | 작업 항목 (Task) | 상태 |
+| :--- | :--- | :--- | :--- |
+| 2.1 | 백엔드 기반 | DB 스키마와 API | `TODO` |
+| 2.2 | 데이터 연결 | 목 데이터를 실제 API로 교체 | `TODO` |
+
+### 3단계. 고도화
+| WBS ID | 대분류 (Epic) | 작업 항목 (Task) | 상태 |
+| :--- | :--- | :--- | :--- |
+| 3.1 | 성능 | 이미지 최적화 | `TODO` |
+
+---
+
+## 3. 향후 백로그
+- [ ] 다국어
+"""
+
+
+def test_단계_절만_잘라_낸다():
+    section = pf.stage_section(STAGED_ROADMAP, 2)
+    assert section.startswith("### 2단계. MVP")
+    assert "2.2" in section and "3.1" not in section and "1.1" not in section
+
+
+def test_단계_작업은_그_단계_절의_남은_작업만():
+    assert [t for t, _ in pf.stage_items(STAGED_ROADMAP, 2)] == ["백엔드 기반: DB 스키마와 API", "데이터 연결: 목 데이터를 실제 API로 교체"]
+    assert [t for t, _ in pf.stage_items(STAGED_ROADMAP, 3)] == ["성능: 이미지 최적화"]
+    assert pf.stage_items(STAGED_ROADMAP, 4) == []
+
+
+def test_다음_단계는_계획이_끝나고_열린_작업이_없을_때만():
+    done = [pf.PLAN_DONE + "\n..."]
+    assert pf.next_stage(done, 0, STAGED_ROADMAP) == 2
+    # 아직 1단계 작업이 열려 있으면 시작할 수 없다
+    assert pf.next_stage(done, 1, STAGED_ROADMAP) is None
+    # 계획 이슈가 아니면(작업 등록 표식 없음) 없다
+    assert pf.next_stage(["아무 코멘트"], 0, STAGED_ROADMAP) is None
+    # 2단계를 시작했으면 다음은 3단계, 3단계 절이 없으면 없다
+    assert pf.next_stage(done + [pf.stage_started(2)], 0, STAGED_ROADMAP) == 3
+    assert pf.next_stage(done + [pf.stage_started(3)], 0, STAGED_ROADMAP) is None
+
+
+def _stage_github(roadmap=STAGED_ROADMAP):
+    gh = Mock()
+    gh.read_file.return_value = roadmap
+    # 1단계 작업 두 개(닫힘)가 있어 2단계는 3번째 차례부터 이어 간다
+    gh.get_issues.return_value = [
+        {"number": 2, "body": "<!-- plan-item: parent=1 order=1 -->", "state": "closed"},
+        {"number": 3, "body": "<!-- plan-item: parent=1 order=2 -->", "state": "closed"},
+    ]
+    gh.default_branch.return_value = "main"
+    gh.create_pr.return_value = {"number": 9}
+    gh.squash_merge_pr.return_value = {"merged": True}
+    gh.create_issue.side_effect = [{"number": 10 + i} for i in range(20)]
+    return gh
+
+
+
+def _stage_comments(*heads):
+    return [{"body": h} for h in (pf.PLAN_DONE,) + heads]
+
 
 @pytest.mark.asyncio
-async def test_1단계가_끝나면_프로토타입_완료로_알린다():
-    flow = pf.ProjectMixin.__new__(pf.ProjectMixin)
-    flow.github = Mock(get_comments=Mock(return_value=[]))
-    with patch("mac_notify.notify") as notify:
-        await flow._announce_mvp_done("o/r", 1)
-    body = flow.github.add_comment.call_args.args[2]
-    assert body.startswith(pf.PROTOTYPE_DONE) and "MVP" in body
-    assert "프로토타입" in notify.call_args.args[0]
+async def test_1단계가_끝나면_2단계_작업을_이어_만들고_시작한다():
+    orch = Orchestrator()
+    gh = _stage_github()
+    gh.get_comments.return_value = _stage_comments()
+    with patch.object(orch, "github", gh), patch("mac_notify.notify") as notify, \
+         patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch._finish_stage("o/r", 1)
+    titles = [c.args[1] for c in gh.create_issue.call_args_list]
+    assert titles == ["백엔드 기반: DB 스키마와 API", "데이터 연결: 목 데이터를 실제 API로 교체"]
+    # 1단계 작업 두 개 뒤 차례로 이어 붙인다
+    assert "plan-item: parent=1 order=3" in gh.create_issue.call_args_list[0].args[2]
+    assert gh.add_comment.call_args.args[2].startswith(pf.stage_started(2))
+    assert "2단계" in notify.call_args.args[0]
+    process.assert_awaited_once_with("pending", 10, "o/r")
 
 
-def test_1단계만_작업_이슈로_만들고_2단계_MVP부터는_만들지_않는다():
-    md = """### 1단계. 프로토타입 (프론트엔드만, 목 데이터)
-| WBS ID | 대분류 (Epic) | 작업 항목 (Task) | 담당 | 공수(MD) | 상태 | 비고 |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1.1** | 메인 화면 | 메인: 헤더·배너 | @frontend | 1.0 | `TODO` | |
+@pytest.mark.asyncio
+async def test_마지막_단계가_끝나면_완성을_한_번만_알린다():
+    orch = Orchestrator()
+    gh = _stage_github()
+    gh.get_comments.return_value = _stage_comments(pf.stage_started(2), pf.stage_started(3))
+    with patch.object(orch, "github", gh), patch("mac_notify.notify") as notify:
+        await orch._finish_stage("o/r", 1)
+        gh.get_comments.return_value = _stage_comments(pf.stage_started(2), pf.stage_started(3), pf.ALL_DONE)
+        await orch._finish_stage("o/r", 1)
+    gh.create_issue.assert_not_called()
+    assert gh.add_comment.call_count == 1 and gh.add_comment.call_args.args[2].startswith(pf.ALL_DONE)
+    assert "완성" in notify.call_args.args[0]
 
-### 2단계. MVP (백엔드 연결, 실제 사용)
-| WBS ID | 대분류 (Epic) | 작업 항목 (Task) | 담당 | 공수(MD) | 상태 | 비고 |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **2.1** | 백엔드 기반 | DB 스키마·인증·API | @backend | 3.0 | `TODO` | |
-"""
-    titles = [t for t, _ in pf.plan_items(md)]
-    assert any("헤더" in t for t in titles)
-    assert not any("스키마" in t for t in titles)
+
+@pytest.mark.asyncio
+async def test_남은_작업이_없는_단계는_건너뛰고_다음_단계로_간다():
+    orch = Orchestrator()
+    gh = _stage_github(STAGED_ROADMAP.replace("`TODO` |\n| 2.2", "`DONE` |\n| 2.2").replace("교체 | `TODO`", "교체 | `DONE`"))
+    comments = _stage_comments()
+    gh.get_comments.side_effect = lambda *_: comments
+    gh.add_comment.side_effect = lambda _r, _n, body: comments.append({"body": body})
+    with patch.object(orch, "github", gh), patch("mac_notify.notify"), \
+         patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch._finish_stage("o/r", 1)
+    assert [c.args[1] for c in gh.create_issue.call_args_list] == ["성능: 이미지 최적화"]
+    process.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_다음_단계를_시작하지_못하면_계획_이슈에_사유를_남긴다():
+    orch = Orchestrator()
+    gh = _stage_github()
+    gh.get_comments.return_value = _stage_comments()
+    gh.read_file.side_effect = RuntimeError("읽기 실패")
+    with patch.object(orch, "github", gh), patch("mac_notify.notify") as notify:
+        await orch._finish_stage("o/r", 1)
+    assert "읽기 실패" in gh.add_comment.call_args.args[2]
+    assert "멈춤" in notify.call_args.args[0]
