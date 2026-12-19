@@ -68,8 +68,16 @@ class PlannerAgent(BaseAgent):
         earlier = await self._earlier_decisions(repo, issue)
         if earlier:
             rules = f"{rules}\n\n## 앞선 이슈에서 대표가 정한 것 (다시 묻지 말고 따를 것)\n{earlier}".strip()
-        # 질문은 이슈마다 한 차례, 대표가 등록한 이슈와 ROADMAP 작업에만 한다 (점검 이슈는 본문이 항목을 정해 두었다)
-        if not now["asked"] and not inspection_fix.marker_key(issue.get("body")):
+        # 같은 계획의 다른 작업: 그 작업이 맡는 범위와 구현을 이 작업에서 묻지 않게 함께 보여 준다
+        # (wavve-copy #10이 #11의 Supabase 연결을, #12가 #14의 상세 화면을 물었다)
+        others = await self._other_plan_items(repo, issue)
+        if others:
+            rules = f"{rules}\n\n## 같은 계획의 다른 작업 (각자 따로 진행한다. 이 작업 범위가 아니므로 그 내용·구현은 묻지 말 것)\n{others}"
+        import project_flow
+        # 질문은 이슈마다 한 차례, 대표가 등록한 이슈와 ROADMAP 작업에만 한다 (점검 이슈는 본문이 항목을 정해 두었다).
+        # 디자인 기준 작업도 묻지 않는다: 준비 단계의 DESIGN.md를 코드로 옮기는 일이다 (wavve-copy #9: 색을 물어 레퍼런스 색이 바뀌었다)
+        if (not now["asked"] and not inspection_fix.marker_key(issue.get("body"))
+                and issue.get("title") != project_flow.DESIGN_ITEM[0]):
             questions = await self._ask(self.ASK, rules, self._issue_text(issue))
             if questions:
                 await self.gh("add_comment", repo, number, kickoff.render_question_comment(questions))
@@ -116,6 +124,23 @@ class PlannerAgent(BaseAgent):
             return "\n\n".join(parts)[:TEXT_LIMIT]
         except Exception as e:
             logger.warning(f"앞선 결정을 읽지 못했습니다 (없이 진행): {e}")
+            return ""
+
+    async def _other_plan_items(self, repo: str, issue: Dict[str, Any]) -> str:
+        """같은 ROADMAP 계획의 다른 작업 이슈 제목 목록 (차례 순, 계획 작업이 아니거나 읽지 못하면 빈 문자열)"""
+        import project_flow
+        item = project_flow.item_of(issue.get("body"))
+        if not item:
+            return ""
+        try:
+            issues = await self.gh("get_issues", repo, "all", None, 30)
+            rows = sorted((
+                (it[1], other) for other in issues
+                if (it := project_flow.item_of(other.get("body"))) and it[0] == item[0] and other.get("number") != issue.get("number")
+            ), key=lambda row: row[0])
+            return "\n".join(f"- #{other['number']} {other.get('title', '')}" for _, other in rows)[:TEXT_LIMIT]
+        except Exception as e:
+            logger.warning(f"같은 계획의 다른 작업을 읽지 못했습니다 (없이 진행): {e}")
             return ""
 
     async def _ask(self, instruction: str, rules: str, text: str) -> List[Dict[str, Any]]:
