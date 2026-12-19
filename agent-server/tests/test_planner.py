@@ -189,3 +189,28 @@ async def test_디자인_기준_작업은_묻지_않는다():
     result = await PlannerAgent(llm, gh).execute(TASK)
     assert result["status"] == "success" and llm.chat.await_count == 1
     assert not any(c.startswith(QUESTION_HEADER) for c in _comments(gh))
+
+
+@pytest.mark.asyncio
+async def test_모델이_ROADMAP에_넣은_디자인_시스템_작업도_묻지_않는다():
+    """wavve-copy-2 #9: 모델이 '디자인 시스템 이식'을 직접 넣어 서버의 질문 없는 디자인 작업 대신 들어갔다"""
+    gh = _github(body="<!-- plan-item: parent=1 order=1 -->\nDESIGN.md를 토큰으로")
+    gh.get_issue.return_value["title"] = "디자인 시스템 이식: docs/DESIGN.md의 컬러·타이포그래피를 Tailwind 토큰으로"
+    gh.get_issues = Mock(return_value=[])
+    llm = Mock(chat=AsyncMock(return_value=PLAN))
+    await PlannerAgent(llm, gh).execute(TASK)
+    assert llm.chat.await_count == 1
+    assert not any(c.startswith(QUESTION_HEADER) for c in _comments(gh))
+
+
+@pytest.mark.asyncio
+async def test_화면_작업은_레퍼런스_기준을_보고_추천한다():
+    """wavve-copy-2 #12: 추천 보기가 '상단 메뉴 없음'이라 레퍼런스(헤더 메뉴 있음)와 반대였다"""
+    gh = _github(body="<!-- plan-item: parent=1 order=2 -->\n메인 상단")
+    gh.get_issue.return_value["title"] = "메인 화면 (상단): 헤더·배너"
+    gh.get_issues = Mock(return_value=[])
+    gh.read_file = Mock(return_value=json.dumps({"desktop": {"background": "rgb(27, 27, 27)", "header_height": 74, "regions": [{"h": 74, "imgs": 1}]}}))
+    llm = Mock(chat=AsyncMock(side_effect=["NONE", PLAN]))
+    await PlannerAgent(llm, gh).execute(TASK)
+    system = llm.chat.await_args_list[0].args[0][0]["content"]
+    assert "디자인 레퍼런스" in system and "74px" in system and "추천" in system

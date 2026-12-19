@@ -495,6 +495,12 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         if result.aborted:
             return
         if not result.merged:
+            # 대표가 이슈를 닫았으면(건너뛰기) 멈춤으로 표시하지 않고 조용히 끝낸다 (wavve-copy-2 #11에 멈춤 라벨이 붙었다)
+            try:
+                if (await asyncio.to_thread(self.github.get_issue, repo, issue_number)).get("state") == "closed":
+                    return
+            except Exception as e:
+                logger.warning(f"PR 감시: 이슈 상태를 읽지 못했습니다 (멈춤으로 처리): {e}")
             try:
                 await asyncio.to_thread(
                     self.github.add_comment, repo, issue_number,

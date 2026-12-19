@@ -470,3 +470,17 @@ def test_방금_옮긴_카드는_GitHub가_옛_라벨을_돌려줘도_옮긴_칸
     # 오래된 기록은 쓰지 않는다
     r._recent_moves[("o/r", 5)] = ("qa", r.time.time() - 120)
     assert r._apply_recent_moves({"issues": [{"repo": "o/r", "id": 5, "stage": "pending"}]})["issues"][0]["stage"] == "pending"
+
+
+def test_계획_작업을_종료로_옮기면_다음_차례를_바로_시작한다(client, auth_headers):
+    """wavve-copy-2: #11을 건너뛰려고 종료로 옮겼더니 #12가 복구 순찰(최대 10분)까지 시작하지 않았다"""
+    from unittest.mock import AsyncMock
+    body = "<!-- plan-item: parent=1 order=3 -->\n백엔드 기반"
+    with patch("main.orchestrator.github.replace_label_group"), \
+         patch("main.orchestrator.github.set_issue_state"), \
+         patch("main.orchestrator.github.remove_label"), \
+         patch("main.orchestrator.github.get_issue", return_value={"number": 11, "body": body, "labels": []}), \
+         patch("main.orchestrator.start_next_plan_item", new=AsyncMock()) as nxt:
+        response = client.post("/api/update-stage", json={"issue_id": 11, "stage": "closed", "repo": "o/r"}, headers=auth_headers)
+    assert response.status_code == 200
+    nxt.assert_awaited_once_with("o/r", body)

@@ -76,8 +76,15 @@ class PlannerAgent(BaseAgent):
         import project_flow
         # 질문은 이슈마다 한 차례, 대표가 등록한 이슈와 ROADMAP 작업에만 한다 (점검 이슈는 본문이 항목을 정해 두었다).
         # 디자인 기준 작업도 묻지 않는다: 준비 단계의 DESIGN.md를 코드로 옮기는 일이다 (wavve-copy #9: 색을 물어 레퍼런스 색이 바뀌었다)
+        # 화면 작업: 레퍼런스에서 뽑은 기준을 함께 보여 주고 추천 보기가 레퍼런스 구조를 따르게 한다 (wavve-copy-2 #12가 '상단 메뉴 없음'을 추천)
+        if project_flow.is_screen_task(issue.get("title", "")):
+            reference = await self._reference_values(repo)
+            if reference:
+                rules = (f"{rules}\n\n## 디자인 레퍼런스에서 뽑은 기준 (docs/design/reference.json)\n{reference}\n"
+                         "질문의 추천 보기는 이 레퍼런스 구조(헤더·메뉴·영역 배치)를 그대로 따르는 쪽으로 고르세요. "
+                         "레퍼런스에 있는 요소를 빼는 보기를 추천하지 마세요.")
         if (not now["asked"] and not inspection_fix.marker_key(issue.get("body"))
-                and issue.get("title") != project_flow.DESIGN_ITEM[0]):
+                and not project_flow.is_design_task(issue.get("title", ""))):
             questions = await self._ask(self.ASK, rules, self._issue_text(issue))
             if questions:
                 await self.gh("add_comment", repo, number, kickoff.render_question_comment(questions))
@@ -124,6 +131,18 @@ class PlannerAgent(BaseAgent):
             return "\n\n".join(parts)[:TEXT_LIMIT]
         except Exception as e:
             logger.warning(f"앞선 결정을 읽지 못했습니다 (없이 진행): {e}")
+            return ""
+
+    async def _reference_values(self, repo: str) -> str:
+        """저장소에 고정된 레퍼런스 값 요약 (없거나 읽지 못하면 빈 문자열)"""
+        import json
+        import design_ref
+        try:
+            raw = await self.gh("read_file", repo, design_ref.REFERENCE_JSON)
+            data = json.loads(raw) if isinstance(raw, str) and raw.strip() else {}
+            return design_ref.summary(data["desktop"]) if data.get("desktop") else ""
+        except (ValueError, KeyError, TypeError) as e:
+            logger.warning(f"레퍼런스 값을 읽지 못했습니다 (없이 진행): {e}")
             return ""
 
     async def _other_plan_items(self, repo: str, issue: Dict[str, Any]) -> str:
