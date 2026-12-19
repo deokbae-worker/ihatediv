@@ -125,5 +125,3 @@ cd frontend && npm run lint && npm test -- --run && npm run build && npm run tes
 5. [API (API.md)](./docs/API.md): 엔드포인트, WebSocket 메시지
 6. [개발·운영 가이드 (DEVELOPMENT.md)](./docs/DEVELOPMENT.md): 개발 환경, 테스트, 릴리스, 서버 실행·로그·자동 시작·롤백
 7. [변경 기록 (CHANGELOG.md)](./CHANGELOG.md)
-
-에이전트(개발 도구)용 규칙은 [AGENTS.md](./AGENTS.md)에 있어요. v3.3.4까지의 옛 작업 기록(WBS)·설계·실행 보고서는 Obsidian 볼트 `ihatediv 기록/`으로 옮겼어요.
