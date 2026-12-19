@@ -423,7 +423,7 @@ def test_roadmap_asks_for_bundled_tasks():
     wavve-copy: 화면 하나 작업이 38분~1시간 45분 걸려 영역 단위로 나누기로 했다 (2026-12-19 대표 결정)"""
     import onboarding
     body = onboarding.issue_spec(2)["body"]
-    assert "프로젝트 기반 설정" in body and "Phase 2" in body
+    assert "프로젝트 기반 설정" in body and "2단계" in body
     assert "영역" in body and "20~30분" in body and "12개" in body
     # 헤더 같은 공통 영역은 첫 화면 작업에 (wavve-copy: 헤더가 마지막 작업에 들어가 끝내 화면에 없었다)
     assert "공통 영역" in body
@@ -608,3 +608,40 @@ async def test_디자인_기준은_서버가_찍은_레퍼런스_값과_캡처�
     paths = [c.args[1] for c in gh.put_file.call_args_list]
     assert "docs/DESIGN.md" in paths
     assert {"docs/design/reference-desktop.png", "docs/design/reference-mobile.png", "docs/design/reference.json"} <= set(paths)
+
+
+def test_ROADMAP은_프로토타입_MVP_고도화_단계로_쓰고_백엔드는_2단계에_둔다():
+    """MVP는 미완성 버전이다: 대표가 화면을 보고 방향을 정한 뒤 백엔드를 만든다 (2026-12-19 대표 결정, wavve-copy-2 #11)"""
+    import onboarding
+    body = onboarding.issue_spec(2)["body"]
+    assert "1단계 프로토타입" in body and "2단계 MVP" in body and "3단계 고도화" in body
+    # 백엔드를 골라도 1단계에는 넣지 않고, 데이터는 목 데이터를 한 곳에서 읽는다
+    assert "목 데이터" in body and "한 곳" in body
+    assert "백엔드" in body and "2단계" in body
+
+
+@pytest.mark.asyncio
+async def test_1단계가_끝나면_프로토타입_완료로_알린다():
+    flow = pf.ProjectMixin.__new__(pf.ProjectMixin)
+    flow.github = Mock(get_comments=Mock(return_value=[]))
+    with patch("mac_notify.notify") as notify:
+        await flow._announce_mvp_done("o/r", 1)
+    body = flow.github.add_comment.call_args.args[2]
+    assert body.startswith(pf.PROTOTYPE_DONE) and "MVP" in body
+    assert "프로토타입" in notify.call_args.args[0]
+
+
+def test_1단계만_작업_이슈로_만들고_2단계_MVP부터는_만들지_않는다():
+    md = """### 1단계. 프로토타입 (프론트엔드만, 목 데이터)
+| WBS ID | 대분류 (Epic) | 작업 항목 (Task) | 담당 | 공수(MD) | 상태 | 비고 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1.1** | 메인 화면 | 메인: 헤더·배너 | @frontend | 1.0 | `TODO` | |
+
+### 2단계. MVP (백엔드 연결, 실제 사용)
+| WBS ID | 대분류 (Epic) | 작업 항목 (Task) | 담당 | 공수(MD) | 상태 | 비고 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **2.1** | 백엔드 기반 | DB 스키마·인증·API | @backend | 3.0 | `TODO` | |
+"""
+    titles = [t for t, _ in pf.plan_items(md)]
+    assert any("헤더" in t for t in titles)
+    assert not any("스키마" in t for t in titles)

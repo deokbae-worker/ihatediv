@@ -41,6 +41,8 @@ BASE_DOCS_DONE = "## 🏗️ 기본 문서를 준비했어요"
 DESIGN_DOC_DONE = "## 🎨 디자인 기준을 정했어요"
 DOCS_STARTED = "## 🏗️ 프로젝트 문서를 작성하고 있어요"
 PLAN_DONE = "## 🗺️ 로드맵 작업을 등록했어요"
+# 1단계(프로토타입)가 끝났다는 알림. 옛 이름(MVP)으로 남긴 알림도 알아본다
+PROTOTYPE_DONE = "## 🎉 프로토타입 작업을 모두 마쳤어요"
 MVP_DONE = "## 🎉 MVP 작업을 모두 마쳤어요"
 SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
 
@@ -48,9 +50,10 @@ SCAFFOLD_BRANCH_PREFIX = "chore/scaffold-"
 MAX_PLAN_ITEMS = int(os.getenv("MAX_PLAN_ITEMS", "30"))
 # 이 말이 들어간 절은 이번 범위가 아니다 (백로그·미정)
 _SKIP_SECTION = re.compile(r"백로그|backlog|out of scope|미정|마일스톤 요약|변경 이력|history|changelog", re.I)
-# MVP 뒤 단계(고도화·베타·출시·운영, Phase 2 이후): 작업 이슈로 만들지 않는다. MVP를 화면으로 확인하고 방향을 정한 뒤 사람이 시작한다 (2026-12-17 대표 결정)
+# 1단계(프로토타입) 뒤 단계(2단계 MVP·3단계 고도화, 옛 Phase 2 이후): 작업 이슈로 만들지 않는다. 프로토타입을 화면으로 확인하고 방향을 정한 뒤 시작한다 (2026-12-17·12-19 대표 결정)
 # "운영"·"출시" 같은 흔한 낱말은 보지 않는다: "운영자 화면"처럼 MVP 절 제목에도 나올 수 있다
-_ADVANCED_SECTION = re.compile(r"고도화|베타|정식 출시|phase\s*[2-9]", re.I)
+# 2026-12-19부터 단계 이름은 1단계 프로토타입 / 2단계 MVP / 3단계 고도화다 (옛 Phase 표기도 알아본다)
+_ADVANCED_SECTION = re.compile(r"고도화|베타|정식 출시|phase\s*[2-9]|[2-9]\s*단계", re.I)
 _DESIGN_TASK = re.compile(r"디자인\s*시스템|디자인\s*토큰|design\s*system|design\s*token", re.I)
 # 화면이 없는 작업(구조·품질·테스트·CI·데이터 등): 브라우저 없는 이미지에서 레퍼런스 분석 없이 개발한다
 _DEV_TASK = re.compile(
@@ -443,8 +446,8 @@ class ProjectMixin:
         listing = "\n".join(f"{n}. #{num}" for n, num in enumerate(created, 1)) or "(ROADMAP에서 남은 작업을 찾지 못했어요)"
         await self._close_without_qa(
             repo, issue_number, PLAN_DONE,
-            f"`docs/ROADMAP.md`에서 MVP 작업 {len(created)}개를 이슈로 만들었어요. 한 번에 하나씩 차례로 진행하고 있어요.\n\n{listing}\n\n"
-            "고도화(Phase 2 이후)는 MVP가 끝난 뒤 화면을 확인하고 방향을 정해 시작해요.",
+            f"`docs/ROADMAP.md`에서 프로토타입 작업 {len(created)}개를 이슈로 만들었어요. 한 번에 하나씩 차례로 진행하고 있어요.\n\n{listing}\n\n"
+            "MVP(Phase 2: 백엔드)와 고도화는 프로토타입 화면을 확인하고 방향을 정한 뒤 시작해요.",
         )
         if created:
             await self.process_stage("pending", created[0], repo)
@@ -497,16 +500,16 @@ class ProjectMixin:
         import mac_notify
         try:
             comments = await asyncio.to_thread(self.github.get_comments, repo, plan_number)
-            if any((c.get("body") or "").startswith(MVP_DONE) for c in comments):
+            if any((c.get("body") or "").startswith((PROTOTYPE_DONE, MVP_DONE)) for c in comments):
                 return
             await asyncio.to_thread(
                 self.github.add_comment, repo, plan_number,
-                f"{MVP_DONE}\n\n`docs/ROADMAP.md`의 MVP(Phase 0·1) 작업이 모두 끝났어요. 화면을 확인한 뒤, "
-                "고도화(Phase 2 이후)에서 할 일을 이슈로 등록해 주세요.",
+                f"{PROTOTYPE_DONE}\n\n`docs/ROADMAP.md`의 프로토타입(Phase 0·1) 작업이 모두 끝났어요. 화면을 확인하고 방향을 정한 뒤, "
+                "MVP(Phase 2: 화면 수정과 백엔드)에서 할 일을 이슈로 등록해 주세요.",
             )
         except Exception as e:
-            logger.warning(f"MVP 완료 코멘트 실패 (무시): {e}")
-        mac_notify.notify(f"MVP 완료: {repo.split('/')[-1]}", "MVP 작업이 모두 끝났어요. 화면을 확인하고 고도화 방향을 정해 주세요.", key=f"mvp:{repo}")
+            logger.warning(f"프로토타입 완료 코멘트 실패 (무시): {e}")
+        mac_notify.notify(f"프로토타입 완료: {repo.split('/')[-1]}", "프로토타입 작업이 모두 끝났어요. 화면을 확인하고 MVP 방향을 정해 주세요.", key=f"mvp:{repo}")
 
     async def is_plan_item_turn(self, repo: str, body: Optional[str], kickoff: bool = False) -> bool:
         """작업 이슈가 지금 차례인지 (같은 계획에서 앞 차례가 열려 있지 않음). 작업 이슈가 아니면 항상 True.
