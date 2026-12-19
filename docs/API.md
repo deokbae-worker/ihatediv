@@ -29,7 +29,7 @@
 | `POST /api/issues` | 이슈 등록(처음 보는 저장소면 프로젝트 문서 작성부터) |
 | `POST /api/update-stage` | 단계 변경(카드 끌기), 같은 단계면 멈춘 이슈 다시 진행 |
 | `POST /api/update-priority` | 중요도 변경 |
-| `POST /api/projects` | 새 프로젝트(저장소 생성부터 MVP까지 자동 진행) |
+| `POST /api/projects` | 새 프로젝트(저장소 생성부터 1단계 프로토타입까지 자동 진행) |
 | `POST /api/onboarding` | 기존 저장소의 프로젝트 문서 작성만 따로 시작 |
 | `GET /api/repos` | 계정의 저장소 목록과 대시보드가 아는지 여부 |
 | `GET /api/kickoff/questions` | 답을 기다리는 착수 질문 |
@@ -107,7 +107,7 @@
 저장소를 새로 만들고 끝까지 자동으로 진행합니다. 본문 `{name, private?, description?, project?}`.
 - `name`: 영문·숫자·`.-_` 100자 이하(그 밖이면 400, 저장소를 만들지 않음). `private` 기본 `false`(공개)
 - `project`: `POST /api/issues`의 프로젝트 설정 양식과 같습니다. 이 값으로 `templates/AGENTS.md`를 채웁니다
-- 응답 `{status, repo: "owner/name", issue}`. `issue`는 진행을 맡는 "[프로젝트 설정] 준비와 계획" 이슈이며, 서버가 설정 → 개발 뼈대 → AGENTS.md → 기본 문서 → 디자인 기준 → ROADMAP → MVP 작업 이슈 순으로 진행합니다([WORKFLOW.md](WORKFLOW.md#새-프로젝트-자동-진행))
+- 응답 `{status, repo: "owner/name", issue}`. `issue`는 진행을 맡는 "[프로젝트 설정] 준비와 계획" 이슈이며, 서버가 설정 → 개발 뼈대 → AGENTS.md → 기본 문서 → 디자인 기준 → ROADMAP → 1단계(프로토타입) 작업 이슈 순으로 진행합니다([WORKFLOW.md](WORKFLOW.md#새-프로젝트-자동-진행))
 - Docker가 꺼졌거나 실행 이미지가 없으면 시작 전에 거부합니다(`agent_runner.problems()`)
 
 ### 저장소 목록 (`GET /api/repos`)
