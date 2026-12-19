@@ -419,12 +419,16 @@ async def test_setup_records_when_security_updates_were_enabled():
 
 
 def test_roadmap_asks_for_bundled_tasks():
-    """ROADMAP 지시는 설정을 하나로 묶고 MVP(Phase 0·1)를 4~6개로, 고도화는 Phase 2 이후로 쓰게 한다 (작업마다 PR·CI·리뷰 고정 시간이 든다)"""
+    """ROADMAP 지시는 설정을 하나로 묶고, 화면은 영역 단위(약 20~30분)로 나누며, 고도화는 Phase 2 이후로 쓰게 한다.
+    wavve-copy: 화면 하나 작업이 38분~1시간 45분 걸려 영역 단위로 나누기로 했다 (2026-12-19 대표 결정)"""
     import onboarding
     body = onboarding.issue_spec(2)["body"]
-    assert "프로젝트 기반 설정" in body and "4~6개" in body and "Phase 2" in body
-    # 화면 둘을 한 작업으로 묶으면 40분 실행 한도를 넘는다 (CineHouse #22 메인+검색: 한도 3번 초과, 2시간 15분)
-    assert "화면 하나" in body and "40분" in body
+    assert "프로젝트 기반 설정" in body and "Phase 2" in body
+    assert "영역" in body and "20~30분" in body and "12개" in body
+    # 헤더 같은 공통 영역은 첫 화면 작업에 (wavve-copy: 헤더가 마지막 작업에 들어가 끝내 화면에 없었다)
+    assert "공통 영역" in body
+    # 디자인 기준은 준비 단계에서 정했으니 ROADMAP에 다시 넣지 않는다
+    assert "DESIGN.md" in body
 
 
 @pytest.mark.parametrize("title", ["프로젝트 기반 설정: 린트·포맷·테스트·CI·환경변수·문서", "백엔드 기반: Supabase 스키마·인증", "품질 고도화: 성능·접근성·SEO", "데이터 계층: 도메인 타입 정의 및 상태 관리 훅"])

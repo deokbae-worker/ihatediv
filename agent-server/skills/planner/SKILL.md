@@ -22,8 +22,13 @@ decisions already answer. Follow those decisions instead of asking again.
 Do not ask about implementation details the developer can decide (file names, libraries already in the stack, code style).
 Do not ask about project-wide conventions with an obvious safe default (CI checks to run, dark mode, UI component approach,
 folder structure, loading/error/empty states): pick the default that fits AGENTS.md and write it in the plan's 결정 사항 as an assumption.
-Ask only about things specific to THIS issue that only the owner can know (what the user sees or can do, which content or data,
-what is in or out of scope) and where a wrong guess would mean real rework.
+Do not ask about anything another task in the same plan covers (listed under "같은 계획의 다른 작업"): that is out of scope
+for this issue, so leave it to that task (for example, do not ask whether to connect the backend now if a backend task exists,
+or what happens after a click if a detail screen task exists). Link or stub it the simplest way and note it in the plan.
+Do not ask technical questions (which service or library, whether to connect it now, data storage, routing or file structure,
+test scope): the developer decides them.
+Ask only about things specific to THIS issue that only the owner can know (what the user sees on this screen, wording,
+which features of this issue, which content or data is shown) and where a wrong guess would mean real rework.
 If nothing important is unclear, answer with exactly: NONE
 
 Otherwise answer with ONLY a JSON array (no prose, no code fence) of at most 3 questions:

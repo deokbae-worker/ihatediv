@@ -159,3 +159,33 @@ async def test_기획자는_같은_계획의_앞선_결정을_규칙과_함께_�
     text = await agent._earlier_decisions("o/r", issues[1])
     assert "#9 기반 설정" in text and "답: 전부" in text
     assert await agent._earlier_decisions("o/r", issues[2]) == ""
+
+
+@pytest.mark.asyncio
+async def test_기획자는_같은_계획의_다른_작업을_보고_그_범위는_묻지_않는다():
+    """wavve-copy #10은 Supabase 연결을(#11 작업), #12는 카드 클릭 뒤 화면을(#14 작업) 물었다: 다른 작업 목록을 함께 보여 준다"""
+    gh = _github(body="<!-- plan-item: parent=1 order=2 -->\n메인 화면")
+    gh.get_issues = Mock(return_value=[
+        {"number": 11, "title": "백엔드 기반: Supabase", "body": "<!-- plan-item: parent=1 order=1 -->"},
+        {"number": 5, "title": "메인 화면", "body": "<!-- plan-item: parent=1 order=2 -->"},
+        {"number": 14, "title": "상세/플레이 화면", "body": "<!-- plan-item: parent=1 order=4 -->"},
+    ])
+    llm = Mock(chat=AsyncMock(side_effect=["NONE", PLAN]))
+    await PlannerAgent(llm, gh).execute(TASK)
+    system = llm.chat.await_args_list[0].args[0][0]["content"]
+    assert "같은 계획의 다른 작업" in system
+    assert "#11 백엔드 기반: Supabase" in system and "#14 상세/플레이 화면" in system
+    assert "#5 메인 화면" not in system
+
+
+@pytest.mark.asyncio
+async def test_디자인_기준_작업은_묻지_않는다():
+    """준비 단계에서 정한 DESIGN.md를 코드로 옮기는 작업이라 물을 것이 없다 (wavve-copy #9: 색을 물어 레퍼런스 색이 바뀌었다)"""
+    import project_flow
+    gh = _github(body="<!-- plan-item: parent=1 order=0 -->\n" + project_flow.DESIGN_ITEM[1])
+    gh.get_issue.return_value["title"] = project_flow.DESIGN_ITEM[0]
+    gh.get_issues = Mock(return_value=[])
+    llm = Mock(chat=AsyncMock(return_value=PLAN))
+    result = await PlannerAgent(llm, gh).execute(TASK)
+    assert result["status"] == "success" and llm.chat.await_count == 1
+    assert not any(c.startswith(QUESTION_HEADER) for c in _comments(gh))
