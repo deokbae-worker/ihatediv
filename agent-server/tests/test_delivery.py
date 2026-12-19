@@ -835,3 +835,28 @@ async def test_디자인_QA는_점수와_레퍼런스_캡처를_상세_창용으
     saved = json.loads((keep / "result.json").read_text(encoding="utf-8"))
     assert saved["score"] == verdict[0] and any("헤더" in d for d in saved["diffs"])
     assert (keep / "reference-desktop.png").read_bytes() == b"ref"
+
+
+@pytest.mark.asyncio
+async def test_이슈가_닫혔으면_PR_감시가_끝나도_멈춤_표시를_하지_않는다():
+    """wavve-copy-2 #11: 건너뛰려고 닫은 이슈에 PR이 닫혔다며 멈춤 라벨이 붙었다"""
+    orch = Orchestrator()
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=11, repo_owner="o", repo_name="r")
+
+    class FakePipeline:
+        def __init__(self, *a, **k):
+            pass
+
+        async def run(self, *a, **k):
+            from delivery import DeliveryResult
+            return DeliveryResult(False, "PR이 병합되지 않고 닫혔어요")
+
+    with patch.object(orch, "get_agent", return_value=Mock(fix_pull_request=AsyncMock())), \
+         patch("delivery.DeliveryPipeline", FakePipeline), \
+         patch.object(orch.github, "add_comment") as comment, \
+         patch.object(orch.github, "get_issue", return_value={"title": "백엔드 기반", "body": "", "labels": ["stage/closed"], "state": "closed"}), \
+         patch.object(orch, "_mark_stopped", new=AsyncMock()) as stopped, \
+         patch("websocket.manager.broadcast", new=AsyncMock()):
+        await orch._deliver(task, "o/r", {"pr_number": 20, "branch": "agent/x"})
+    stopped.assert_not_awaited()
+    assert not any("멈췄어요" in c.args[2] for c in comment.call_args_list)

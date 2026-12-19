@@ -430,6 +430,13 @@ async def update_stage(request: Request, api_key: str = Depends(verify_api_key))
         # 종료한 이슈는 에이전트 기록을 정리한다 (결과 DB·메모리가 계속 쌓이지 않도록)
         if new_stage == "closed":
             orchestrator.forget_issue(repo, issue_id)
+            # 계획 작업을 건너뛰려고 닫았으면 다음 차례를 바로 시작한다 (wavve-copy-2: 복구 순찰까지 최대 10분 멈춰 있었다)
+            try:
+                closed_body = (await asyncio.to_thread(orchestrator.github.get_issue, repo, issue_id)).get("body")
+                if project_flow.item_of(closed_body):
+                    await orchestrator.start_next_plan_item(repo, closed_body)
+            except Exception as e:
+                logger.warning("다음 계획 작업 시작 실패 (복구 순찰이 이어 감)", error=str(e))
 
         # 대표가 카드를 옮겼다: 답을 기다리던 착수 질문은 거두고, 멈춤 표시도 지운다 (다시 진행하라는 뜻)
         from routers.kickoff import cancel_question

@@ -74,6 +74,11 @@ DESIGN_ITEM = (
 )
 
 
+def is_design_task(title: str) -> bool:
+    """디자인 토큰·시스템 작업인지 (서버가 넣은 작업이든 모델이 ROADMAP에 넣은 작업이든): DESIGN.md를 코드로 옮기는 일이라 묻지 않는다"""
+    return title == DESIGN_ITEM[0] or bool(_DESIGN_TASK.search(title or ""))
+
+
 def plan_body(form_data: Dict[str, Any], description: str) -> str:
     """프로젝트 계획 이슈 본문 (양식 값을 숨은 표식으로 담는다)"""
     return (
