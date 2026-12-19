@@ -12,7 +12,9 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import time
+import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 import agent_runner
@@ -376,8 +378,13 @@ class ProjectMixin:
         if (await asyncio.to_thread(github.read_file, repo, designer.DESIGN_PATH)).strip():
             return f"저장소에 `{designer.DESIGN_PATH}`가 이미 있어 그대로 써요."
         content = None
+        # 서버가 레퍼런스 첫 화면을 찍고 계산된 값을 뽑아 둔다 (모델 없이, 이후 작업이 바꾸지 못하는 기준. 2026-12-19 대표 결정)
+        captured: Dict[str, bytes] = {}
+        values = ""
         if await asyncio.to_thread(agent_runner.enabled, "designer"):
-            content = await asyncio.to_thread(designer.write_design_doc, repo, form.design_refs)
+            if form.design_refs:
+                captured, values = await asyncio.to_thread(self._capture_reference, form.design_refs[0])
+            content = await asyncio.to_thread(designer.write_design_doc, repo, form.design_refs, reference_values=values)
         elif os.getenv("AGENT_RUNNER", "1") != "0":
             # 실행기가 꺼진 것(Colima 종료 등)은 건너뛰지 않고 멈춘다: 디자인 기준 없이 이후 작업이 모두 진행된다 (test-2)
             reasons = " / ".join(await asyncio.to_thread(agent_runner.problems)) or "브라우저 실행 이미지를 쓸 수 없어요"
@@ -389,6 +396,8 @@ class ProjectMixin:
         branch = f"docs/design-{int(time.time())}"
         await asyncio.to_thread(github.create_branch, repo, base, branch)
         await asyncio.to_thread(github.put_file, repo, designer.DESIGN_PATH, content, "docs: 디자인 기준(DESIGN.md) 추가", branch)
+        for path, data in captured.items():
+            await asyncio.to_thread(github.put_file, repo, path, data, f"docs: 디자인 레퍼런스 캡처 ({path.rsplit('/', 1)[-1]})", branch)
         pr = await asyncio.to_thread(
             github.create_pr, repo, "docs: 디자인 기준(DESIGN.md) 추가",
             "개발 에이전트(qwen)가 디자인 레퍼런스를 브라우저로 열어 전체 레이아웃을 캡처하고 구조를 분석해 쓴 디자인 기준입니다.", branch, base,
@@ -397,6 +406,25 @@ class ProjectMixin:
         if not merged.get("merged"):
             raise RuntimeError(f"디자인 기준 PR #{pr['number']}을 병합하지 못했어요: {merged.get('message')}")
         return f"디자인 레퍼런스를 직접 보고 `{designer.DESIGN_PATH}`를 써서 PR #{pr['number']}로 병합했어요."
+
+    @staticmethod
+    def _capture_reference(url: str) -> Tuple[Dict[str, bytes], str]:
+        """레퍼런스를 찍어 저장소에 올릴 파일(경로 → 내용)과 지시에 넣을 값 요약을 돌려준다. 실패하면 빈 값 (디자인 기준 작성은 막지 않는다)"""
+        import design_ref
+        import designer
+        work = designer.capture_root() / f".ref-{uuid.uuid4().hex[:8]}"
+        work.mkdir(parents=True, exist_ok=True)
+        try:
+            values = design_ref.capture_reference(url, work)
+            if not values:
+                return {}, ""
+            files = {f"{design_ref.DESIGN_DIR}{p.name}": p.read_bytes() for p in sorted((work / "design").iterdir()) if p.is_file()}
+            return files, design_ref.summary(values)
+        except OSError as e:
+            logger.warning(f"레퍼런스 캡처 파일을 읽지 못했습니다 (없이 진행): {e}")
+            return {}, ""
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
 
     async def _create_plan_items(self, repo: str, issue_number: int):
         """ROADMAP을 작업 이슈로 쪼개고 첫 작업을 시작한 뒤, 계획 이슈를 닫는다"""

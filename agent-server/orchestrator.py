@@ -464,9 +464,13 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
 
         # 프로젝트 문서 이슈(초기 세팅)의 PR은 CodeRabbit을 기다리지 않고 CI만 보고 병합한다
         # 조회에 실패해도 감시는 기본값(리뷰 기다림, 0회차부터)으로 진행한다
+        design_check = None
         try:
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
             use_review = not onboarding.step_of(issue.get("body"))
+            # 화면 작업 PR은 병합 전에 레퍼런스와 같은 크기로 찍어 비교한다 (디자인 QA, 2026-12-19 대표 결정)
+            if use_review and project_flow.is_screen_task(issue.get("title", "")):
+                design_check = self._design_checker(repo, issue_number, issue.get("title", ""), data["branch"], progress)
         except Exception as e:
             logger.warning(f"PR 감시: 이슈 조회 실패 (리뷰를 기다리는 기본값으로): {e}")
             use_review = True
@@ -481,7 +485,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         else:
             what = "CI를 기다리고 있어요(초기 세팅이라 리뷰는 받지 않아요)" if not use_review else "CodeRabbit 리뷰를 요청하고 CI와 리뷰를 기다리고 있어요"
             await progress(f"PR #{data['pr_number']}을 올렸어요. {what}.")
-        pipeline = DeliveryPipeline(self.github, self.tracked_fixer(repo, issue_number, agent.fix_pull_request), progress, is_active, use_review=use_review)
+        pipeline = DeliveryPipeline(self.github, self.tracked_fixer(repo, issue_number, agent.fix_pull_request), progress, is_active,
+                                    use_review=use_review, design_check=design_check)
         try:
             result = await pipeline.run(repo, issue_number, data["pr_number"], data["branch"], start_round=start_round)
         except Exception as e:
@@ -503,6 +508,38 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             return
 
         await self._after_merge(repo, issue_number, result.message)
+
+    def _design_checker(self, repo: str, issue_number: int, title: str, branch: str, progress):
+        """디자인 QA: PR 브랜치의 앱을 레퍼런스와 같은 크기로 찍어 docs/design/reference.json과 비교한다.
+        레퍼런스가 없거나 앱을 찍지 못하면 None(막지 않는다). 캡처는 상세 창에서 보게 logs/design-qa/에 남긴다"""
+        async def check():
+            import json
+            import os
+            import design_ref
+            try:
+                raw = await asyncio.to_thread(self.github.read_file, repo, design_ref.REFERENCE_JSON)
+                ref = (json.loads(raw) if raw and raw.strip() else {}).get("desktop")
+            except Exception as e:
+                logger.warning(f"디자인 QA: 레퍼런스 값을 읽지 못했습니다 (건너뜀): {e}")
+                ref = None
+            if not ref:
+                return None
+            owner, name = repo.split("/", 1)
+            try:
+                agent = self.get_agent(Stage.DEVELOPMENT)
+                repo_path = await asyncio.to_thread(agent._checkout_for_fix, owner, name, os.getenv("GITHUB_TOKEN", ""), branch)
+                app = await asyncio.to_thread(design_ref.capture_app, repo_path, design_ref.qa_dir(repo, issue_number))
+            except Exception as e:
+                logger.warning(f"디자인 QA: 앱 화면을 찍지 못했습니다: {e}")
+                app = None
+            if not app:
+                await progress("디자인 QA: 앱 화면을 찍지 못해 이번에는 비교하지 않고 넘어가요.")
+                return None
+            score, diffs = design_ref.compare(ref, app, home=design_ref.is_home_task(title))
+            lines = "\n".join(f"- {d}" for d in diffs) or "- 레퍼런스와 큰 차이가 없어요"
+            await progress(f"디자인 QA {score}점(기준 {design_ref.PASS_SCORE}점, 레퍼런스 첫 화면과 같은 크기로 찍어 비교)\n{lines}")
+            return score, diffs
+        return check
 
     async def _after_merge(self, repo: str, issue_number: int, merge_message: str):
         """PR이 병합된 뒤의 처리: 릴리스 → 배포 완료 코멘트 → 종료(중요도 높음은 자동 QA를 거쳐)"""

@@ -580,3 +580,31 @@ async def test_착수는_앞_차례가_QA이면_차례로_보지만_개발은_�
         assert await orch.is_plan_item_turn("o/r", body) is False
         earlier["labels"] = ["stage/development"]
         assert await orch.is_plan_item_turn("o/r", body, kickoff=True) is False
+
+
+@pytest.mark.asyncio
+async def test_디자인_기준은_서버가_찍은_레퍼런스_값과_캡처를_함께_올린다(tmp_path):
+    """레퍼런스를 데이터로 고정한다: 서버가 뽑은 값을 지시에 넣고, 캡처·값 파일을 DESIGN.md와 같은 PR로 올린다 (2026-12-19 대표 결정)"""
+    flow = pf.ProjectMixin.__new__(pf.ProjectMixin)
+    gh = Mock(read_file=Mock(return_value=""), default_branch=Mock(return_value="main"),
+              create_pr=Mock(return_value={"number": 6}), squash_merge_pr=Mock(return_value={"merged": True}))
+    flow.github = gh
+    form = ProjectForm.parse({"design_refs": "https://www.wavve.com/"})
+
+    def fake_capture(url, work_dir):
+        (work_dir / "design").mkdir(parents=True)
+        for name in ("reference-desktop.png", "reference-mobile.png"):
+            (work_dir / "design" / name).write_bytes(b"\x89PNG")
+        (work_dir / "design" / "reference.json").write_text('{"url": "x"}', encoding="utf-8")
+        return {"background": "rgb(27, 27, 27)", "header_height": 74}
+    write = Mock(return_value="# 디자인 기준\n" + "내용 " * 100)
+    with patch("agent_runner.enabled", return_value=True), \
+         patch("design_ref.capture_reference", side_effect=fake_capture), \
+         patch("designer.write_design_doc", write), \
+         patch("designer.capture_root", return_value=tmp_path):
+        await flow._commit_design_doc("o/r", form)
+    # 모델에게 서버가 뽑은 값을 넘긴다
+    assert "rgb(27, 27, 27)" in write.call_args.kwargs.get("reference_values", "")
+    paths = [c.args[1] for c in gh.put_file.call_args_list]
+    assert "docs/DESIGN.md" in paths
+    assert {"docs/design/reference-desktop.png", "docs/design/reference-mobile.png", "docs/design/reference.json"} <= set(paths)

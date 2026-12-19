@@ -9,6 +9,7 @@ LLM에게 받은 코드 변경안을 대상 저장소 워크스페이스에 실�
 import os
 import re
 import asyncio
+import json
 import time
 from datetime import date
 from .base import BaseAgent, load_skill
@@ -19,6 +20,7 @@ import subprocess
 from pathlib import Path
 from delivery import CONFLICT_MARKER, NO_CI_MARKER
 from workspace import WorkspaceManager, refresh_lockfile
+import design_ref
 import local_check
 import agent_runner
 import designer
@@ -123,6 +125,7 @@ class DevelopmentAgent(BaseAgent):
         # 화면 작업은 브라우저 이미지에서 디자인 레퍼런스를 직접 캡처·분석하며 개발한다 (v2.0.0)
         screen = step == 0 and project_flow.is_screen_task(issue["title"])
         refs = designer.design_refs(rules) if screen else []
+        ref_values = await self._reference_values(repo) if screen else ""
         overview = ""
         if step != 1:
             try:
@@ -157,7 +160,7 @@ class DevelopmentAgent(BaseAgent):
             return {"status": "error", "message": message, "data": None}
         if step == 0 and await asyncio.to_thread(agent_runner.enabled, role):
             # 일반 작업은 OpenCode 에이전트가 직접 읽고·고치고·검사한다 (파일 전체를 한 번에 쓰게 하지 않는다)
-            agent_task = self._agent_task(issue_number, issue, context, overview, refs)
+            agent_task = self._agent_task(issue_number, issue, context, overview, refs, ref_values)
             changes = []
         elif step == 1:
             # 문답 기록은 모델이 고쳐 쓰지 않고 코멘트를 그대로 AGENTS.md 끝에 덧붙인다 (기존 내용 보존)
@@ -281,6 +284,9 @@ class DevelopmentAgent(BaseAgent):
             # CI와 상관없는 작업이 워크플로를 고치면 되돌린다: 모델이 CI 설정을 깨뜨리면 수정 3번을 헛돌고 멈춘다 (test-web #5)
             changed = await asyncio.to_thread(self._revert_paths, repo_path, changed,
                                               lambda p: p.startswith(".github/workflows/"), "CI와 상관없는 작업이 워크플로를 바꿔")
+        # 레퍼런스에서 뽑은 디자인 기준(DESIGN.md·docs/design/)은 어떤 작업도 바꾸지 못한다 (wavve-copy #9가 파랑을 보라로 고쳐 썼다)
+        changed = await asyncio.to_thread(self._revert_paths, repo_path, changed, design_ref.locked,
+                                          "레퍼런스에서 뽑은 디자인 기준 파일을 바꿔")
         if decisions:
             # 대표 답변을 AGENTS.md에 쌓아 같은 PR로 올린다 (다음 이슈부터 같은 종류를 다시 묻지 않게, 리뷰도 한 번에)
             changed = sorted(set(changed) | set(await asyncio.to_thread(kickoff.record_decisions, repo_path, *decisions)))
@@ -303,7 +309,7 @@ class DevelopmentAgent(BaseAgent):
 
     @staticmethod
     def _agent_task(issue_number: int, issue: Dict[str, Any], context: str, overview: str = "",
-                    refs: List[str] = ()) -> str:
+                    refs: List[str] = (), ref_values: str = "") -> str:
         """에이전트에게 줄 작업 지시. {checks}는 실행 직전에 저장소 CI의 검사 명령으로 바뀐다.
         시간 대부분이 모델의 생각과 탐색이라(CineHouse 측정: 작업당 요청 50번, 생성 시간이 전체의 80%) 그 둘을 줄이는 규칙을 둔다"""
         return "\n".join([
@@ -317,6 +323,11 @@ class DevelopmentAgent(BaseAgent):
             "## 화면 작업: 디자인 레퍼런스를 먼저 분석하세요\n" + designer.reference_steps(list(refs))
             + "\n분석이 끝나면 그 구조(영역 배치·비율·색·글꼴·핵심 요소)와 docs/DESIGN.md를 함께 기준으로 삼아 이 작업의 화면을 구현하세요. "
             "구현한 화면이 레퍼런스의 어떤 구조를 옮긴 것인지 마지막 요약에 한 줄로 적으세요.\n" if refs else "",
+            # 서버가 레퍼런스에서 뽑아 잠근 값: 이 값과 완성 화면을 PR마다 기계로 비교한다 (2026-12-19 대표 결정)
+            "## 레퍼런스에서 뽑은 기준 값 (docs/design/reference.json)\n" + ref_values
+            + "\n이 값(배경·글자·포인트 색, 글꼴, 헤더 높이, 첫 화면 영역 배치)에 맞추세요. 완성 화면은 PR마다 레퍼런스와 같은 크기로 찍어 "
+            "이 값과 비교하고(디자인 QA), 차이가 크면 고치게 됩니다. docs/DESIGN.md와 docs/design/은 바꾸지 마세요(서버가 되돌립니다).\n"
+            if ref_values else "",
             "## 해야 할 일",
             # 작업마다 새 대화로 시작하므로 앞 작업의 결과는 문서로 넘겨받는다 (소스를 처음부터 다시 뒤지지 않게)
             f"- 먼저 AGENTS.md, docs/ROADMAP.md, docs/{HANDOFF_FILE}의 '{HANDOFF_HEADER}' 절을 읽으세요. 앞 작업이 남긴 인수인계를 믿고, "
@@ -353,7 +364,9 @@ class DevelopmentAgent(BaseAgent):
             "",
             "## 이 작업의 PR에서 발견된 문제 (모두 고치세요)",
         ]
-        lines += [f"- CI 실패: {x}" for x in failures]
+        # 디자인 QA 차이는 CI 실패가 아니라 레퍼런스와 다른 점이다 (docs/design/reference.json 값에 맞춘다)
+        lines += [f"- 레퍼런스와 다른 점(디자인 QA, docs/design/reference.json 값에 맞출 것): {x[len(design_ref.DESIGN_MARKER):].strip()}"
+                  if x.startswith(design_ref.DESIGN_MARKER) else f"- CI 실패: {x}" for x in failures]
         lines += [f"- 코드 리뷰 지적 {f.get('path')}:{f.get('line')}: {(f.get('body') or '')[:800]}" for f in feedback]
         lines += [
             "",
@@ -484,6 +497,16 @@ class DevelopmentAgent(BaseAgent):
             await asyncio.to_thread(refresh_lockfile, repo_path)
             round_no += 1
 
+    async def _reference_values(self, repo: str) -> str:
+        """저장소에 고정된 레퍼런스 값(docs/design/reference.json)의 요약. 없거나 읽지 못하면 빈 문자열"""
+        try:
+            raw = await self.gh("read_file", repo, design_ref.REFERENCE_JSON)
+            data = json.loads(raw) if raw and raw.strip() else {}
+            return design_ref.summary(data["desktop"]) if data.get("desktop") else ""
+        except (ValueError, KeyError, TypeError) as e:
+            logger.warning(f"레퍼런스 값을 읽지 못했습니다 (없이 진행): {e}")
+            return ""
+
     async def fix_pull_request(self, repo: str, branch: str, issue_number: int, failures: List[str], feedback: List[Dict[str, Any]]) -> bool:
         """CI 실패와 CodeRabbit 지적을 읽고 코드를 고쳐 같은 PR 브랜치에 푸시한다. 푸시까지 성공하면 True"""
         owner, name = repo.split('/', 1)
@@ -499,7 +522,9 @@ class DevelopmentAgent(BaseAgent):
         ci_request = any(f.startswith(NO_CI_MARKER) for f in failures)
         # 충돌 해결 요청: 기본 브랜치를 합쳐 충돌을 풀어야 해서 잠금 파일 지름길을 쓰지 않는다
         conflict = any(f.startswith(CONFLICT_MARKER) for f in failures)
-        if failures and not feedback and not ci_request and not conflict and await asyncio.to_thread(refresh_lockfile, repo_path):
+        # 디자인 QA 차이도 잠금 파일 지름길을 쓰지 않는다 (잠금 파일만 맞춰서는 화면이 바뀌지 않는다)
+        design_fix = any(f.startswith(design_ref.DESIGN_MARKER) for f in failures)
+        if failures and not feedback and not ci_request and not conflict and not design_fix and await asyncio.to_thread(refresh_lockfile, repo_path):
             try:
                 await asyncio.to_thread(self.workspace.commit_changes, repo_path, "fix: 잠금 파일을 package.json에 맞춤")
                 await asyncio.to_thread(self.workspace.push_branch, repo_path, branch, token)

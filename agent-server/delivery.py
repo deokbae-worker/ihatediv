@@ -106,6 +106,7 @@ class DeliveryPipeline:
         is_active: Optional[Callable[[], Awaitable[bool]]] = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         use_review: bool = True,
+        design_check: Optional[Callable[[], Awaitable[Optional[tuple]]]] = None,
     ):
         self.github = github
         # False면 CodeRabbit 리뷰를 요청하지도 기다리지도 않는다 (서버가 정해진 방식으로 만드는 초기 세팅 PR과 봇 PR: CI만 본다)
@@ -120,6 +121,8 @@ class DeliveryPipeline:
         # 실패한 CI를 한 번 다시 돌린 커밋 (불안정한 테스트를 수정 횟수로 세기 전에 거른다, 커밋마다 한 번)
         self._ci_rerun: Set[str] = set()
         self.fixer = fixer
+        # 화면 작업이면 병합 직전에 레퍼런스와 기계로 비교한다: (점수, 차이 목록) 또는 찍지 못하면 None
+        self._design_check = design_check
         self._progress = progress
         self._is_active = is_active
         self._sleep = sleep
@@ -139,6 +142,7 @@ class DeliveryPipeline:
         ci_requested = False    # CI 구축을 한 번 요청했는지
         branch_updates = 0      # 충돌 때문에 기본 브랜치를 합쳐 넣은 횟수
         conflict_fixed = False  # 개발자에게 충돌 해결을 한 번 맡겼는지
+        design_fixes = 0        # 디자인 QA 차이를 고친 횟수 (CI 수정 횟수와 따로 센다)
 
         # 수정 횟수는 직접 센다: CI를 다시 돌려 보는 것은 수정이 아니라 횟수에 넣지 않는다
         round_no = min(start_round, cfg["max_fix_rounds"])
@@ -222,6 +226,24 @@ class DeliveryPipeline:
                 )
 
             if not failures and not feedback:
+                # 디자인 QA: 레퍼런스와 같은 크기로 찍어 비교하고, 미달이면 차이를 고친 뒤 다시 본다 (2026-12-19 대표 결정)
+                if self._design_check:
+                    import design_ref
+                    verdict = await self._design_check()
+                    if verdict and verdict[0] < design_ref.PASS_SCORE:
+                        score, diffs = verdict
+                        if design_fixes >= design_ref.MAX_DESIGN_FIXES:
+                            return DeliveryResult(
+                                False,
+                                f"디자인 QA {score}점(기준 {design_ref.PASS_SCORE}점)이 {design_fixes}번 고친 뒤에도 미달이라 멈췄어요. "
+                                "남은 차이: " + " / ".join(diffs[:5]),
+                                round_no,
+                            )
+                        design_fixes += 1
+                        await self._say(f"디자인 QA {score}점(기준 {design_ref.PASS_SCORE}점): 레퍼런스와 다른 점 {len(diffs)}가지를 고치고 있어요(디자인 수정 {design_fixes}회차).")
+                        if not await self.fixer(repo, branch, issue_number, [f"{design_ref.DESIGN_MARKER} {d}" for d in diffs], []):
+                            return DeliveryResult(False, "디자인 QA 차이를 고치거나 푸시하지 못했어요", round_no)
+                        continue
                 return await self._merge(repo, pr_number, round_no)
 
             if round_no >= cfg["max_fix_rounds"]:

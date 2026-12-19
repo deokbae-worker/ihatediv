@@ -60,3 +60,8 @@ def test_디자인_기준은_브라우저_조작과_분량을_줄여서_쓴다()
     """test-4: 값을 뽑는 browser_evaluate를 13번, 클릭까지 하며 25분이 걸렸다 → 캡처 1장씩, 값 추출은 한두 번으로"""
     task = designer.design_doc_task(["https://example.com"])
     assert "1장씩" in task and "browser_evaluate" in task and "클릭" in task
+
+
+def test_서버가_뽑은_레퍼런스_값은_그대로_쓰라고_지시한다():
+    task = designer.design_doc_task(["https://example.com"], reference_values="- 배경색 rgb(27, 27, 27)")
+    assert "rgb(27, 27, 27)" in task and "그대로" in task

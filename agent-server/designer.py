@@ -51,12 +51,19 @@ def model() -> str:
     return BaseAgent.resolve_model("PLANNER_MODEL")
 
 
-def design_doc_task(refs: List[str]) -> str:
-    """프로젝트 준비: 레퍼런스를 캡처·분석해 DESIGN.md를 쓰게 하는 지시"""
+def design_doc_task(refs: List[str], reference_values: str = "") -> str:
+    """프로젝트 준비: 레퍼런스를 캡처·분석해 DESIGN.md를 쓰게 하는 지시.
+    reference_values: 서버가 브라우저로 직접 뽑은 레퍼런스 값 (모델이 다른 색으로 바꾸지 않게 그대로 쓰게 한다)"""
+    fixed = (
+        "## 서버가 레퍼런스에서 직접 뽑은 값 (그대로 쓰세요)\n"
+        "아래 값은 `docs/design/reference.json`에도 저장되며 이후 작업이 바꾸지 못합니다. DESIGN.md의 색·글꼴·헤더·영역 배치는 이 값을 그대로 적고, "
+        "다른 색으로 바꾸거나 새 색을 브랜드 색으로 정하지 마세요.\n" + reference_values
+    ) if reference_values else ""
     return "\n\n".join(part for part in [
         _KOREAN,
         "당신은 이 프로젝트의 풀스택 개발자이고, 지금은 개발 전에 디자인 기준을 정합니다. 먼저 AGENTS.md를 읽어 서비스와 기능을 파악하세요.",
         reference_steps(refs) or "디자인 레퍼런스가 없습니다. AGENTS.md의 서비스 성격에 맞게 정하세요.",
+        fixed,
         # test-4: 값을 뽑는 browser_evaluate를 13번, 클릭까지 하며 25분이 걸렸다 → 필요한 만큼만 보게 한다 (2026-12-18 대표 결정)
         "브라우저는 꼭 필요한 만큼만 씁니다: 스크린샷은 주소마다 데스크톱·모바일 1장씩, 색·글꼴·간격 값은 browser_evaluate 한두 번으로 한꺼번에 뽑고, "
         "클릭·스크롤로 다른 화면을 둘러보지 않습니다.",
@@ -108,10 +115,16 @@ def usable(text: str) -> bool:
     return bool(text) and not _FAKE_TOOL.search(text) and bool(re.search(r"^#{1,3} ", text, re.M))
 
 
-def write_design_doc(repo: str, refs: List[str]) -> Optional[str]:
+def capture_root() -> Path:
+    """레퍼런스 캡처를 잠깐 둘 곳 (colima가 홈 폴더만 연결하므로 디자인 작업 폴더 아래)"""
+    _workspace.root.mkdir(parents=True, exist_ok=True)
+    return _workspace.root
+
+
+def write_design_doc(repo: str, refs: List[str], reference_values: str = "") -> Optional[str]:
     """레퍼런스를 보고 DESIGN.md 내용을 만든다 (파일로 못 쓰면 마지막 답변). 쓸 수 없는 결과면 한 번 다시 하고, 그래도 안 되면 None"""
     for attempt in range(2):
-        content = _run(repo, design_doc_task(refs)).result.strip()
+        content = _run(repo, design_doc_task(refs, reference_values)).result.strip()
         # 너무 짧거나 도구 호출을 흉내 낸 글은 디자인 문서가 아니다
         if len(content) >= 300 and usable(content):
             return content + "\n"
