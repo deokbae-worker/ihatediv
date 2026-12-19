@@ -809,3 +809,29 @@ async def test_화면_작업_PR만_디자인_QA를_건다():
              patch("websocket.manager.broadcast", new=AsyncMock()):
             await orch._deliver(task, "o/r", {"pr_number": 7, "branch": "agent/x"})
         assert (seen["design_check"] is not None) is expected
+
+
+@pytest.mark.asyncio
+async def test_디자인_QA는_점수와_레퍼런스_캡처를_상세_창용으로_남긴다(monkeypatch, tmp_path):
+    import json
+    import design_ref
+    monkeypatch.setenv("DESIGN_QA_DIR", str(tmp_path / "qa"))
+    repo_path = tmp_path / "repo"
+    (repo_path / "docs/design").mkdir(parents=True)
+    (repo_path / "docs/design/reference-desktop.png").write_bytes(b"ref")
+    orch = Orchestrator()
+    ref = {"background": "rgb(27, 27, 27)", "header_height": 74}
+
+    def fake_capture(path, keep):
+        keep.mkdir(parents=True, exist_ok=True)
+        (keep / "app-desktop.png").write_bytes(b"app")
+        return {"background": "rgb(27, 27, 27)", "header_height": 0}
+    agent = Mock(_checkout_for_fix=Mock(return_value=repo_path))
+    with patch.object(orch.github, "read_file", return_value=json.dumps({"desktop": ref})), \
+         patch.object(orch, "get_agent", return_value=agent), \
+         patch("design_ref.capture_app", side_effect=fake_capture):
+        verdict = await orch._design_checker("o/r", 3, "메인: 헤더", "agent/x", AsyncMock())()
+    keep = design_ref.qa_dir("o/r", 3)
+    saved = json.loads((keep / "result.json").read_text(encoding="utf-8"))
+    assert saved["score"] == verdict[0] and any("헤더" in d for d in saved["diffs"])
+    assert (keep / "reference-desktop.png").read_bytes() == b"ref"

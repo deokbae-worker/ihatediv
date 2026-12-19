@@ -37,6 +37,7 @@
 | `GET /api/status` | 비서·지금 하는 일용 현황 |
 | `GET /api/issue-activity` | 상세 창의 진행 기록·소요 시간 |
 | `GET /api/repo-health` | 점검 탭 |
+| `GET /api/design-qa/{owner}/{name}/{number}/{file}` | 디자인 QA 캡처 그림 |
 | `GET /health`, `/health/llm`, `/health/github` | 헬스 체크 |
 | `WS /ws` | 실시간 알림 |
 
@@ -135,9 +136,14 @@
 - `delivery_since`: PR 감시 시작 시각(`owner/repo#번호` → 유닉스 초), `github_remaining`: 직전 응답 기준 남은 GitHub 요청 수(모르면 `null`)
 
 ### 이슈 진행 기록 (`GET /api/issue-activity?repo=owner/repo&number=N`)
-상세 창용. `{comments: [{user, body, created_at, url}], pulls: [{number, url, state: open|closed|merged}], created_at, closed_at, timeline}`.
+상세 창용. `{comments: [{user, body, created_at, url}], pulls: [{number, url, state: open|closed|merged}], created_at, closed_at, timeline, plan, design_qa}`.
 - `timeline`은 소요 시간으로 `{total_seconds, stages: {pending, kickoff, waiting, development, qa}, closed}`(초 단위, `waiting`은 착수 질문의 답을 기다린 시간, `closed`가 `false`면 지금까지)이며 이슈 코멘트의 단계 표시에서 계산합니다(`durations.py`)
 - 코멘트는 최근 5개(본문 전체, `url`은 GitHub 코멘트 주소. 화면은 첫 줄과 링크만 보임), PR은 브랜치가 `agent/issue-<번호>-`인 최근 PR
+- `plan`: 최신 기획서(`## 📋 기획서` 코멘트)의 본문(머리말 뺌, 없으면 빈 문자열)
+- `design_qa`: 디자인 QA 결과 `{score, pass_score, diffs: [..], images: {reference-desktop|app-desktop|reference-mobile|app-mobile: 주소}}`, 화면 작업 PR을 비교한 적이 없으면 `null`(v3.6.0)
+
+### 디자인 QA 캡처 (`GET /api/design-qa/{owner}/{name}/{number}/{file}`)
+`file`은 `reference-desktop.png`·`app-desktop.png`·`reference-mobile.png`·`app-mobile.png`만 받고 그 밖은 404입니다. `agent-server/logs/design-qa/`에 남은 캡처를 PNG로 돌려줍니다.
 
 ### 저장소 점검 (`GET /api/repo-health[?refresh=true]`)
 점검 탭·비서용. 계정 소유 저장소(프로필 저장소와 `INSPECTION_EXCLUDE` 제외)마다 GitHub에서 읽어 판정합니다(`repo_health.py`). 결과는 `REPO_HEALTH_CACHE_SECONDS`(기본 300초) 동안 함께 쓰고 `refresh=true`면 새로 점검합니다.

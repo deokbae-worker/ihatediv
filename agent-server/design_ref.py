@@ -49,6 +49,17 @@ def qa_dir(repo: str, issue_number: int) -> Path:
     return root / repo.replace("/", "__") / str(issue_number)
 
 
+def save_result(repo: str, issue_number: int, repo_path: Path, score: int, diffs: List[str]) -> None:
+    """디자인 QA 결과(점수·차이)와 비교한 레퍼런스 캡처를 앱 캡처 옆에 남긴다"""
+    keep = qa_dir(repo, issue_number)
+    keep.mkdir(parents=True, exist_ok=True)
+    (keep / "result.json").write_text(json.dumps({"score": score, "diffs": diffs}, ensure_ascii=False), encoding="utf-8")
+    for name in ("reference-desktop.png", "reference-mobile.png"):
+        source = repo_path / DESIGN_DIR / name
+        if source.is_file():
+            shutil.copy2(source, keep / name)
+
+
 def locked(path: str) -> bool:
     """레퍼런스에서 뽑은 기준 파일인지 (wavve-copy #9가 DESIGN.md의 파랑을 보라로 고쳐 썼다)"""
     return path == DESIGN_DOC or path.startswith(DESIGN_DIR)

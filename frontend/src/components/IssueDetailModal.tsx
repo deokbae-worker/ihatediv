@@ -5,6 +5,13 @@ import { displayRepo, formatDuration, formatKst, issueRef, stripMarkers, summary
 
 // PR 상태 표기
 const PR_STATE: Record<string, string> = { open: '진행 중', closed: '닫힘', merged: '병합됨' };
+// 디자인 QA 캡처: 레퍼런스와 완성 화면을 같은 줄에 나란히 (데스크톱 한 줄, 모바일 한 줄)
+const DESIGN_SHOTS = [
+  { key: 'reference-desktop', label: '레퍼런스 첫 화면 (데스크톱)' },
+  { key: 'app-desktop', label: '완성 화면 (데스크톱)' },
+  { key: 'reference-mobile', label: '레퍼런스 첫 화면 (모바일)' },
+  { key: 'app-mobile', label: '완성 화면 (모바일)' }
+] as const;
 // 소요 시간에 보여 줄 구간 이름 (보여 주는 순서대로). 답 대기는 기획자의 질문에 대표가 답할 때까지 기다린 시간이다
 const DURATION_LABELS: Array<[string, string]> = [['pending', '대기'], ['kickoff', '착수'], ['waiting', '답 대기'], ['development', '개발'], ['qa', 'QA']];
 
@@ -154,6 +161,52 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
               {body ? body : <span className="text-crt-dim">내용이 없습니다</span>}
             </div>
           </div>
+
+          {/* 기획서: 기획자가 쓴 최신 기획서를 GitHub에 가지 않고 바로 본다 (외부 입력이라 글자 그대로, 길면 안에서 스크롤) */}
+          {activity?.plan && (
+            <div>
+              <span id="issue-detail-plan" className="block text-sm text-crt-dim mb-1">기획서</span>
+              <div
+                role="region"
+                aria-labelledby="issue-detail-plan"
+                tabIndex={0}
+                className="px-3 py-2 border-2 border-crt-line text-crt-fg text-sm whitespace-pre-wrap break-words max-h-64 overflow-y-auto"
+              >
+                {activity.plan}
+              </div>
+            </div>
+          )}
+
+          {/* 디자인 QA: 레퍼런스 첫 화면과 완성 화면을 같은 크기로 찍어 나란히 보이고 점수·차이를 적는다 (화면 작업 PR만) */}
+          {activity?.design_qa && (
+            <div>
+              <span id="issue-detail-design" className="block text-sm text-crt-dim mb-1">디자인 QA</span>
+              <div role="region" aria-labelledby="issue-detail-design" className="space-y-2 text-sm">
+                <p className="text-crt-fg">
+                  {activity.design_qa.score ?? '-'}점 (기준 {activity.design_qa.pass_score}점,{' '}
+                  {(activity.design_qa.score ?? 0) >= activity.design_qa.pass_score ? '통과' : '미달'})
+                </p>
+                {activity.design_qa.diffs.length > 0 && (
+                  <ul className="list-disc pl-5 space-y-1 text-crt-fg break-words">
+                    {activity.design_qa.diffs.map(d => (
+                      <li key={d}>{d}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  {DESIGN_SHOTS.filter(shot => activity.design_qa?.images[shot.key]).map(shot => (
+                    <figure key={shot.key} className="min-w-0">
+                      {/* 누르면 원래 크기로 새 창에서 본다 */}
+                      <a href={activity.design_qa?.images[shot.key]} target="_blank" rel="noreferrer">
+                        <img src={activity.design_qa?.images[shot.key]} alt={shot.label} className="w-full border border-crt-line" loading="lazy" />
+                      </a>
+                      <figcaption className="text-xs text-crt-dim mt-1">{shot.label}</figcaption>
+                    </figure>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* 진행 기록: 에이전트 PR 링크와 최근 코멘트(GitHub에 가지 않아도 진행을 볼 수 있게) */}
           <div>

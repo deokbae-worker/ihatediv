@@ -98,3 +98,38 @@ describe('IssueDetailModal 소요 시간과 멈춤', () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe('IssueDetailModal 기획서와 디자인 QA', () => {
+  const issue = { id: 12, title: '메인: 헤더·배너', stage: 'qa', repo: 'o/r', priority: '보통' as const, labels: [], body: '' };
+
+  it('기획서 전문과 디자인 QA 점수·차이·레퍼런스와 완성 캡처를 나란히 보여 준다', async () => {
+    vi.mocked(api.getIssueActivity).mockResolvedValueOnce({
+      comments: [],
+      pulls: [],
+      plan: '### 목표\n헤더와 배너를 만든다',
+      design_qa: {
+        score: 63,
+        pass_score: 70,
+        diffs: ['헤더: 레퍼런스는 높이 74px 헤더가 있는데 지금은 없음'],
+        images: { 'reference-desktop': '/api/design-qa/o/r/12/reference-desktop.png', 'app-desktop': '/api/design-qa/o/r/12/app-desktop.png' }
+      }
+    });
+    render(<IssueDetailModal issue={issue} stageName="QA" onClose={vi.fn()} onPriorityChange={vi.fn()} />);
+    const plan = await screen.findByRole('region', { name: '기획서' });
+    expect(plan).toHaveTextContent('헤더와 배너를 만든다');
+    const qa = screen.getByRole('region', { name: '디자인 QA' });
+    expect(qa).toHaveTextContent('63점');
+    expect(qa).toHaveTextContent('기준 70점');
+    expect(within(qa).getByText(/헤더: 레퍼런스는 높이 74px/)).toBeInTheDocument();
+    expect(within(qa).getByRole('img', { name: '레퍼런스 첫 화면 (데스크톱)' })).toHaveAttribute('src', '/api/design-qa/o/r/12/reference-desktop.png');
+    expect(within(qa).getByRole('img', { name: '완성 화면 (데스크톱)' })).toBeInTheDocument();
+  });
+
+  it('기획서와 디자인 QA가 없으면 그 칸을 보이지 않는다', async () => {
+    vi.mocked(api.getIssueActivity).mockResolvedValueOnce({ comments: [], pulls: [] });
+    render(<IssueDetailModal issue={issue} stageName="QA" onClose={vi.fn()} onPriorityChange={vi.fn()} />);
+    await screen.findByText('코멘트가 없습니다.');
+    expect(screen.queryByRole('region', { name: '기획서' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '디자인 QA' })).not.toBeInTheDocument();
+  });
+});

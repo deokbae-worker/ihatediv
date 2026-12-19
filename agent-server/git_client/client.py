@@ -13,6 +13,8 @@ import requests
 from github import Github, GithubException, RateLimitExceededException
 from typing import List, Dict, Any, Optional, Union
 
+from task_types import PLAN_HEADER
+
 
 class GitHubClient:
     """GitHub API 클라이언트 (에러 핸들링 포함)"""
@@ -245,6 +247,9 @@ class GitHubClient:
                     for c in comments
                 ],
                 "pulls": pulls,
+                # 상세 창에서 바로 보는 최신 기획서 (머리말 뺀 본문, 없으면 빈 문자열)
+                "plan": next(((c.body or "")[len(PLAN_HEADER):].strip() for c in reversed(everything)
+                              if (c.body or "").startswith(PLAN_HEADER)), ""),
                 # 소요 시간 계산용: 이슈의 생성·종료 시각과 모든 코멘트의 시각·첫 줄
                 "created_at": issue.created_at.isoformat() if issue.created_at else None,
                 "closed_at": issue.closed_at.isoformat() if issue.closed_at else None,
