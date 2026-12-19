@@ -115,3 +115,14 @@ def test_첫_화면_작업을_알아본다():
     assert design_ref.is_home_task("메인: 헤더·배너")
     assert design_ref.is_home_task("홈 화면 카테고리 목록")
     assert not design_ref.is_home_task("목록/탐색: 장르별 영화 목록")
+
+
+def test_사전_비교를_통과한_커밋이면_QA가_그_결과를_쓴다(tmp_path, monkeypatch):
+    """품질 최소 기준은 개발자가 맞춰 온다: 같은 커밋을 QA에서 다시 찍지 않는다 (2026-12-19 대표 지시)"""
+    monkeypatch.setenv("DESIGN_QA_DIR", str(tmp_path))
+    design_ref.save_result("o/r", 5, tmp_path, 82, ["배너 높이"], sha="abc")
+    assert design_ref.passed_before("o/r", 5, "abc") == (82, ["배너 높이"])
+    # 커밋이 바뀌었거나 미달이었으면 다시 찍는다
+    assert design_ref.passed_before("o/r", 5, "def") is None
+    design_ref.save_result("o/r", 5, tmp_path, 58, ["본문"], sha="abc")
+    assert design_ref.passed_before("o/r", 5, "abc") is None
