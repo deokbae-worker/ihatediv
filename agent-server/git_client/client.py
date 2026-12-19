@@ -11,7 +11,7 @@ from itertools import islice
 
 import requests
 from github import Github, GithubException, RateLimitExceededException
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Union
 
 
 class GitHubClient:
@@ -350,7 +350,7 @@ class GitHubClient:
             self._handle_github_error(e, "기본 브랜치 조회")
             raise
 
-    def put_file(self, repo: str, path: str, content: str, message: str, branch: str) -> None:
+    def put_file(self, repo: str, path: str, content: Union[str, bytes], message: str, branch: str) -> None:
         """브랜치에 파일을 커밋한다 (작업 공간 없이 API로 올린다). 이미 있으면 고치고(sha 필요), 없으면 새로 만든다"""
         try:
             self._check_rate_limit()

@@ -1,0 +1,289 @@
+"""
+디자인 고정과 디자인 QA (2026-12-19 대표 결정, wavve-copy 유사도 약 40점의 대책 1·3)
+
+1. 레퍼런스를 데이터로 고정: 서버가(모델 없이) 브라우저 이미지 안의 Playwright로 레퍼런스 첫 화면을 데스크톱·모바일로 찍고,
+   계산된 스타일(배경·글자·포인트 색, 글꼴, 헤더 높이)과 영역 배치를 docs/design/reference.json에 남긴다.
+   docs/DESIGN.md와 docs/design/은 이후 작업이 바꾸지 못한다(개발 단계가 커밋 전에 되돌린다).
+2. 디자인 QA: 화면 작업 PR마다 앱을 같은 크기로 찍어 같은 값을 뽑고 레퍼런스와 기계로 비교한다(비전 모델 없음).
+   공통 값(색·글꼴·헤더)은 모든 화면 작업에서, 영역 배치는 첫 화면 작업에서만 본다(레퍼런스는 첫 화면 하나뿐).
+"""
+
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import local_check
+from logger import get_logger
+
+logger = get_logger("design_ref")
+
+# 대상 저장소 안의 위치 (이후 작업이 바꾸지 못하는 파일)
+DESIGN_DOC = "docs/DESIGN.md"
+DESIGN_DIR = "docs/design/"
+REFERENCE_JSON = "docs/design/reference.json"
+# 이 점수(100점 만점) 미만이면 차이 목록을 주고 고치게 한다
+PASS_SCORE = int(os.getenv("DESIGN_QA_PASS_SCORE", "70"))
+# 디자인 QA로 고치는 최대 횟수 (그래도 미달이면 멈춘다)
+MAX_DESIGN_FIXES = int(os.getenv("DESIGN_QA_MAX_FIXES", "2"))
+TIMEOUT_SECONDS = int(os.getenv("DESIGN_QA_TIMEOUT_SECONDS", "900"))
+VIEWPORTS = (("desktop", 1440, 900), ("mobile", 390, 844))
+# 디자인 QA가 개발자에게 넘기는 차이 표식 (CI 실패와 구분해 "레퍼런스와 다른 점"으로 지시한다)
+DESIGN_MARKER = "[디자인 QA]"
+# 첫 화면(레퍼런스와 같은 화면)을 만드는 작업: 영역 배치까지 비교한다
+_HOME = re.compile(r"메인|홈|첫\s*화면|헤더|랜딩|\b(?:home|main|landing)\b", re.I)
+
+
+def is_home_task(title: str) -> bool:
+    return bool(_HOME.search(title or ""))
+
+
+def qa_dir(repo: str, issue_number: int) -> Path:
+    """디자인 QA 캡처를 남기는 곳 (상세 창에서 레퍼런스와 나란히 보여 준다)"""
+    root = Path(os.getenv("DESIGN_QA_DIR", str(Path(__file__).resolve().parent / "logs" / "design-qa")))
+    return root / repo.replace("/", "__") / str(issue_number)
+
+
+def locked(path: str) -> bool:
+    """레퍼런스에서 뽑은 기준 파일인지 (wavve-copy #9가 DESIGN.md의 파랑을 보라로 고쳐 썼다)"""
+    return path == DESIGN_DOC or path.startswith(DESIGN_DIR)
+
+
+def rgb(color: str) -> Optional[Tuple[int, int, int]]:
+    """'rgb(1, 2, 3)'·'rgba(1, 2, 3, 0.5)'를 (1, 2, 3)으로. 투명하거나 읽지 못하면 None"""
+    nums = re.findall(r"[\d.]+", color or "")
+    if len(nums) < 3 or (len(nums) >= 4 and float(nums[3]) == 0):
+        return None
+    return tuple(int(float(n)) for n in nums[:3])
+
+
+def _dist(a: str, b: str) -> float:
+    x, y = rgb(a), rgb(b)
+    return math.dist(x, y) if x and y else 999.0
+
+
+def first_font(family: str) -> str:
+    """글꼴 계열 목록의 첫 이름 (따옴표·대소문자 무시)"""
+    return (family or "").split(",")[0].strip().strip("\"'").lower()
+
+
+def compare(ref: Dict[str, Any], app: Dict[str, Any], home: bool) -> Tuple[int, List[str]]:
+    """레퍼런스와 앱 값을 비교해 (점수 0~100, 고칠 차이 목록). home이면 첫 화면 영역 배치도 본다"""
+    got, total, diffs = 0.0, 0.0, []
+
+    def part(weight: float, earned: float, diff: str = ""):
+        nonlocal got, total
+        total += weight
+        got += earned
+        if diff and earned < weight:
+            diffs.append(diff)
+
+    # 배경색: 화면 전체 인상을 정한다
+    d = _dist(ref.get("background", ""), app.get("background", ""))
+    part(20, 20 if d <= 30 else 10 if d <= 60 else 0,
+         f"배경색: 레퍼런스 {ref.get('background')}, 지금 {app.get('background')}")
+    d = _dist(ref.get("text", ""), app.get("text", ""))
+    part(5, 5 if d <= 60 else 0, f"기본 글자 색: 레퍼런스 {ref.get('text')}, 지금 {app.get('text')}")
+    # 포인트 색: 버튼·활성 메뉴·링크의 채도 높은 색 (레퍼런스에 없으면 보지 않는다)
+    ref_acc, app_acc = ref.get("accents") or [], app.get("accents") or []
+    if ref_acc:
+        best = min((_dist(a, b) for a in ref_acc for b in app_acc), default=999.0)
+        part(20, 20 if best <= 60 else 10 if best <= 100 else 0,
+             f"포인트 색(버튼·활성 메뉴): 레퍼런스 {', '.join(ref_acc[:3])}, 지금 {', '.join(app_acc[:3]) or '없음'}")
+    if ref.get("font"):
+        same = first_font(ref["font"]) == first_font(app.get("font", ""))
+        part(15, 15 if same else 0, f"글꼴: 레퍼런스 {ref['font']}, 지금 {app.get('font') or '알 수 없음'}")
+    ref_h, app_h = int(ref.get("header_height") or 0), int(app.get("header_height") or 0)
+    if ref_h:
+        if not app_h:
+            part(15, 0, f"헤더: 레퍼런스는 높이 {ref_h}px 헤더(로고·메뉴)가 화면 맨 위에 있는데 지금은 없음")
+        else:
+            close = abs(app_h - ref_h) / ref_h <= 0.25
+            part(15, 15 if close else 7, f"헤더 높이: 레퍼런스 {ref_h}px, 지금 {app_h}px")
+    if home:
+        ref_r, app_r = ref.get("regions") or [], app.get("regions") or []
+        if ref_r:
+            ratio = min(len(ref_r), len(app_r)) / max(len(ref_r), len(app_r))
+            heights = "·".join(str(r.get("h")) for r in ref_r[:8])
+            part(10, round(10 * ratio), f"첫 화면 영역: 레퍼런스는 위에서부터 {len(ref_r)}개(높이 {heights}px), 지금 {len(app_r)}개")
+
+            def visual(regions):
+                # 이미지가 여러 장 든 영역(배너·포스터 목록)의 비율
+                return sum(1 for r in regions if (r.get("imgs") or 0) > 2) / len(regions) if regions else 0.0
+            gap = abs(visual(ref_r) - visual(app_r))
+            part(10, 10 if gap <= 0.25 else 5 if gap <= 0.5 else 0,
+                 f"첫 화면의 이미지 영역(배너·포스터 목록) 비율: 레퍼런스 {visual(ref_r):.0%}, 지금 {visual(app_r):.0%}")
+    score = round(got / total * 100) if total else 100
+    return score, diffs
+
+
+def summary(ref: Dict[str, Any]) -> str:
+    """작업 지시에 넣는 레퍼런스 값 요약 (모델이 이미지를 못 봐도 값으로 맞추게)"""
+    lines = [
+        f"- 배경색 {ref.get('background')}, 기본 글자 색 {ref.get('text')}",
+        f"- 포인트 색(버튼·활성 메뉴): {', '.join(ref.get('accents') or []) or '없음'}",
+        f"- 글꼴: {ref.get('font')}",
+        f"- 헤더: {str(ref.get('header_height')) + 'px, 배경 ' + str(ref.get('header_bg')) if ref.get('header_height') else '없음'}",
+    ]
+    regions = ref.get("regions") or []
+    if regions:
+        lines.append("- 첫 화면 영역(위에서부터 높이·이미지 수): " + ", ".join(f"{r.get('h')}px·{r.get('imgs')}장" for r in regions[:10]))
+    return "\n".join(lines)
+
+
+# 브라우저 이미지 안에서 돌리는 캡처 스크립트: 화면을 찍고 계산된 스타일과 영역 배치를 JSON으로 남긴다
+CAPTURE_JS = r"""
+const { chromium } = require(process.env.PW);
+const fs = require("fs");
+const VIEWPORTS = [["desktop", 1440, 900], ["mobile", 390, 844]];
+function extract() {
+  const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && parseFloat(s.opacity) > 0.05; };
+  const bgOf = (e) => { while (e) { const c = getComputedStyle(e).backgroundColor;
+    if (c && c !== "transparent" && !/rgba\(.*,\s*0\)$/.test(c)) return c; e = e.parentElement; } return "rgb(255, 255, 255)"; };
+  const sat = (c) => { const m = (c.match(/[\d.]+/g) || []).map(Number); if (m.length < 3 || m[3] === 0) return 0;
+    const mx = Math.max(m[0], m[1], m[2]), mn = Math.min(m[0], m[1], m[2]); return mx === 0 ? 0 : (mx - mn) / mx; };
+  const main = document.querySelector("main") || document.body;
+  let header = [...document.querySelectorAll("header, [role=banner]")].find(vis);
+  if (!header) header = [...document.querySelectorAll("body *")].find((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect();
+    return (s.position === "fixed" || s.position === "sticky") && r.top <= 2 && r.width >= innerWidth * 0.9 && r.height >= 30 && r.height <= 200; });
+  const counts = {};
+  for (const e of document.querySelectorAll("a, button, [role=button], [aria-current], [aria-selected=true]")) {
+    if (!vis(e)) continue; const s = getComputedStyle(e);
+    // 브라우저 기본 링크 색(스타일 없는 링크)은 디자인의 포인트 색이 아니다
+    for (const c of [s.backgroundColor, s.color, s.borderBottomColor])
+      if (sat(c) > 0.45 && !/^rgb\((0, 0, 238|85, 26, 139)\)$/.test(c)) counts[c] = (counts[c] || 0) + 1;
+  }
+  const regions = [];
+  const walk = (el, depth) => { for (const c of el.children) { if (!vis(c) || getComputedStyle(c).position === "fixed") continue;
+    const r = c.getBoundingClientRect(); const y = r.top + scrollY;
+    if (y > innerHeight * 2) continue;
+    // 화면을 거의 다 채우는 감싸는 상자는 영역이 아니라 안으로 더 들어가 본다
+    if (r.width >= innerWidth * 0.6 && r.height >= 40 && r.height < innerHeight * 0.9)
+      regions.push({ tag: c.tagName.toLowerCase(), y: Math.round(y), h: Math.round(r.height), bg: bgOf(c),
+        imgs: c.querySelectorAll("img, picture, video, [style*=background-image]").length });
+    else if (depth < 6) walk(c, depth + 1); } };
+  walk(document.body, 0);
+  regions.sort((a, b) => a.y - b.y);
+  return { background: bgOf(main), text: getComputedStyle(main).color,
+    font: getComputedStyle(document.body).fontFamily, accents: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5).map((x) => x[0]),
+    header_height: header ? Math.round(header.getBoundingClientRect().height) : 0, header_bg: header ? bgOf(header) : "",
+    regions: regions.slice(0, 15) };
+}
+(async () => {
+  const browser = await chromium.launch();
+  const out = {};
+  for (const [name, width, height] of VIEWPORTS) {
+    const page = await browser.newPage({ viewport: { width, height } });
+    try { await page.goto(process.env.URL, { waitUntil: "networkidle", timeout: 45000 }); } catch (e) {}
+    await page.waitForTimeout(2500);
+    // 첫 화면을 가리는 이벤트 창을 닫는다 (wavve.com은 연말 이벤트 창이 떠 있었다)
+    await page.keyboard.press("Escape").catch(() => {});
+    for (const sel of ["[aria-label*=닫기]", "[aria-label*=close i]", "button:has-text('닫기')"]) {
+      const el = page.locator(sel).first(); if (await el.isVisible().catch(() => false)) await el.click({ timeout: 1000 }).catch(() => {});
+    }
+    // 그래도 남은, 화면의 40% 넘게 덮는 고정 요소(이벤트 창·덮개)는 숨긴다 (헤더처럼 작은 고정 요소는 둔다)
+    await page.evaluate(() => { for (const e of document.querySelectorAll("body *")) { const s = getComputedStyle(e);
+      if (s.position === "fixed") { const r = e.getBoundingClientRect(); if (r.width * r.height >= innerWidth * innerHeight * 0.4) e.style.display = "none"; } }
+      document.documentElement.style.overflow = "auto"; document.body.style.overflow = "auto"; }).catch(() => {});
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${process.env.OUT}/${process.env.PREFIX}-${name}.png` });
+    out[name] = await page.evaluate(extract);
+    await page.close();
+  }
+  fs.writeFileSync(`${process.env.OUT}/${process.env.PREFIX}.json`, JSON.stringify(out, null, 2));
+  await browser.close();
+})();
+"""
+
+# 이미지 안의 Playwright 위치 (playwright-mcp가 함께 설치한 것)
+_PW = '$(npm root -g)/@playwright/mcp/node_modules/playwright'
+
+
+def reference_script(url: str) -> str:
+    return f'PW={_PW} URL="{url}" OUT=/out PREFIX=reference node /out/capture.js'
+
+
+def app_script(pm: str) -> str:
+    """앱을 컨테이너 안에서 설치·개발 서버로 띄운 뒤 첫 화면을 찍는다 (Next는 3000, Vite는 5173)"""
+    return "; ".join([
+        "set -e", "cp -a /src/. /app", "cd /app", "corepack enable >/dev/null 2>&1 || true",
+        f"{local_check.INSTALL[pm]} > /out/install.log 2>&1",
+        f"(PORT=3000 {pm} run dev > /out/dev.log 2>&1 &)",
+        # 개발 서버가 첫 화면을 그릴 때까지 기다린다 (최대 3분)
+        "URL=''; for i in $(seq 1 90); do for p in 3000 5173; do "
+        "if node -e \"fetch('http://localhost:'+$p).then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))\"; "
+        "then URL=http://localhost:$p/; break 2; fi; done; sleep 2; done",
+        'test -n "$URL"',
+        f'PW={_PW} URL="$URL" OUT=/out PREFIX=app node /out/capture.js',
+    ])
+
+
+def _run(out: Path, script: str, source: Optional[Path] = None) -> bool:
+    """브라우저 이미지에서 스크립트를 돌린다 (모델이 쓴 앱 코드를 맥에서 직접 돌리지 않는다)"""
+    import agent_runner
+    (out / "capture.js").write_text(CAPTURE_JS, encoding="utf-8")
+    cmd = ["docker", "run", "--rm", "--name", f"ihatediv-design-{uuid.uuid4().hex[:10]}", "-e", "CI=true",
+           "-v", f"{out.resolve()}:/out", "-w", "/app"]
+    if source:
+        cmd += ["--mount", f"type=bind,src={source.resolve()},dst=/src,readonly"]
+        for volume in local_check.CACHE_VOLUMES:
+            cmd += ["-v", volume]
+    cmd += [agent_runner.DESIGNER_IMAGE, "sh", "-c", script]
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        logger.warning("디자인 캡처가 제한 시간 안에 끝나지 않았습니다")
+        return False
+    if done.returncode != 0:
+        logger.warning(f"디자인 캡처 실패: {(done.stderr or done.stdout)[-800:]}")
+    return done.returncode == 0
+
+
+def capture_reference(url: str, work_dir: Path) -> Optional[Dict[str, Any]]:
+    """레퍼런스 첫 화면을 찍어 work_dir/design/에 reference-desktop.png·reference-mobile.png·reference.json을 남긴다.
+    데스크톱 값(dict)을 돌려준다. 실패하면 None (디자인 기준 작성은 막지 않는다)"""
+    out = work_dir / f".design-{uuid.uuid4().hex[:8]}"
+    out.mkdir(parents=True)
+    try:
+        if not _run(out, reference_script(url)) or not (out / "reference.json").exists():
+            return None
+        data = json.loads((out / "reference.json").read_text(encoding="utf-8"))
+        target = work_dir / "design"
+        target.mkdir(exist_ok=True)
+        for name in ("reference-desktop.png", "reference-mobile.png"):
+            if (out / name).exists():
+                shutil.copy2(out / name, target / name)
+        (target / "reference.json").write_text(json.dumps({"url": url, **data}, ensure_ascii=False, indent=2), encoding="utf-8")
+        return data.get("desktop")
+    except (OSError, ValueError) as e:
+        logger.warning(f"레퍼런스 캡처 결과를 읽지 못했습니다: {e}")
+        return None
+    finally:
+        shutil.rmtree(out, ignore_errors=True)
+
+
+def capture_app(repo_path: Path, keep_dir: Path) -> Optional[Dict[str, Any]]:
+    """앱 첫 화면을 레퍼런스와 같은 크기로 찍어 keep_dir에 app-desktop.png·app-mobile.png를 남기고 데스크톱 값을 돌려준다"""
+    staged = local_check.stage_source(repo_path)
+    out = repo_path.parent / f".design-{uuid.uuid4().hex[:8]}"
+    out.mkdir()
+    try:
+        if not _run(out, app_script(local_check.package_manager(repo_path)), source=staged) or not (out / "app.json").exists():
+            return None
+        keep_dir.mkdir(parents=True, exist_ok=True)
+        for name in ("app-desktop.png", "app-mobile.png", "app.json"):
+            if (out / name).exists():
+                shutil.copy2(out / name, keep_dir / name)
+        return json.loads((out / "app.json").read_text(encoding="utf-8")).get("desktop")
+    except (OSError, ValueError) as e:
+        logger.warning(f"앱 캡처 결과를 읽지 못했습니다: {e}")
+        return None
+    finally:
+        shutil.rmtree(out, ignore_errors=True)
+        shutil.rmtree(staged, ignore_errors=True)

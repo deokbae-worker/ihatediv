@@ -538,3 +538,40 @@ async def test_개발을_시작하면_개발_시작_표식을_남긴다(developm
         await development_agent.execute({"issue_number": 5, "repo": "o/r"})
     bodies = [c.args[2] for c in mock_github_client.add_comment.call_args_list]
     assert any(b.startswith(DEV_STARTED) for b in bodies)
+
+
+@pytest.mark.asyncio
+async def test_디자인_기준_파일은_어떤_작업도_바꾸지_못한다(development_agent, tmp_path):
+    """wavve-copy #9가 docs/DESIGN.md의 레퍼런스 파랑을 보라로 고쳐 써 이후 화면이 모두 달라졌다 (2026-12-19 대표 결정: 기준 잠금)"""
+    import subprocess
+    (tmp_path / "docs/design").mkdir(parents=True)
+    (tmp_path / "docs/DESIGN.md").write_text("파랑 #0050FF\n")
+    (tmp_path / "docs/design/reference.json").write_text("{}\n")
+    for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]):
+        subprocess.run(["git", *cmd], cwd=tmp_path, check=True)
+
+    async def run_agent(repo_path, *a, **k):
+        (repo_path / "docs/DESIGN.md").write_text("보라 #7B2FF7\n")
+        (repo_path / "docs/design/reference.json").write_text('{"x": 1}\n')
+        (repo_path / "tokens.css").write_text(":root{}\n")
+        return ["docs/DESIGN.md", "docs/design/reference.json", "tokens.css"]
+
+    development_agent.workspace = Mock()
+    with patch.object(development_agent, "_prepare_branch", return_value=tmp_path), \
+         patch.object(development_agent, "_run_agent", run_agent), \
+         patch.object(development_agent, "_check_and_fix", AsyncMock(side_effect=lambda p, c, *a: c)):
+        changed = await development_agent._publish("o", "r", "t", "b", [], "feat: x", False, "", "작업 지시")
+    assert changed == ["tokens.css"]
+    assert (tmp_path / "docs/DESIGN.md").read_text() == "파랑 #0050FF\n"
+
+
+def test_화면_작업_지시에_레퍼런스_값과_디자인_QA를_알린다():
+    task = DevelopmentAgent._agent_task(5, {"title": "메인: 헤더·배너", "body": ""}, "", "", ["https://www.wavve.com/"],
+                                        ref_values="- 배경색 rgb(27, 27, 27)")
+    assert "rgb(27, 27, 27)" in task and "디자인 QA" in task and "docs/design/" in task
+
+
+def test_디자인_QA_차이는_레퍼런스와_다른_점으로_지시한다():
+    import design_ref
+    task = DevelopmentAgent._agent_fix_task(5, {"title": "메인", "body": ""}, [f"{design_ref.DESIGN_MARKER} 헤더 없음"], [])
+    assert "레퍼런스와 다른 점" in task and "헤더 없음" in task and "- CI 실패:" not in task

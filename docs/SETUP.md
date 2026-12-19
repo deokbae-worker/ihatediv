@@ -240,6 +240,8 @@ ihatediv status   # "✅ 모델 ○○: LM Studio에 있음" 이 보이면 성�
 | `INSPECTION_AUTO_SECONDS`, `INSPECTION_AUTO_START_SECONDS` | 자동 점검 간격(0이면 끔)과 켜진 뒤 첫 점검 | `1800`, `60` |
 | `INSPECTION_EXCLUDE` | 점검에서 뺄 저장소 이름(쉼표 구분, 프로필 저장소는 항상 뺌) | `ihatediv` |
 | `REPO_HEALTH_CACHE_SECONDS`, `ISSUES_CACHE_SECONDS` | 점검 결과·이슈 목록 캐시 | `300`, `5` |
+| `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES` | 디자인 QA 통과 점수(100점 만점)와 미달일 때 고치는 최대 횟수 | `70`, `2` |
+| `DESIGN_QA_TIMEOUT_SECONDS`, `DESIGN_QA_DIR` | 캡처 한 번의 제한 시간과 디자인 QA 캡처를 남기는 곳 | `900`, `agent-server/logs/design-qa/` |
 | `MAC_NOTIFY` | 맥 알림 센터 알림(점검 심각 새 등록, 작업 멈춤, 착수 질문, MVP 완료). 같은 알림은 10분에 한 번. 0이면 끔 | `1` |
 
 **파일 위치**

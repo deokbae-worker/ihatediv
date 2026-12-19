@@ -752,3 +752,60 @@ def test_실패한_CI_실행의_실패한_잡만_다시_돌린다():
     passed.rerun_failed_jobs.assert_not_called()
     repo.get_workflow_runs.return_value = [passed]
     assert gh.rerun_failed_ci("o/r", "abc") is False
+
+
+@pytest.mark.asyncio
+async def test_디자인_QA가_미달이면_차이를_고친_뒤_병합한다():
+    """화면 작업 PR은 병합 전에 레퍼런스와 같은 크기로 찍어 기계로 비교한다 (2026-12-19 대표 결정, wavve-copy 유사도 약 40점)"""
+    import design_ref
+    gh = make_github([OK])
+    verdicts = [(40, ["헤더: 레퍼런스는 높이 74px 헤더가 있는데 지금은 없음"]), (85, [])]
+    check = AsyncMock(side_effect=lambda: verdicts.pop(0))
+    fixer = AsyncMock(return_value=True)
+    result = await DeliveryPipeline(gh, fixer, sleep=AsyncMock(), design_check=check).run("o/r", 1, 7, "b")
+    assert result.merged and result.fix_rounds == 0
+    failures = fixer.await_args.args[3]
+    assert failures and failures[0].startswith(design_ref.DESIGN_MARKER) and "헤더" in failures[0]
+
+
+@pytest.mark.asyncio
+async def test_디자인_QA가_두_번_고쳐도_미달이면_멈춘다():
+    gh = make_github([OK])
+    check = AsyncMock(return_value=(40, ["포인트 색 다름"]))
+    fixer = AsyncMock(return_value=True)
+    result = await DeliveryPipeline(gh, fixer, sleep=AsyncMock(), design_check=check).run("o/r", 1, 7, "b")
+    assert not result.merged and "디자인 QA" in result.message
+    assert fixer.await_count == 2
+    gh.squash_merge_pr.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_앱을_찍지_못하면_디자인_QA를_건너뛰고_병합한다():
+    gh = make_github([OK])
+    result = await DeliveryPipeline(gh, AsyncMock(return_value=True), sleep=AsyncMock(),
+                                    design_check=AsyncMock(return_value=None)).run("o/r", 1, 7, "b")
+    assert result.merged
+
+
+@pytest.mark.asyncio
+async def test_화면_작업_PR만_디자인_QA를_건다():
+    orch = Orchestrator()
+    task = Task(stage=Stage.DEVELOPMENT, issue_number=3, repo_owner="o", repo_name="r")
+    seen = {}
+
+    class FakePipeline:
+        def __init__(self, *a, **k):
+            seen["design_check"] = k.get("design_check")
+
+        async def run(self, *a, **k):
+            from delivery import DeliveryResult
+            return DeliveryResult(False, "x", aborted=True)
+
+    for title, expected in (("메인: 헤더·배너", True), ("백엔드 기반: DB 스키마", False)):
+        with patch.object(orch, "get_agent", return_value=Mock(fix_pull_request=AsyncMock())), \
+             patch("delivery.DeliveryPipeline", FakePipeline), \
+             patch.object(orch.github, "add_comment"), \
+             patch.object(orch.github, "get_issue", return_value={"title": title, "body": "", "labels": ["stage/qa"]}), \
+             patch("websocket.manager.broadcast", new=AsyncMock()):
+            await orch._deliver(task, "o/r", {"pr_number": 7, "branch": "agent/x"})
+        assert (seen["design_check"] is not None) is expected

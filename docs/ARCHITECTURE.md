@@ -55,6 +55,7 @@ agent-server/
 ├── auth.py              # X-API-Key 인증
 ├── health.py, logger.py, policy.py, workspace.py
 ├── agent_runner.py      # OpenCode 실행기: Docker 안에서 개발자를 돌리고 바뀐 파일만 가져옴. 화면 작업은 브라우저 이미지(designer/Dockerfile), 나머지는 agent_runner/Dockerfile
+├── design_ref.py        # 디자인 고정·디자인 QA: 레퍼런스·앱 첫 화면을 같은 크기로 찍어 값을 뽑고 기계로 비교 (브라우저 이미지 안 Playwright, 모델 없음)
 ├── designer.py          # 디자인 기준 작성: 기획자 모델이 브라우저로 레퍼런스를 캡처·분석해 DESIGN.md (전용 클론 workspaces-designer/)
 │
 ├── agents/              # 단계별 에이전트 (BaseAgent 상속, async execute)

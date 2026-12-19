@@ -82,6 +82,7 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ onboarding.py, project_setup.py  프로젝트 문서 작성 이슈([프로젝트 설정]), 양식 → AGENTS.md
 ├─ agent_runner.py         OpenCode 실행기(Docker 안, 화면 작업은 브라우저 이미지)
 ├─ designer.py             디자인 기준(DESIGN.md) 작성: 기획자가 브라우저로 레퍼런스를 캡처·분석
+├─ design_ref.py           디자인 고정(레퍼런스 값 docs/design/)·디자인 QA(앱과 기계 비교)
 ├─ agents/                 planner(기획자: 착수), development(개발자)
 ├─ skills/                 에이전트별 역할 지침 SKILL.md (system 프롬프트로 사용)
 ├─ git_client/, llm/       GitHub·LLM 클라이언트
