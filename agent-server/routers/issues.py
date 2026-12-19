@@ -11,10 +11,11 @@ import time
 from contextlib import nullcontext
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 import agent_runner
 import common
+import design_ref
 import durations
 import onboarding
 from auth import verify_api_key
@@ -360,9 +361,39 @@ async def get_issue_activity(repo: str, number: int, api_key: str = Depends(veri
         # 계산에만 쓰는 원자료(모든 코멘트의 시각·첫 줄)는 화면에 보내지 않는다
         marks = activity.pop("marks", [])
         activity["timeline"] = durations.timeline(activity.get("created_at"), activity.get("closed_at"), marks)
+        activity["design_qa"] = _design_qa(repo, number)
         return activity
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"진행 기록 조회 실패: {e}")
+
+
+# 상세 창이 보여 주는 디자인 QA 캡처 (이 이름만 내려준다: 경로를 벗어나는 요청 막기)
+DESIGN_QA_IMAGES = ("reference-desktop", "app-desktop", "reference-mobile", "app-mobile")
+
+
+def _design_qa(repo: str, number: int):
+    """디자인 QA가 남긴 점수·차이와 캡처 주소 (없으면 None)"""
+    folder = design_ref.qa_dir(repo, number)
+    result = folder / "result.json"
+    if not result.is_file():
+        return None
+    try:
+        data = json.loads(result.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    images = {name: f"/api/design-qa/{repo}/{number}/{name}.png" for name in DESIGN_QA_IMAGES if (folder / f"{name}.png").is_file()}
+    return {"score": data.get("score"), "diffs": data.get("diffs") or [], "pass_score": design_ref.PASS_SCORE, "images": images}
+
+
+@router.get("/api/design-qa/{owner}/{name}/{number}/{file}")
+async def get_design_qa_image(owner: str, name: str, number: int, file: str, api_key: str = Depends(verify_api_key)):
+    """디자인 QA 캡처 그림 (레퍼런스·완성 화면, 데스크톱·모바일)"""
+    if not file.endswith(".png") or file[:-4] not in DESIGN_QA_IMAGES:
+        raise HTTPException(status_code=404, detail="없는 캡처입니다")
+    path = design_ref.qa_dir(f"{owner}/{name}", number) / file
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="없는 캡처입니다")
+    return FileResponse(path, media_type="image/png")
 
 
 @router.post("/api/update-stage")

@@ -85,6 +85,18 @@ const issueActivitySchema = z.object({
   pulls: z.array(z.object({ number: z.number(), url: z.string(), state: z.string() })),
   timeline: z
     .object({ total_seconds: z.number(), stages: z.record(z.string(), z.number()), closed: z.boolean() })
+    .optional(),
+  // 최신 기획서 본문 (없으면 빈 문자열)
+  plan: z.string().optional(),
+  // 디자인 QA: 레퍼런스와 같은 크기로 찍어 비교한 점수·차이와 캡처 주소 (화면 작업 PR만, 없으면 null)
+  design_qa: z
+    .object({
+      score: z.number().nullable(),
+      pass_score: z.number(),
+      diffs: z.array(z.string()),
+      images: z.record(z.string(), z.string())
+    })
+    .nullable()
     .optional()
 });
 

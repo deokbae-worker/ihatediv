@@ -3,6 +3,13 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 3.6.0 - 2026-12-19
+
+### 추가
+- 상세 창에 **기획서**(기획자가 쓴 최신 기획서 전문)를 보여 준다. GitHub에 가지 않고 확인한다(대표 요청)
+- 상세 창에 **디자인 QA**를 보여 준다: 화면 작업 PR의 점수(기준 70점)와 레퍼런스와 다른 점, 레퍼런스 첫 화면과 완성 화면 캡처를 데스크톱·모바일로 나란히. 그림을 누르면 새 창에서 원래 크기로 본다
+- `GET /api/issue-activity`에 `plan`·`design_qa`, 캡처 그림 `GET /api/design-qa/{owner}/{name}/{number}/{file}`(정해진 네 이름만)
+
 ## 3.5.0 - 2026-12-19
 
 wavve-copy 완성 화면이 디자인 레퍼런스와 약 40점이었던 것의 대책 1·3(대표 결정). 비전 모델 없이 기계로 비교한다.

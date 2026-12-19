@@ -171,3 +171,44 @@ async def test_failed_task_does_not_stay_queued():
     orch.running = False
     await worker
     assert orch.status()["queued"] == []
+
+
+def test_진행_기록에_최신_기획서_전문을_넣는다():
+    """상세 창에서 기획서를 바로 본다 (wavve-copy 뒤 대표 요청: GitHub에 가지 않고 확인)"""
+    from datetime import datetime
+    gh = GitHubClient()
+    old = Mock(body="## 📋 기획서\n\n옛 기획", created_at=datetime(2026, 12, 14))
+    new = Mock(body="## 📋 기획서\n\n### 목표\n검색 화면", created_at=datetime(2026, 12, 15))
+    other = Mock(body="🔎 **QA**: 진행", created_at=datetime(2026, 12, 16))
+    for c in (old, new, other):
+        c.user.login = "bot"
+    repo = Mock()
+    repo.get_issue.return_value.get_comments.return_value = [old, new, other]
+    repo.get_pulls.return_value = []
+    gh.client = Mock(get_repo=Mock(return_value=repo))
+    assert gh.issue_activity("o/r", 1)["plan"] == "### 목표\n검색 화면"
+
+
+def test_진행_기록에_디자인_QA_결과와_캡처_주소를_넣고_캡처를_내려준다(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import json
+    import main
+    monkeypatch.setenv("IHATEDIV_API_KEY", "k")
+    monkeypatch.setenv("DESIGN_QA_DIR", str(tmp_path))
+    qa = tmp_path / "o__r" / "1"
+    qa.mkdir(parents=True)
+    (qa / "result.json").write_text(json.dumps({"score": 63, "diffs": ["헤더 없음"]}), encoding="utf-8")
+    (qa / "app-desktop.png").write_bytes(b"\x89PNG-app")
+    (qa / "reference-desktop.png").write_bytes(b"\x89PNG-ref")
+    data = {"comments": [], "pulls": []}
+    client = TestClient(main.app)
+    with patch.object(main.orchestrator.github, "issue_activity", return_value=data):
+        res = client.get("/api/issue-activity?repo=o/r&number=1", headers={"X-API-Key": "k"})
+    qa_info = res.json()["design_qa"]
+    assert qa_info["score"] == 63 and qa_info["diffs"] == ["헤더 없음"]
+    assert qa_info["images"]["app-desktop"] == "/api/design-qa/o/r/1/app-desktop.png"
+    assert "app-mobile" not in qa_info["images"]
+    img = client.get("/api/design-qa/o/r/1/app-desktop.png", headers={"X-API-Key": "k"})
+    assert img.status_code == 200 and img.content == b"\x89PNG-app"
+    # 정해진 캡처 이름이 아니면 내려주지 않는다 (경로를 벗어나는 요청 막기)
+    assert client.get("/api/design-qa/o/r/1/result.json", headers={"X-API-Key": "k"}).status_code == 404
