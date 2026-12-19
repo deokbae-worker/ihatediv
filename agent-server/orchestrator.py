@@ -15,6 +15,7 @@ ihatediv Agent Orchestrator
 """
 
 import asyncio
+import os
 import time
 from dotenv import load_dotenv
 from typing import Dict, Any, List, Optional, Set
@@ -74,6 +75,8 @@ _STAGE_NAMES = {"pending": "대기", "kickoff": "착수", "development": "개발
 _HIGH = PRIORITY_ORDER[HIGH_PRIORITY]
 # QA 칸의 작업(PR 감시 붙이기)은 모델을 쓰지 않고 바로 끝나므로 줄의 맨 앞에서 처리한다
 _QA_TURN = -1
+# 착수 질문 맥 알림은 이만큼 기다렸다가 아직 답을 기다릴 때만 보낸다 (바로 답한 질문에 늦은 알림이 가지 않게, v3.10.0)
+QUESTION_NOTIFY_DELAY = float(os.getenv("QUESTION_NOTIFY_DELAY_SECONDS", "90"))
 
 class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
     """에이전트 오케스트레이터 (이슈별 잠금 + 착수 질문 대기 + SQLite 캐시 포함)"""
@@ -108,6 +111,8 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         self._delivery_since: Dict[str, float] = {}
         # 새 프로젝트 준비(뼈대·문서·디자인 기준·ROADMAP)를 진행 중인 계획 이슈 (현황에서 PR 감시와 구분해 보여 준다)
         self._preparing: set = set()
+        # 잠시 뒤 보낼 착수 질문 알림 (테스트에서 기다릴 수 있게 들고 있는다)
+        self._question_alerts: set = set()
 
         # 연쇄 실행 횟수 (저장소#이슈:단계 → 횟수). 사용자가 직접 단계를 옮기면 그 이슈의 횟수를 지운다
         self._chain_counts: Dict[str, int] = {}
@@ -467,9 +472,12 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
         design_check = None
         try:
             issue = await asyncio.to_thread(self.github.get_issue, repo, issue_number)
-            use_review = not onboarding.step_of(issue.get("body"))
+            setup = bool(onboarding.step_of(issue.get("body")))
+            # 1단계(프로토타입) 작업은 리뷰를 기다리지 않는다: 1단계가 끝나면 전체를 한 번 리뷰한다 (v3.10.0)
+            first_stage = project_flow.item_stage(issue.get("body")) == 1
+            use_review = not setup and not first_stage
             # 화면 작업 PR은 병합 전에 레퍼런스와 같은 크기로 찍어 비교한다 (디자인 QA, 2026-12-19 대표 결정)
-            if use_review and project_flow.is_screen_task(issue.get("title", "")):
+            if not setup and project_flow.is_screen_task(issue.get("title", "")):
                 design_check = self._design_checker(repo, issue_number, issue.get("title", ""), data["branch"], progress)
         except Exception as e:
             logger.warning(f"PR 감시: 이슈 조회 실패 (리뷰를 기다리는 기본값으로): {e}")
@@ -483,7 +491,12 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
                 logger.warning(f"PR 감시: 지난 수정 횟수를 읽지 못했습니다 (0부터): {e}")
             await progress(f"PR #{data['pr_number']} 감시를 이어서 하고 있어요 (서버가 다시 켜졌거나 감시가 멈췄던 PR).")
         else:
-            what = "CI를 기다리고 있어요(초기 세팅이라 리뷰는 받지 않아요)" if not use_review else "CodeRabbit 리뷰를 요청하고 CI와 리뷰를 기다리고 있어요"
+            if use_review:
+                what = "CodeRabbit 리뷰를 요청하고 CI와 리뷰를 기다리고 있어요"
+            elif first_stage:
+                what = "CI를 기다리고 있어요(1단계라 리뷰는 프로토타입이 끝난 뒤 한 번에 받아요)"
+            else:
+                what = "CI를 기다리고 있어요(초기 세팅이라 리뷰는 받지 않아요)"
             await progress(f"PR #{data['pr_number']}을 올렸어요. {what}.")
         pipeline = DeliveryPipeline(self.github, self.tracked_fixer(repo, issue_number, agent.fix_pull_request), progress, is_active,
                                     use_review=use_review, design_check=design_check)
@@ -608,9 +621,19 @@ class Orchestrator(RecoveryMixin, AfterMergeMixin, ProjectMixin):
             return
         queue.request_approval(task.issue_number, Stage.KICKOFF.value, repo)
         await manager.broadcast({"type": "question_updated", "issue": task.issue_number, "repo": repo, "status": "pending"})
-        mac_notify.notify(f"답변 필요: {repo.split('/')[-1]}#{task.issue_number}",
-                          f"기획자가 질문 {len(questions)}개를 보냈어요. 대시보드의 착수 질문에서 보기를 골라 주세요.",
-                          key=f"question:{repo}#{task.issue_number}")
+        alert = asyncio.create_task(self._notify_question_later(repo, task.issue_number, len(questions)))
+        self._question_alerts.add(alert)
+        alert.add_done_callback(self._question_alerts.discard)
+
+    async def _notify_question_later(self, repo: str, issue_number: int, count: int):
+        """잠시 뒤에도 답을 기다리는 질문만 맥 알림으로 알린다"""
+        from approval import get_approval_queue
+        await asyncio.sleep(QUESTION_NOTIFY_DELAY)
+        status = get_approval_queue().get_approval_status(issue_number, Stage.KICKOFF.value, repo)
+        if status and status.get("status") == "pending":
+            mac_notify.notify(f"답변 필요: {repo.split('/')[-1]}#{issue_number}",
+                              f"기획자가 질문 {count}개를 보냈어요. 대시보드의 착수 질문에서 보기를 골라 주세요.",
+                              key=f"question:{repo}#{issue_number}")
 
     async def _needs_kickoff(self, repo: str, issue_number: int) -> bool:
         """개발 칸에 온 이슈가 착수를 거치지 않았는지: 기획서 코멘트가 없고 열린 에이전트 PR도 없는 일반 이슈 (읽지 못하면 막지 않는다)"""

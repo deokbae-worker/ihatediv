@@ -686,7 +686,8 @@ def _stage_github(roadmap=STAGED_ROADMAP):
 
 
 def _stage_comments(*heads):
-    return [{"body": h} for h in (pf.PLAN_DONE,) + heads]
+    # 기본은 프로토타입 리뷰까지 받은 계획 (1단계 끝 리뷰는 따로 시험한다)
+    return [{"body": h} for h in (pf.PLAN_DONE, pf.PROTOTYPE_REVIEWED) + heads]
 
 
 @pytest.mark.asyncio
@@ -744,3 +745,80 @@ async def test_다음_단계를_시작하지_못하면_계획_이슈에_사유�
         await orch._finish_stage("o/r", 1)
     assert "읽기 실패" in gh.add_comment.call_args.args[2]
     assert "멈춤" in notify.call_args.args[0]
+
+
+# --- 1단계는 끝에 한 번 리뷰 (v3.10.0, 2026-12-19 대표 결정) ---
+def test_작업_이슈의_단계를_본문으로_안다():
+    assert pf.item_stage("<!-- plan-item: parent=1 order=2 -->\n작업\n\n#1 계획의 2번째 작업") == 1
+    assert pf.item_stage("<!-- plan-item: parent=1 order=9 -->\n작업\n\n#1 계획 2단계의 1번째 작업") == 2
+    assert pf.item_stage("그냥 이슈") is None
+
+
+@pytest.mark.asyncio
+async def test_1단계가_끝나면_2단계_전에_프로토타입_리뷰부터_받는다():
+    orch = Orchestrator()
+    gh = _stage_github()
+    gh.get_comments.return_value = [{"body": pf.PLAN_DONE}]
+    with patch.object(orch, "github", gh), patch.object(orch, "review_prototype", new=AsyncMock()) as review, \
+         patch.object(orch, "start_stage", new=AsyncMock()) as start:
+        await orch._finish_stage("o/r", 1)
+        await orch._deliveries[orch.issue_key("o/r", 1)]
+    review.assert_awaited_once_with("o/r", 1)
+    start.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_리뷰를_받았으면_2단계로_간다():
+    orch = Orchestrator()
+    gh = _stage_github()
+    gh.get_comments.return_value = _stage_comments()
+    with patch.object(orch, "github", gh), patch.object(orch, "review_prototype", new=AsyncMock()) as review, \
+         patch.object(orch, "start_stage", new=AsyncMock()) as start:
+        await orch._finish_stage("o/r", 1)
+    review.assert_not_awaited()
+    assert start.await_args.args[2] == 2
+
+
+@pytest.mark.asyncio
+async def test_프로토타입_리뷰_지적을_파일별_리뷰_반영_작업으로_만든다():
+    orch = Orchestrator()
+    gh = _stage_github()
+    gh.branch_head_sha.return_value = "abc"
+    gh.get_review_feedback.return_value = [
+        {"id": 1, "path": "src/a.tsx", "line": 3, "body": "<picture>i</picture> Major\n키보드로 열 수 없어요"},
+        {"id": 2, "path": "src/a.tsx", "line": 9, "body": "<picture>i</picture> Critical\n빈 배열에서 깨져요"},
+        {"id": 3, "path": "src/b.tsx", "line": 1, "body": "<picture>i</picture> Major\n타입이 넓어요"},
+        {"id": 4, "path": "src/c.tsx", "line": 1, "body": "<picture>i</picture> Trivial\n이름"},
+    ]
+    with patch.object(orch, "github", gh), patch("mac_notify.notify"), \
+         patch("delivery.DeliveryPipeline.wait_for_review", new=AsyncMock(return_value=True)), \
+         patch.object(orch, "process_stage", new=AsyncMock()) as process:
+        await orch.review_prototype("o/r", 1)
+    pr_args = gh.create_pr.call_args.args
+    assert pr_args[3] == "review/prototype" and pr_args[4] == "review/prototype-base"
+    titles = [c.args[1] for c in gh.create_issue.call_args_list]
+    assert titles == ["리뷰 반영: src/a.tsx", "리뷰 반영: src/b.tsx"]
+    body = gh.create_issue.call_args_list[0].args[2]
+    assert "plan-item: parent=1 order=3" in body and "키보드로" in body and "빈 배열" in body
+    assert pf.item_stage(body) == 1
+    gh.close_pr.assert_called_once_with("o/r", 9)
+    assert gh.add_comment.call_args.args[2].startswith(pf.PROTOTYPE_REVIEWED)
+    process.assert_awaited_once_with("pending", 10, "o/r")
+
+
+@pytest.mark.asyncio
+async def test_리뷰_기준_브랜치가_없거나_지적이_없으면_바로_2단계로_간다():
+    orch = Orchestrator()
+    gh = _stage_github()
+    gh.create_branch.side_effect = [True, True]
+    gh.get_review_feedback.return_value = []
+    comments = _stage_comments()
+    gh.get_comments.side_effect = lambda *_: comments
+    gh.add_comment.side_effect = lambda _r, _n, body: comments.append({"body": body})
+    with patch.object(orch, "github", gh), patch("mac_notify.notify"), \
+         patch("delivery.DeliveryPipeline.wait_for_review", new=AsyncMock(return_value=True)), \
+         patch.object(orch, "start_stage", new=AsyncMock()) as start:
+        await orch.review_prototype("o/r", 1)
+    gh.create_issue.assert_not_called()
+    assert comments[-1]["body"].startswith(pf.PROTOTYPE_REVIEWED)
+    assert start.await_args.args[2] == 2

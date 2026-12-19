@@ -265,6 +265,11 @@ class DeliveryPipeline:
 
         return DeliveryResult(False, "알 수 없는 이유로 멈췄어요", cfg["max_fix_rounds"])
 
+    async def wait_for_review(self, repo: str, pr_number: int) -> bool:
+        """리뷰만 받는 PR(프로토타입 전체 리뷰): 보통 PR과 같은 방식으로 리뷰를 요청·기다리고, 받았는지 돌려준다"""
+        status = await self._wait_for_checks(repo, pr_number)
+        return not (status.get("timed_out") or status.get("review_missing") or status.get("closed"))
+
     async def _wait_for_checks(self, repo: str, pr_number: int) -> Dict[str, Any]:
         """CI가 끝나고 CodeRabbit 리뷰가 올 때까지 기다린다 (리뷰가 제한 시간 안에 안 오면 review_missing)"""
         cfg = _cfg()

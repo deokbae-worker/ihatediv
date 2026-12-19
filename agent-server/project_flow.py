@@ -43,6 +43,12 @@ DOCS_STARTED = "## 🏗️ 프로젝트 문서를 작성하고 있어요"
 PLAN_DONE = "## 🗺️ 로드맵 작업을 등록했어요"
 # 1단계(프로토타입)가 끝났다는 알림. 옛 이름(MVP)으로 남긴 알림도 알아본다
 ALL_DONE = "## 🎉 고도화까지 모든 단계를 마쳤어요"
+# 1단계는 작업마다 리뷰하지 않고 끝에 프로토타입 전체를 한 번 리뷰한다 (v3.10.0, 2026-12-19 대표 결정)
+PROTOTYPE_REVIEWED = "## 🔍 프로토타입 리뷰를 받았어요"
+REVIEW_BASE = "review/prototype-base"
+REVIEW_HEAD = "review/prototype"
+# 리뷰 지적으로 만드는 리뷰 반영 작업 최대 수 (파일별로 묶고, 넘치면 마지막 작업에 모은다)
+MAX_REVIEW_ITEMS = 3
 # 대표가 대시보드에서 다음 단계(2단계 MVP·3단계 고도화)를 시작하면 계획 이슈에 남기는 표식
 _STAGE_STARTED = re.compile(r"^## 🚀 (\d)단계 작업을 등록했어요")
 # 한 단계에서 만드는 작업 이슈 최대 수 (1단계와 같은 기준)
@@ -248,6 +254,14 @@ def plan_items(md: str) -> List[Tuple[str, str]]:
     return items
 
 
+def item_stage(body: Optional[str]) -> Optional[int]:
+    """작업 이슈가 몇 단계 작업인지 (2단계부터 본문에 "계획 N단계의"가 붙는다). 작업 이슈가 아니면 None"""
+    if not item_of(body):
+        return None
+    m = re.search(r"계획 (\d)단계의", body or "")
+    return int(m.group(1)) if m else 1
+
+
 def stage_started(n: int) -> str:
     return f"## 🚀 {n}단계 작업을 등록했어요"
 
@@ -301,10 +315,15 @@ class ProjectMixin:
 
     def start_project_advance(self, repo: str, issue_number: int):
         """프로젝트 계획을 백그라운드로 진행한다 (CI를 기다리는 동안 작업 큐를 붙잡지 않고, 도는 동안 작업 중으로 표시)"""
+        self._plan_job(repo, issue_number, self._advance_project(repo, issue_number))
+
+    def _plan_job(self, repo: str, issue_number: int, work):
+        """계획 이슈의 오래 걸리는 일(준비, 프로토타입 리뷰 대기)을 백그라운드로 돌린다 (같은 계획에서 이미 돌고 있으면 하지 않는다)"""
         key = self.issue_key(repo, issue_number)
         if key in self._deliveries and not self._deliveries[key].done():
+            work.close()
             return
-        job = asyncio.create_task(self._advance_project(repo, issue_number))
+        job = asyncio.create_task(work)
         self._deliveries[key] = job
         self._delivery_since[key] = time.time()
         self._preparing.add(key)
@@ -489,6 +508,12 @@ class ProjectMixin:
         """ROADMAP을 작업 이슈로 쪼개고 첫 작업을 시작한 뒤, 계획 이슈를 닫는다"""
         roadmap = await asyncio.to_thread(self.github.read_file, repo, "docs/ROADMAP.md")
         items = plan_items(roadmap)
+        # 1단계 시작 시점을 남겨 둔다: 1단계가 끝나면 이 브랜치와 비교해 프로토타입 전체를 한 번 리뷰한다
+        try:
+            base = await asyncio.to_thread(self.github.default_branch, repo)
+            await asyncio.to_thread(self.github.create_branch, repo, base, REVIEW_BASE)
+        except Exception as e:
+            logger.warning(f"프로토타입 리뷰 기준 브랜치를 만들지 못했습니다 (리뷰 없이 진행): {e}")
         created = []
         for order, (title, desc) in enumerate(items, 1):
             # 보이는 내용은 작업과 순서 한 줄만. 개발 에이전트에게 주는 지시는 숨은 표식에 둔다 (모델은 본문 전체를 읽는다)
@@ -558,6 +583,10 @@ class ProjectMixin:
             heads = [c.get("body") or "" for c in comments]
             if any(h.startswith(ALL_DONE) for h in heads):
                 return
+            # 1단계가 끝났고 아직 프로토타입 리뷰를 받지 않았으면 리뷰부터 (리뷰 대기는 길어 백그라운드로)
+            if not any(_STAGE_STARTED.match(h) for h in heads) and not any(h.startswith(PROTOTYPE_REVIEWED) for h in heads):
+                self._plan_job(repo, plan_number, self.review_prototype(repo, plan_number))
+                return
             roadmap = await asyncio.to_thread(self.github.read_file, repo, "docs/ROADMAP.md")
             n = next_stage(heads, 0, roadmap)
             if n:
@@ -575,6 +604,77 @@ class ProjectMixin:
                 f"## ⚠️ 다음 단계를 시작하지 못했어요\n\n{e}\n\n원인을 해결한 뒤 다음 단계 작업을 이슈로 등록해 주세요.",
             )
             mac_notify.notify(f"작업 멈춤: {repo.split('/')[-1]} 다음 단계", str(e), key=f"stage:{repo}")
+
+    async def review_prototype(self, repo: str, plan_number: int):
+        """프로토타입 전체 리뷰: 1단계 시작 시점(기준 브랜치)과 지금을 비교하는 리뷰 PR로 CodeRabbit 리뷰를 한 번 받고,
+        중요한 지적을 파일별 리뷰 반영 작업으로 만든다. 지적이 없거나 리뷰를 받지 못하면 바로 다음 단계로 간다"""
+        from delivery import DeliveryPipeline, important_feedback
+        github = self.github
+        created: List[int] = []
+
+        async def progress(message: str):
+            await asyncio.to_thread(github.add_comment, repo, plan_number, f"🔍 **프로토타입 리뷰**: {message}")
+        try:
+            try:
+                has_base = bool(await asyncio.to_thread(github.branch_head_sha, repo, REVIEW_BASE))
+            except Exception:
+                has_base = False
+            if not has_base:
+                note = "1단계를 시작한 시점의 기준 브랜치가 없어(v3.10.0 전에 만든 프로젝트) 프로토타입 리뷰 없이 다음 단계로 가요."
+            else:
+                base = await asyncio.to_thread(github.default_branch, repo)
+                await asyncio.to_thread(github.create_branch, repo, base, REVIEW_HEAD)
+                pr = await asyncio.to_thread(
+                    github.create_pr, repo, "프로토타입 전체 리뷰 (병합하지 않음)",
+                    "1단계(프로토타입) 전체를 한 번에 리뷰받는 PR이에요. 지적은 리뷰 반영 작업 이슈로 고치고, 이 PR은 병합하지 않고 닫아요.",
+                    REVIEW_HEAD, REVIEW_BASE,
+                )
+                await progress(f"PR #{pr['number']}로 프로토타입 전체 리뷰를 요청했어요. 리뷰를 기다리고 있어요.")
+                pipeline = DeliveryPipeline(github, fixer=None, progress=progress)
+                received = await pipeline.wait_for_review(repo, pr["number"])
+                feedback = important_feedback(await asyncio.to_thread(github.get_review_feedback, repo, pr["number"])) if received else []
+                await asyncio.to_thread(github.close_pr, repo, pr["number"])
+                created = await self._review_items(repo, plan_number, pr["number"], feedback)
+                if not received:
+                    note = f"PR #{pr['number']}의 리뷰를 받지 못해 리뷰 없이 다음 단계로 가요."
+                elif created:
+                    note = f"PR #{pr['number']}에서 고칠 지적 {len(feedback)}건을 받아 리뷰 반영 작업 {len(created)}개로 만들었어요. 다 고치면 다음 단계로 가요."
+                else:
+                    note = f"PR #{pr['number']}에서 고칠 지적이 없어 다음 단계로 가요."
+        except Exception as e:
+            logger.warning(f"프로토타입 리뷰 실패 ({repo}#{plan_number}): {e}")
+            note = f"프로토타입 리뷰를 받지 못했어요({e}). 리뷰 없이 다음 단계로 가요."
+        listing = "".join(f"\n{k}. #{num}" for k, num in enumerate(created, 1))
+        await asyncio.to_thread(github.add_comment, repo, plan_number, f"{PROTOTYPE_REVIEWED}\n\n{note}{listing}")
+        if created:
+            await self.process_stage("pending", created[0], repo)
+        else:
+            await self._finish_stage(repo, plan_number)
+
+    async def _review_items(self, repo: str, plan_number: int, pr_number: int, feedback: List[Dict[str, Any]]) -> List[int]:
+        """리뷰 지적을 파일별로 묶어 1단계 작업(리뷰 반영)으로 만든다. 같은 계획의 다음 차례로 이어 붙인다"""
+        groups: Dict[str, List[Dict[str, Any]]] = {}
+        for f in feedback:
+            groups.setdefault(f.get("path") or "기타", []).append(f)
+        paths = list(groups)
+        if len(paths) > MAX_REVIEW_ITEMS:
+            # 넘치는 파일은 마지막 작업에 모은다
+            rest = paths[MAX_REVIEW_ITEMS - 1:]
+            merged = [f for p in rest for f in groups[p]]
+            paths = paths[:MAX_REVIEW_ITEMS - 1] + [f"나머지 {len(rest)}개 파일"]
+            groups[paths[-1]] = merged
+        everything = await asyncio.to_thread(self.github.get_issues, repo, "all")
+        last = max((it[1] for i in everything if (it := item_of(i.get("body"))) and it[0] == plan_number), default=0)
+        created = []
+        for order, path in enumerate(paths, last + 1):
+            points = "\n".join(f"- `{f.get('path')}:{f.get('line')}` {(f.get('body') or '').strip()[:600]}" for f in groups[path])
+            body = (
+                f"<!-- plan-item: parent={plan_number} order={order} -->\n"
+                f"프로토타입 전체 리뷰(PR #{pr_number})에서 나온 지적을 고친다.\n\n{points}\n\n#{plan_number} 계획의 리뷰 반영 작업"
+            )
+            issue = await asyncio.to_thread(self.github.create_issue, repo, f"리뷰 반영: {path}"[:120], body, ["priority/보통", "stage/pending"])
+            created.append(issue["number"])
+        return created
 
     async def start_stage(self, repo: str, plan_number: int, n: int, roadmap: str):
         """ROADMAP의 n단계 작업을 같은 계획의 다음 차례로 이슈로 만들고 첫 작업을 시작한다"""
