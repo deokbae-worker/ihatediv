@@ -2,7 +2,7 @@
 
 ## 시스템 개요
 
-ihatediv는 이슈 등록부터 병합(배포)까지를 단계별 에이전트로 자동화하는 시스템입니다. 이슈는 GitHub Issues에 저장되고, 단계는 `stage/*` 라벨(5단계: 대기 → 착수 → 개발 → QA → 종료, v3.0.0), 중요도는 `priority/*` 라벨, 멈춤은 `status/stopped` 라벨로 표현합니다. 단계별 정의와 구현 현황은 [WORKFLOW.md](WORKFLOW.md)를 보세요.
+ihatediv는 이슈 등록부터 병합(배포)까지를 단계별 에이전트로 자동화하는 시스템입니다. 이슈는 GitHub Issues에 저장되고, 단계는 `stage/*` 라벨(5단계: 대기 → 착수 → 개발 → QA → 종료, v3.0.0), 중요도는 `priority/*` 라벨, 멈춤은 `status/stopped` 라벨로 표현합니다. 단계별 정의·담당자·구현 현황은 [WORKFLOW.md](WORKFLOW.md), API는 [API.md](API.md)를 보세요.
 
 ## 전체 구조
 
@@ -23,7 +23,7 @@ ihatediv는 이슈 등록부터 병합(배포)까지를 단계별 에이전트�
   └────────────────┘        └──────────────┘
 ```
 
-- 운영 기기는 현재 개발자의 MacBook Pro(`ryushin0-macbookpro`)입니다. `scripts/start-servers.sh`가 백엔드, 프론트엔드 빌드, Caddy, Tailscale Serve를 띄웁니다.
+- 운영 기기는 개발자의 MacBook Pro입니다. `ihatediv on`(= `scripts/start-servers.sh start`)이 Docker(Colima)·LM Studio 서버·백엔드·프론트엔드 빌드·Caddy·Tailscale Serve를 띄웁니다([DEVELOPMENT.md](DEVELOPMENT.md#6-운영-서버-실행노출로그)). 개발 실행기(OpenCode)는 Docker 안에서 돕니다.
 - GitHub 웹훅은 쓰지 않습니다(Funnel(인터넷 공개)을 끈 상태라 GitHub이 서버에 닿지 못해 v3.0.0에서 코드도 없앴습니다). 에이전트는 **이슈를 등록하거나 대시보드에서 카드를 옮길 때** 실행되고, 이후 단계는 오케스트레이터가 이어서 실행합니다.
 
 ## 컴포넌트 구조
@@ -140,8 +140,9 @@ class DevelopmentAgent(BaseAgent):
         return {"status": "success", "message": ..., "data": {"pr_number": pr["number"]}}
 ```
 
-- 에이전트는 기획자(`PlannerAgent`)와 개발자(`DevelopmentAgent`) 둘입니다. 개발자 모델은 `DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL` → 코드 기본값 순으로 정하고, 기획자는 `PLANNER_MODEL`을 먼저 봅니다(지금은 둘 다 같은 모델). 쓰기 전에 LM Studio에 그 모델의 기본 preset `Qwen4 35B A3B`가 지정돼 있는지 확인하고, 요청마다 본문에 `preset`을 싣습니다(LM Studio는 기본 preset을 API 요청에 적용하지 않음).
+- 에이전트는 기획자(`PlannerAgent`)와 개발자(`DevelopmentAgent`) 둘입니다. 개발자 모델은 `DEVELOPMENT_MODEL` → `AGENT_MODEL` → `DEFAULT_MODEL` → 코드 기본값 순으로 정하고, 기획자는 `PLANNER_MODEL`을 먼저 봅니다(지금은 둘 다 같은 모델). `.env`에 `LLM_REQUIRED_PRESET`을 적으면 쓰기 전에 LM Studio에 그 모델의 기본 preset이 그 이름으로 지정돼 있는지 확인하고, 요청마다 본문에 `preset`을 싣습니다(LM Studio는 기본 preset을 API 요청에 적용하지 않음. 이 운영 기기는 `Qwen4 35B A3B`).
 - 모든 에이전트는 실행할 때 대상 저장소의 `AGENTS.md`를 읽어 system 프롬프트에 프로젝트 규칙으로 덧붙입니다(`BaseAgent.project_rules`, `GitHubClient.get_agents_md`).
+- 각 에이전트는 `BaseAgent`를 상속하고 `_build_prompt()`로 이전 단계 결과를 컨텍스트로 받습니다. 역할 지침은 `agent-server/skills/<에이전트>/SKILL.md`(planner, development)의 `## 지침` 절이 system 프롬프트로 그대로 들어가고, 그 뒤에 대상 저장소의 `AGENTS.md`가 프로젝트 규칙으로 붙습니다. 에이전트 동작을 바꿀 때는 코드가 아니라 이 파일을 고칩니다.
 - QA 에이전트는 없습니다. QA 단계는 서버의 PR 감시(`delivery.py`)와 병합 뒤 자동 QA(`auto_qa.py`)가 맡고, 서버가 스스로 넘기지 못하면 이슈를 멈춤으로 표시해 대표에게 알립니다.
 
 ## 기술 스택

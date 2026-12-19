@@ -34,6 +34,8 @@ GitHub 이슈 하나를 등록하면, 맥에서 도는 로컬 모델이 그 이�
 - [프로젝트 구조](#프로젝트-구조)
 - [개발 환경 설정](#개발-환경-설정)
 - [관련 문서](#관련-문서)
+- [기여](#기여)
+- [라이선스](#라이선스)
 
 ## 주요 기능
 - **5단계 칸반 보드**: 대기 → 착수 → 개발 → QA → 종료로 이어져요. 등록하면 줄을 서고(등록순, 높음만 맨 앞), 차례가 오면 착수(기획서) → 개발(PR) → QA(CI·리뷰 반영·병합·릴리스)로 넘어가요. 카드를 끌어 옮기면 그 단계가 실행돼요
@@ -80,7 +82,7 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 ├─ scaffold.py             개발 뼈대(공식 생성 도구 + CI + dependabot.yml + .coderabbit.yaml)
 ├─ project_docs.py         새 프로젝트 기본 문서 5종(서버가 템플릿으로)
 ├─ onboarding.py, project_setup.py  프로젝트 문서 작성 이슈([프로젝트 설정]), 양식 → AGENTS.md
-├─ agent_runner.py         OpenCode 실행기(Docker 안, 화면 작업은 브라우저 이미지, docs/REDESIGN.md)
+├─ agent_runner.py         OpenCode 실행기(Docker 안, 화면 작업은 브라우저 이미지)
 ├─ designer.py             디자인 기준(DESIGN.md) 작성: 기획자가 브라우저로 레퍼런스를 캡처·분석
 ├─ agents/                 planner(기획자: 착수), development(개발자)
 ├─ skills/                 에이전트별 역할 지침 SKILL.md (system 프롬프트로 사용)
@@ -89,7 +91,7 @@ agent-server/              FastAPI 에이전트 오케스트레이터
 
 scripts/                   setup.sh(처음 설정), ihatediv(실행 명령: on·off·status·open), ihatediv-on.applescript·install-launcher.sh(더블클릭 실행 앱 원본과 다시 만들기), start-servers.sh(start·stop·restart·status), watchdog.sh·install-autostart.sh(자동 시작·재시작), ship.sh(병합·릴리스), Caddyfile
 templates/                 AGENTS.md(10년 차 시니어 지침)·ROADMAP·기본 문서 틀
-docs/                      설계·운영 문서
+docs/                      설치·사용·흐름·구조·API·개발 문서 (아래 관련 문서)
 ```
 
 ## 개발 환경 설정
@@ -116,11 +118,20 @@ cd frontend && npm run lint && npm test -- --run && npm run build && npm run tes
 ```
 
 ## 관련 문서
-- [사용 가이드 (USER-GUIDE.md)](./docs/USER-GUIDE.md): 각 단계의 의미, 이슈 등록·착수 질문·다시 진행 등 화면 사용법
-- [설치 안내 (SETUP.md)](./docs/SETUP.md): 처음 쓰는 분을 위한 준비물, 설정, 모델 바꾸기, 문제 해결
-- [운영 안내 (GUIDE.md)](./docs/GUIDE.md): 아키텍처, 환경 변수, 단계별 워크플로우, 새 프로젝트 시작, 점검·비서 판정 기준
-- [워크플로우 (WORKFLOW.md)](./docs/WORKFLOW.md)
-- [작업 기록 (WBS.md)](./docs/WBS.md)
-- [개발 가이드 (DEVELOPMENT.md)](./docs/DEVELOPMENT.md)
-- [배포 가이드 (DEPLOYMENT.md)](./docs/DEPLOYMENT.md)
-- [API (API.md)](./docs/API.md)
+처음이라면 위에서부터 차례로 읽으면 돼요.
+
+1. [설치 안내 (SETUP.md)](./docs/SETUP.md): 준비물, 설정, 모델 바꾸기, 문제 해결, 설정 값 모음
+2. [사용 가이드 (USER-GUIDE.md)](./docs/USER-GUIDE.md): 각 단계의 의미, 이슈 등록·착수 질문·다시 진행 등 화면 사용법, 점검·비서 기준
+3. [워크플로우 (WORKFLOW.md)](./docs/WORKFLOW.md): 단계마다 서버와 에이전트가 하는 일, 새 프로젝트 자동 진행, 복구 순찰·자동 점검
+4. [아키텍처 (ARCHITECTURE.md)](./docs/ARCHITECTURE.md): 구성, 코드 구조, 데이터 흐름, 보안
+5. [API (API.md)](./docs/API.md): 엔드포인트, WebSocket 메시지
+6. [개발·운영 가이드 (DEVELOPMENT.md)](./docs/DEVELOPMENT.md): 개발 환경, 테스트, 릴리스, 서버 실행·로그·자동 시작·롤백
+7. [변경 기록 (CHANGELOG.md)](./CHANGELOG.md)
+
+에이전트(개발 도구)용 규칙은 [AGENTS.md](./AGENTS.md)에 있어요. v3.3.4까지의 옛 작업 기록(WBS)·설계·실행 보고서는 Obsidian 볼트 `ihatediv 기록/`으로 옮겼어요.
+
+## 기여
+변경은 PR로 올려요. 절차와 검사 항목은 [개발·운영 가이드](./docs/DEVELOPMENT.md)를 보세요.
+
+## 라이선스
+아직 정하지 않았어요(저장소에 `LICENSE` 파일이 없어요). 정해지면 이곳과 `LICENSE`에 함께 적어요.
