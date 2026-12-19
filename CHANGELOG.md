@@ -3,6 +3,12 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 3.3.7 - 2026-12-19
+
+### 변경
+- `frontend/README.md`: Vite 템플릿이 처음 만든 기본 안내(영어 35줄)를 지우고 명령 요약과 문서 링크만 남겼다
+- `agent-server/cache/README.md`: 스키마에 `repo` 열과 덮어쓰기 기준(`repo`, `issue_number`, `stage`)을 넣고, 옛 단계 이름 목록과 사용 예시를 지금 코드에 맞췄다
+
 ## 3.3.6 - 2026-12-19
 
 ### 제거
