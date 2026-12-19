@@ -3,6 +3,11 @@
 이 프로젝트의 모든 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 기반으로 하며, 버전 관리는 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## 3.3.6 - 2026-12-19
+
+### 제거
+- 화면과 문서 어디에서도 쓰지 않는 옛 담당자 이미지 3개(`frontend/public/images/representative.png`·`developer.png`·`planner.png`)를 지웠다(대표 결정)
+
 ## 3.3.5 - 2026-12-19
 
 ### 변경
