@@ -215,6 +215,15 @@ export function IssueDetailModal({ issue, stageName, onClose, onPriorityChange, 
               ))}
             </div>
           </div>
+
+          {/* 내용이 길어 스크롤하면 위쪽 X가 멀어져 닫기 어려웠다: 맨 아래에도 가로 전체 닫기 버튼을 둔다 (대표 요청) */}
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full min-h-[48px] border-2 border-crt-line text-crt-fg hover:border-crt-fg hover:bg-crt-fg/10"
+          >
+            닫기
+          </button>
         </div>
       </div>
     </div>

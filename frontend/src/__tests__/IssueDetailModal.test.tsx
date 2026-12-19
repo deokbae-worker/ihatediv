@@ -87,4 +87,14 @@ describe('IssueDetailModal 소요 시간과 멈춤', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: '다시 진행' }));
     expect(onResume).toHaveBeenCalledWith(issue);
   });
+
+  it('맨 아래 가로 전체 닫기 버튼으로도 닫힌다 (스크롤하면 위쪽 X가 멀어서)', async () => {
+    const onClose = vi.fn();
+    render(<IssueDetailModal issue={{ ...closed, stage: 'qa' }} stageName="QA" onClose={onClose} onPriorityChange={vi.fn()} />);
+    const buttons = await screen.findAllByRole('button', { name: '닫기' });
+    // 위쪽 X 아이콘과 맨 아래 버튼 두 개다
+    expect(buttons).toHaveLength(2);
+    await userEvent.setup().click(buttons[1]);
+    expect(onClose).toHaveBeenCalled();
+  });
 });
