@@ -391,6 +391,16 @@ class GitHubClient:
             self._handle_github_error(e, "PR 생성")
             raise
     
+    def close_pr(self, repo: str, pr_number: int) -> bool:
+        """PR을 병합하지 않고 닫는다 (프로토타입 전체 리뷰 PR)"""
+        try:
+            self._check_rate_limit()
+            self.client.get_repo(repo).get_pull(pr_number).edit(state="closed")
+            return True
+        except GithubException as e:
+            self._handle_github_error(e, "PR 닫기")
+            raise
+
     def branch_head_sha(self, repo: str, branch: Optional[str] = None) -> str:
         """브랜치(없으면 기본 브랜치)의 최신 커밋 SHA"""
         try:

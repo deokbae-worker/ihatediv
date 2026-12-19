@@ -81,8 +81,8 @@ class PlannerAgent(BaseAgent):
             reference = await self._reference_values(repo)
             if reference:
                 rules = (f"{rules}\n\n## 디자인 레퍼런스에서 뽑은 기준 (docs/design/reference.json)\n{reference}\n"
-                         "질문의 추천 보기는 이 레퍼런스 구조(헤더·메뉴·영역 배치)를 그대로 따르는 쪽으로 고르세요. "
-                         "레퍼런스에 있는 요소를 빼는 보기를 추천하지 마세요.")
+                         "레퍼런스에 이미 있는 것(헤더 메뉴 이름·오른쪽 아이콘·배너 모양과 크기·본문 폭·영역 순서)은 묻지 말고 레퍼런스대로 기획서에 가정으로 적으세요. "
+                         "그래도 물어야 하면 추천 보기는 이 레퍼런스 구조를 그대로 따르는 쪽으로 고르세요(wavve-copy-3 #11이 메뉴를 레퍼런스와 다르게 추천했다).")
         if (not now["asked"] and not inspection_fix.marker_key(issue.get("body"))
                 and not project_flow.is_design_task(issue.get("title", ""))):
             questions = await self._ask(self.ASK, rules, self._issue_text(issue))

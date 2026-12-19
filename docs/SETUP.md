@@ -242,6 +242,7 @@ ihatediv status   # "✅ 모델 ○○: LM Studio에 있음" 이 보이면 성�
 | `REPO_HEALTH_CACHE_SECONDS`, `ISSUES_CACHE_SECONDS` | 점검 결과·이슈 목록 캐시 | `300`, `5` |
 | `DESIGN_QA_PASS_SCORE`, `DESIGN_QA_MAX_FIXES` | 디자인 QA 통과 점수(100점 만점)와 미달일 때 고치는 최대 횟수 | `70`, `2` |
 | `DESIGN_QA_TIMEOUT_SECONDS`, `DESIGN_QA_DIR` | 캡처 한 번의 제한 시간과 디자인 QA 캡처를 남기는 곳 | `900`, `agent-server/logs/design-qa/` |
+| `QUESTION_NOTIFY_DELAY_SECONDS` | 착수 질문을 올린 뒤 이 시간(초)이 지나도 답을 기다릴 때만 맥 알림 | `90` |
 | `MAC_NOTIFY` | 맥 알림 센터 알림(점검 심각 새 등록, 작업 멈춤, 착수 질문, 새 프로젝트의 다음 단계 시작과 완성). 같은 알림은 10분에 한 번. 0이면 끔 | `1` |
 
 **파일 위치**

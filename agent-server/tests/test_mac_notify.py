@@ -1,4 +1,5 @@
 """맥 알림: 점검 심각·작업 멈춤·QA 확인 필요를 알림 센터로 보내고, 같은 알림은 반복하지 않는지"""
+import asyncio
 from unittest.mock import patch
 
 import mac_notify
@@ -44,12 +45,28 @@ async def test_kickoff_question_notifies_boss_once():
     from orchestrator import Orchestrator, Stage, Task
     orch = Orchestrator()
     task = Task(stage=Stage.KICKOFF, issue_number=32, repo_owner="o", repo_name="CineHouse")
-    with patch("websocket.manager.broadcast", new=AsyncMock()), \
+    with patch("websocket.manager.broadcast", new=AsyncMock()), patch("orchestrator.QUESTION_NOTIFY_DELAY", 0), \
          patch("orchestrator.mac_notify.notify") as notify:
         await orch._request_answer(task, "o/CineHouse", [{"question": "?"}])
         await orch._request_answer(task, "o/CineHouse", [{"question": "?"}])
+        await asyncio.gather(*orch._question_alerts)
     notify.assert_called_once()
     assert notify.call_args.args[0] == "답변 필요: CineHouse#32"
+
+
+@pytest.mark.asyncio
+async def test_기다리는_동안_답이_오면_답변_필요_알림을_보내지_않는다():
+    """wavve-copy-3: 리허설 스크립트가 30초 안에 답했는데 알림이 바로 가서, 열어 보면 이미 답이 끝나 있었다"""
+    from orchestrator import Orchestrator, Stage, Task
+    orch = Orchestrator()
+    task = Task(stage=Stage.KICKOFF, issue_number=33, repo_owner="o", repo_name="CineHouse")
+    with patch("websocket.manager.broadcast", new=AsyncMock()), patch("orchestrator.QUESTION_NOTIFY_DELAY", 0), \
+         patch("orchestrator.mac_notify.notify") as notify:
+        await orch._request_answer(task, "o/CineHouse", [{"question": "?"}])
+        from approval import get_approval_queue
+        with patch.object(get_approval_queue(), "get_approval_status", return_value={"status": "approved"}):
+            await asyncio.gather(*orch._question_alerts)
+    notify.assert_not_called()
 
 
 @pytest.mark.asyncio

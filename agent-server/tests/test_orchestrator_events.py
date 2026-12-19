@@ -1,4 +1,5 @@
 """오케스트레이터 진행 이벤트 테스트"""
+import asyncio
 import pytest
 from unittest.mock import AsyncMock, patch
 
@@ -72,9 +73,11 @@ async def test_kickoff_question_waits_for_answer_without_advancing():
          patch.object(orch.github, "get_issue", return_value={"body": "이슈", "labels": ["stage/kickoff"]}), \
          patch.object(orch, "_advance", new=AsyncMock()) as advance, \
          patch("websocket.manager.broadcast", new=AsyncMock()) as broadcast, \
-         patch("orchestrator.mac_notify.notify") as notify, \
+         patch("orchestrator.mac_notify.notify") as notify, patch("orchestrator.QUESTION_NOTIFY_DELAY", 0), \
          patch.object(orch.cache, "save"):
         await orch._execute_task(task)
+        # 질문 알림은 잠시 뒤 아직 답을 기다릴 때 보낸다
+        await asyncio.gather(*orch._question_alerts)
 
     from approval import get_approval_queue
     assert get_approval_queue().get_approval_status(41, "kickoff", "o/wait")["status"] == "pending"
